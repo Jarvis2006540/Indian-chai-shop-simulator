@@ -1,0 +1,1094 @@
+{
+  "props/fridge": {
+    "key": "props/fridge",
+    "out": "props/fridge.glb",
+    "bytes": 9999768,
+    "summary": {
+      "size": [
+        72.4337,
+        215.547,
+        124.7539
+      ],
+      "min": [
+        -36.1254,
+        -107.7735,
+        -62.1289
+      ],
+      "max": [
+        36.3083,
+        107.7735,
+        62.625
+      ],
+      "meshCount": 3,
+      "triCount": 37832,
+      "boneCount": 0,
+      "sampleBones": [],
+      "animations": [],
+      "materials": [
+        "openPBR_shader1",
+        "Material.001",
+        "coke",
+        "lid",
+        "sprite",
+        "pepsi",
+        "drPepper",
+        "gingerAle",
+        "budweiser",
+        "labbat",
+        "Labbat50",
+        "modelo"
+      ]
+    }
+  },
+  "props/lpg_cylinder": {
+    "key": "props/lpg_cylinder",
+    "out": "props/lpg_cylinder.glb",
+    "bytes": 4667848,
+    "summary": {
+      "size": [
+        37.2737,
+        88.6794,
+        37.2737
+      ],
+      "min": [
+        -18.6368,
+        -0.0208,
+        -18.6368
+      ],
+      "max": [
+        18.6368,
+        88.6586,
+        18.6368
+      ],
+      "meshCount": 1,
+      "triCount": 16816,
+      "boneCount": 0,
+      "sampleBones": [],
+      "animations": [],
+      "materials": [
+        "M_GasCylinder"
+      ]
+    }
+  },
+  "props/pluta_table": {
+    "key": "props/pluta_table",
+    "out": "props/pluta_table.glb",
+    "bytes": 22700316,
+    "summary": {
+      "size": [
+        100.6859,
+        42.7616,
+        73.6091
+      ],
+      "min": [
+        -35.8466,
+        0,
+        -40.6477
+      ],
+      "max": [
+        64.8393,
+        42.7615,
+        32.9614
+      ],
+      "meshCount": 10,
+      "triCount": 149124,
+      "boneCount": 0,
+      "sampleBones": [],
+      "animations": [],
+      "materials": [
+        "Pluta_Table_Red",
+        "Pluta_Table_Yellow",
+        "Pluta_Table_Verde",
+        "Pluta_Table_Blu",
+        "Pluta_Table_"
+      ]
+    }
+  },
+  "props/rupees": {
+    "key": "props/rupees",
+    "out": "props/rupees.glb",
+    "bytes": 8191972,
+    "summary": {
+      "size": [
+        5.0546,
+        1.2943,
+        4.0117
+      ],
+      "min": [
+        -3.0448,
+        -0.0026,
+        -2.4861
+      ],
+      "max": [
+        2.0098,
+        1.2917,
+        1.5256
+      ],
+      "meshCount": 8,
+      "triCount": 624,
+      "boneCount": 0,
+      "sampleBones": [],
+      "animations": [],
+      "materials": [
+        "Hundred",
+        "Band",
+        "Five_Hundred",
+        "ThousandRs",
+        "Note"
+      ]
+    }
+  },
+  "props/tea_boiler": {
+    "key": "props/tea_boiler",
+    "out": "props/tea_boiler.glb",
+    "bytes": 3076188,
+    "summary": {
+      "size": [
+        189.5916,
+        256.4195,
+        180.4061
+      ],
+      "min": [
+        -201.8407,
+        117.6351,
+        45.5722
+      ],
+      "max": [
+        -12.2491,
+        374.0546,
+        225.9783
+      ],
+      "meshCount": 12,
+      "triCount": 6658,
+      "boneCount": 0,
+      "sampleBones": [],
+      "animations": [],
+      "materials": [
+        "Copper",
+        "Steel"
+      ]
+    }
+  },
+  "props/wafers": {
+    "key": "props/wafers",
+    "out": "props/wafers.glb",
+    "bytes": 1114156,
+    "summary": {
+      "size": [
+        2049.8077,
+        71.7066,
+        1245.5893
+      ],
+      "min": [
+        -840.9894,
+        -35.8533,
+        -695.4856
+      ],
+      "max": [
+        1208.8184,
+        35.8533,
+        550.1038
+      ],
+      "meshCount": 29,
+      "triCount": 7656,
+      "boneCount": 0,
+      "sampleBones": [],
+      "animations": [],
+      "materials": [
+        "chips"
+      ]
+    }
+  },
+  "vehicles/autorikshaw": {
+    "key": "vehicles/autorikshaw",
+    "out": "vehicles/autorikshaw.glb",
+    "bytes": 2701260,
+    "summary": {
+      "size": [
+        51.6017,
+        65.6511,
+        99.3147
+      ],
+      "min": [
+        -25.841,
+        0.3842,
+        -49.9192
+      ],
+      "max": [
+        25.7608,
+        66.0353,
+        49.3955
+      ],
+      "meshCount": 1,
+      "triCount": 8128,
+      "boneCount": 0,
+      "sampleBones": [],
+      "animations": [],
+      "materials": [
+        "Autorickshaw"
+      ]
+    }
+  },
+  "characters/man_casual": {
+    "key": "characters/man_casual",
+    "out": "characters/man_casual.glb",
+    "bytes": 55514152,
+    "summary": {
+      "size": [
+        1.7602,
+        1.8177,
+        0.324
+      ],
+      "min": [
+        -0.8801,
+        -0.0033,
+        -0.1619
+      ],
+      "max": [
+        0.8801,
+        1.8144,
+        0.1621
+      ],
+      "meshCount": 12,
+      "triCount": 55660,
+      "boneCount": 876,
+      "sampleBones": [
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine"
+      ],
+      "animations": [
+        "mixamo.com"
+      ],
+      "materials": [
+        "AvatarBody",
+        "AvatarEyelashes",
+        "AvatarHead",
+        "AvatarRightEyeball",
+        "AvatarTeethLower",
+        "AvatarRightCornea",
+        "AvatarLeftCornea",
+        "AvatarLeftEyeball",
+        "outfit_shoes",
+        "outfit_bottom",
+        "AvatarTeethUpper",
+        "outfit_top"
+      ]
+    }
+  },
+  "characters/man_dhoti": {
+    "key": "characters/man_dhoti",
+    "out": "characters/man_dhoti.glb",
+    "bytes": 4677304,
+    "summary": {
+      "size": [
+        0.3733,
+        1.845,
+        1.0617
+      ],
+      "min": [
+        -0.1995,
+        0.0012,
+        -0.5308
+      ],
+      "max": [
+        0.1738,
+        1.8462,
+        0.5308
+      ],
+      "meshCount": 9,
+      "triCount": 21604,
+      "boneCount": 603,
+      "sampleBones": [
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "RightUpLeg",
+        "RightUpLeg",
+        "RightUpLeg",
+        "RightUpLeg",
+        "RightUpLeg",
+        "RightUpLeg",
+        "RightUpLeg",
+        "RightUpLeg",
+        "RightUpLeg",
+        "RightLeg",
+        "RightLeg",
+        "RightLeg",
+        "RightLeg",
+        "RightLeg",
+        "RightLeg"
+      ],
+      "animations": [],
+      "materials": [
+        "Wolf3D_Teeth",
+        "Material.005",
+        "Material.003",
+        "Material.007",
+        "Material",
+        "Material.001",
+        "Material.002",
+        "Material.006",
+        "Material.004"
+      ]
+    }
+  },
+  "characters/man_kurta": {
+    "key": "characters/man_kurta",
+    "out": "characters/man_kurta.glb",
+    "bytes": 56075788,
+    "summary": {
+      "size": [
+        1.7971,
+        1.8484,
+        0.3641
+      ],
+      "min": [
+        -0.8984,
+        0,
+        -0.1931
+      ],
+      "max": [
+        0.8988,
+        1.8484,
+        0.1711
+      ],
+      "meshCount": 11,
+      "triCount": 65015,
+      "boneCount": 803,
+      "sampleBones": [
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine1",
+        "Spine1"
+      ],
+      "animations": [
+        "mixamo.com"
+      ],
+      "materials": [
+        "AvatarBody",
+        "AvatarEyelashes",
+        "AvatarHead",
+        "AvatarRightCornea",
+        "AvatarLeftCornea",
+        "AvatarTeethLower",
+        "AvatarRightEyeball",
+        "AvatarLeftEyeball",
+        "outfit",
+        "haircut",
+        "AvatarTeethUpper"
+      ]
+    }
+  },
+  "characters/man_kurta_2": {
+    "key": "characters/man_kurta_2",
+    "out": "characters/man_kurta_2.glb",
+    "bytes": 57134136,
+    "summary": {
+      "size": [
+        1.7928,
+        1.8396,
+        0.3523
+      ],
+      "min": [
+        -0.8962,
+        0,
+        -0.1724
+      ],
+      "max": [
+        0.8966,
+        1.8396,
+        0.1799
+      ],
+      "meshCount": 13,
+      "triCount": 64662,
+      "boneCount": 949,
+      "sampleBones": [
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine"
+      ],
+      "animations": [],
+      "materials": [
+        "AvatarBody",
+        "AvatarEyelashes",
+        "AvatarHead",
+        "AvatarLeftCornea",
+        "AvatarLeftEyeball",
+        "AvatarRightCornea",
+        "AvatarRightEyeball",
+        "AvatarTeethLower",
+        "AvatarTeethUpper",
+        "haircut",
+        "outfit_bottom",
+        "outfit_shoes",
+        "outfit_top"
+      ]
+    }
+  },
+  "characters/man_shaven": {
+    "key": "characters/man_shaven",
+    "out": "characters/man_shaven.glb",
+    "bytes": 54737128,
+    "summary": {
+      "size": [
+        1.7941,
+        1.8286,
+        0.3095
+      ],
+      "min": [
+        -0.8966,
+        -0.0027,
+        -0.1444
+      ],
+      "max": [
+        0.8975,
+        1.8259,
+        0.1652
+      ],
+      "meshCount": 12,
+      "triCount": 52502,
+      "boneCount": 876,
+      "sampleBones": [
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine"
+      ],
+      "animations": [
+        "mixamo.com"
+      ],
+      "materials": [
+        "AvatarBody",
+        "AvatarEyelashes",
+        "AvatarHead",
+        "AvatarRightEyeball",
+        "AvatarTeethLower",
+        "AvatarRightCornea",
+        "AvatarLeftCornea",
+        "AvatarLeftEyeball",
+        "outfit_bottom",
+        "AvatarTeethUpper",
+        "outfit_top",
+        "outfit_shoes"
+      ]
+    }
+  },
+  "characters/man_sunglasses": {
+    "key": "characters/man_sunglasses",
+    "out": "characters/man_sunglasses.glb",
+    "bytes": 54487032,
+    "summary": {
+      "size": [
+        1.735,
+        1.7806,
+        0.3037
+      ],
+      "min": [
+        -0.8674,
+        0.0066,
+        -0.1398
+      ],
+      "max": [
+        0.8676,
+        1.7872,
+        0.1639
+      ],
+      "meshCount": 13,
+      "triCount": 54287,
+      "boneCount": 949,
+      "sampleBones": [
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine"
+      ],
+      "animations": [
+        "mixamo.com"
+      ],
+      "materials": [
+        "AvatarBody",
+        "AvatarEyelashes",
+        "AvatarHead",
+        "AvatarTeethLower",
+        "AvatarRightCornea",
+        "AvatarRightEyeball",
+        "AvatarLeftCornea",
+        "AvatarLeftEyeball",
+        "outfit_top",
+        "outfit_bottom",
+        "outfit_shoes",
+        "AvatarTeethUpper",
+        "glasses"
+      ]
+    }
+  },
+  "characters/office_woman": {
+    "key": "characters/office_woman",
+    "out": "characters/office_woman.glb",
+    "bytes": 63771760,
+    "summary": {
+      "size": [
+        1.6185,
+        1.6941,
+        0.3119
+      ],
+      "min": [
+        -0.8093,
+        -0.0503,
+        -0.1518
+      ],
+      "max": [
+        0.8093,
+        1.6437,
+        0.1601
+      ],
+      "meshCount": 12,
+      "triCount": 105608,
+      "boneCount": 876,
+      "sampleBones": [
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine"
+      ],
+      "animations": [
+        "mixamo.com"
+      ],
+      "materials": [
+        "AvatarBody",
+        "AvatarHead",
+        "AvatarEyelashes",
+        "AvatarRightCornea",
+        "AvatarRightEyeball",
+        "AvatarLeftCornea",
+        "AvatarLeftEyeball",
+        "AvatarTeethLower",
+        "glasses",
+        "outfit",
+        "haircut",
+        "AvatarTeethUpper"
+      ]
+    }
+  },
+  "characters/teenager": {
+    "key": "characters/teenager",
+    "out": "characters/teenager.glb",
+    "bytes": 54155972,
+    "summary": {
+      "size": [
+        1.7602,
+        1.8174,
+        0.3051
+      ],
+      "min": [
+        -0.8801,
+        -0.0011,
+        -0.1355
+      ],
+      "max": [
+        0.8801,
+        1.8163,
+        0.1695
+      ],
+      "meshCount": 12,
+      "triCount": 51698,
+      "boneCount": 876,
+      "sampleBones": [
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine"
+      ],
+      "animations": [
+        "mixamo.com"
+      ],
+      "materials": [
+        "AvatarBody",
+        "AvatarEyelashes",
+        "AvatarHead",
+        "AvatarTeethLower",
+        "AvatarLeftCornea",
+        "AvatarRightCornea",
+        "AvatarRightEyeball",
+        "AvatarLeftEyeball",
+        "outfit_top",
+        "outfit_shoes",
+        "outfit_bottom",
+        "AvatarTeethUpper"
+      ]
+    }
+  },
+  "characters/village_man": {
+    "key": "characters/village_man",
+    "out": "characters/village_man.glb",
+    "bytes": 5398684,
+    "summary": {
+      "size": [
+        1.0684,
+        1.0689,
+        0.1716
+      ],
+      "min": [
+        -0.5318,
+        0,
+        -0.0749
+      ],
+      "max": [
+        0.5366,
+        1.0689,
+        0.0967
+      ],
+      "meshCount": 1,
+      "triCount": 50000,
+      "boneCount": 0,
+      "sampleBones": [],
+      "animations": [],
+      "materials": [
+        "Material"
+      ]
+    }
+  },
+  "characters/woman_hoodie": {
+    "key": "characters/woman_hoodie",
+    "out": "characters/woman_hoodie.glb",
+    "bytes": 66541864,
+    "summary": {
+      "size": [
+        1.6045,
+        1.6334,
+        0.355
+      ],
+      "min": [
+        -0.8022,
+        -0.0026,
+        -0.1805
+      ],
+      "max": [
+        0.8022,
+        1.6308,
+        0.1745
+      ],
+      "meshCount": 13,
+      "triCount": 123765,
+      "boneCount": 949,
+      "sampleBones": [
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine"
+      ],
+      "animations": [
+        "mixamo.com"
+      ],
+      "materials": [
+        "AvatarHead",
+        "AvatarBody",
+        "AvatarEyelashes",
+        "AvatarRightCornea",
+        "AvatarLeftEyeball",
+        "AvatarLeftCornea",
+        "AvatarRightEyeball",
+        "AvatarTeethLower",
+        "outfit_bottom",
+        "outfit_shoes",
+        "outfit_top",
+        "AvatarTeethUpper",
+        "haircut"
+      ]
+    }
+  },
+  "characters/woman_saree": {
+    "key": "characters/woman_saree",
+    "out": "characters/woman_saree.glb",
+    "bytes": 66670484,
+    "summary": {
+      "size": [
+        1.6839,
+        1.7148,
+        0.4668
+      ],
+      "min": [
+        -0.8419,
+        0,
+        -0.2752
+      ],
+      "max": [
+        0.8419,
+        1.7148,
+        0.1916
+      ],
+      "meshCount": 11,
+      "triCount": 117595,
+      "boneCount": 803,
+      "sampleBones": [
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Hips",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine",
+        "Spine1",
+        "Spine1"
+      ],
+      "animations": [
+        "mixamo.com"
+      ],
+      "materials": [
+        "AvatarBody",
+        "AvatarEyelashes",
+        "AvatarHead",
+        "AvatarRightCornea",
+        "AvatarLeftEyeball",
+        "AvatarLeftCornea",
+        "AvatarRightEyeball",
+        "AvatarTeethLower",
+        "haircut",
+        "outfit",
+        "AvatarTeethUpper"
+      ]
+    }
+  },
+  "vehicles/cycle_bike": {
+    "key": "vehicles/cycle_bike",
+    "summary": {
+      "size": [
+        0.6612,
+        1.1659,
+        1.9402
+      ],
+      "min": [
+        -0.3474,
+        -0.0104,
+        -0.9624
+      ],
+      "max": [
+        0.3138,
+        1.1554,
+        0.9778
+      ],
+      "meshCount": 1,
+      "triCount": 2113,
+      "boneCount": 0,
+      "sampleBones": [],
+      "animations": [],
+      "materials": [
+        "cycle"
+      ]
+    },
+    "skippedExport": true
+  },
+  "vehicles/scooter_vespa": {
+    "key": "vehicles/scooter_vespa",
+    "summary": {
+      "size": [
+        0.7502,
+        1.0901,
+        1.8583
+      ],
+      "min": [
+        -0.3751,
+        0,
+        -0.9292
+      ],
+      "max": [
+        0.3751,
+        1.0901,
+        0.9292
+      ],
+      "meshCount": 1,
+      "triCount": 1559,
+      "boneCount": 0,
+      "sampleBones": [],
+      "animations": [],
+      "materials": [
+        "Scooter_Vespa"
+      ]
+    },
+    "skippedExport": true
+  },
+  "props/sugar_bowl": {
+    "key": "props/sugar_bowl",
+    "summary": {
+      "size": [
+        0.1757,
+        0.2512,
+        0.0821
+      ],
+      "min": [
+        -0.0914,
+        0.0005,
+        -0.0376
+      ],
+      "max": [
+        0.0842,
+        0.2517,
+        0.0445
+      ],
+      "meshCount": 1,
+      "triCount": 1196,
+      "boneCount": 0,
+      "sampleBones": [],
+      "animations": [],
+      "materials": [
+        "M_01___Default"
+      ]
+    },
+    "skippedExport": true
+  },
+  "environment/city": {
+    "key": "environment/city",
+    "summary": {
+      "size": [
+        16.9264,
+        0.48,
+        16.7789
+      ],
+      "min": [
+        -8.0964,
+        -0.02,
+        -8.0964
+      ],
+      "max": [
+        8.83,
+        0.46,
+        8.6826
+      ],
+      "meshCount": 1,
+      "triCount": 21632,
+      "boneCount": 0,
+      "sampleBones": [],
+      "animations": [],
+      "materials": []
+    },
+    "skippedExport": true
+  },
+  "environment/stone_atelier": {
+    "key": "environment/stone_atelier",
+    "summary": {
+      "size": [
+        13.6435,
+        8.64,
+        11.687
+      ],
+      "min": [
+        -6.9435,
+        -1.305,
+        -5.7435
+      ],
+      "max": [
+        6.7,
+        7.335,
+        5.9435
+      ],
+      "meshCount": 236,
+      "triCount": 753698,
+      "boneCount": 0,
+      "sampleBones": [],
+      "animations": [],
+      "materials": [
+        "Basalt_Stone",
+        "Mortar",
+        "Limestone_01",
+        "Limestone_02",
+        "Limestone_03",
+        "Limestone_04",
+        "Limestone_05",
+        "Limestone_06",
+        "Limestone_07",
+        "Dark_Bronze_Metal",
+        "Ivory_Lettering",
+        "Paving_Stone",
+        "Window_Glass",
+        "Oak_Wood",
+        "Terracotta_Pot",
+        "Plant_Leaves"
+      ]
+    },
+    "skippedExport": true
+  }
+}

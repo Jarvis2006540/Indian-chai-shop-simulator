@@ -1,0 +1,884 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CityWorldSystem } from './core/cityWorld';
+import { ConstructionSystem } from './core/construction';
+import {
+  ChaiCookingSystem,
+  type CustomerOrderTicket,
+  type VesselCookingSnapshot,
+} from './core/cooking';
+import { CustomerAISystem, type CustomerOrderState } from './core/customers';
+import { EmployeeAISystem } from './core/employees';
+import {
+  PhysicalInteractionSystem,
+  type HoldableItemState,
+  type InteractionPromptView,
+} from './core/interaction';
+import { OnlineDeliverySystem } from './core/onlineDelivery';
+import { ReputationSystem } from './core/reputation';
+import { GameManager } from './core/Services';
+import { SupplyChainSystem } from './core/supplyChain';
+import type {
+  DaySummarySnapshot,
+  GameState,
+  ProgressionSnapshot,
+  StationId,
+  TimeSnapshot,
+} from './core/types';
+import { shouldForceCssLandscape } from './core/viewportOrientation';
+import { SoundEngine } from './engine/audio';
+import { OtherShopsSystem, type OtherShopId } from './core/otherShops';
+import { DrivableVehicleSystem } from './core/vehicles';
+import { ChaiShopEngine, type BuildPreviewHudState, type DrivingHudState } from './engine/ChaiShopEngine';
+import { GameHud } from './components/GameHud';
+import { GameOverModal, PauseModal } from './components/GameModals';
+import { OtherShopModal } from './components/OtherShopModal';
+import { StationModal } from './components/StationModal';
+import { TitleOverlay } from './components/TitleOverlay';
+import {
+  FullTutorialModal,
+  isTutorialCompleted,
+  setTutorialCompleted,
+  TutorialCoachCard,
+  type TutorialLiveState,
+} from './components/TutorialOverlay';
+import { UnityBlueprintDrawer } from './components/UnityBlueprintDrawer';
+
+function computeViewportOrientationState(): {
+  isCssRotatedLandscape: boolean;
+  isTouchControlsActive: boolean;
+} {
+  if (typeof window === 'undefined') {
+    return { isCssRotatedLandscape: false, isTouchControlsActive: false };
+  }
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const isTouchLike =
+    window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+  const isCssRotatedLandscape = shouldForceCssLandscape(w, h, isTouchLike);
+  const effectiveHeight = isCssRotatedLandscape ? w : h;
+  const isTouchControlsActive = isTouchLike || isCssRotatedLandscape || effectiveHeight <= 540;
+  return { isCssRotatedLandscape, isTouchControlsActive };
+}
+
+function tryLockNativeLandscape(): void {
+  try {
+    const ori = (screen as unknown as { orientation?: { lock?: (o: string) => Promise<void> } })
+      .orientation;
+    ori?.lock?.('landscape')?.catch?.(() => {});
+  } catch {
+    // Fallback CSS landscape stage handles portrait devices automatically
+  }
+}
+
+function mapStateToDataset(state: GameState): string {
+  switch (state) {
+    case 'MainMenu':
+      return 'title';
+    case 'Playing':
+      return 'playing';
+    case 'Paused':
+      return 'paused';
+    case 'GameOver':
+      return 'gameover';
+  }
+}
+
+export default function App() {
+  const canvasMountRef = useRef<HTMLDivElement | null>(null);
+  const gameManagerRef = useRef<GameManager | null>(null);
+  const cookingRef = useRef<ChaiCookingSystem | null>(null);
+  const customerRef = useRef<CustomerAISystem | null>(null);
+  const interactionRef = useRef<PhysicalInteractionSystem | null>(null);
+  const supplyRef = useRef<SupplyChainSystem | null>(null);
+  const employeeRef = useRef<EmployeeAISystem | null>(null);
+  const constructionRef = useRef<ConstructionSystem | null>(null);
+  const reputationRef = useRef<ReputationSystem | null>(null);
+  const onlineDeliveryRef = useRef<OnlineDeliverySystem | null>(null);
+  const cityWorldRef = useRef<CityWorldSystem | null>(null);
+  const otherShopsRef = useRef<OtherShopsSystem | null>(null);
+  const vehiclesRef = useRef<DrivableVehicleSystem | null>(null);
+  const soundRef = useRef<SoundEngine | null>(null);
+  const engineRef = useRef<ChaiShopEngine | null>(null);
+
+  if (!gameManagerRef.current) {
+    gameManagerRef.current = new GameManager();
+  }
+  if (!cookingRef.current) {
+    cookingRef.current = new ChaiCookingSystem(gameManagerRef.current);
+  }
+  if (!customerRef.current) {
+    customerRef.current = new CustomerAISystem(gameManagerRef.current, cookingRef.current);
+  }
+  if (!interactionRef.current) {
+    interactionRef.current = new PhysicalInteractionSystem(cookingRef.current, customerRef.current);
+  }
+  if (!supplyRef.current) {
+    supplyRef.current = new SupplyChainSystem(gameManagerRef.current);
+  }
+  if (!employeeRef.current) {
+    employeeRef.current = new EmployeeAISystem(
+      gameManagerRef.current,
+      cookingRef.current,
+      customerRef.current,
+    );
+  }
+  if (!constructionRef.current) {
+    constructionRef.current = new ConstructionSystem(gameManagerRef.current);
+  }
+  if (!reputationRef.current) {
+    reputationRef.current = new ReputationSystem(gameManagerRef.current);
+  }
+  if (!onlineDeliveryRef.current) {
+    onlineDeliveryRef.current = new OnlineDeliverySystem(gameManagerRef.current, cookingRef.current);
+    onlineDeliveryRef.current.attachReputationSystem(reputationRef.current);
+  }
+  if (!cityWorldRef.current) {
+    cityWorldRef.current = new CityWorldSystem(gameManagerRef.current);
+  }
+  if (!otherShopsRef.current) {
+    otherShopsRef.current = new OtherShopsSystem(gameManagerRef.current);
+  }
+  if (!vehiclesRef.current) {
+    vehiclesRef.current = new DrivableVehicleSystem();
+  }
+  if (!soundRef.current) {
+    soundRef.current = new SoundEngine();
+  }
+
+  const gm = gameManagerRef.current;
+  const cookingSys = cookingRef.current;
+  const customerSys = customerRef.current;
+  const interactionSys = interactionRef.current;
+  const supplySys = supplyRef.current;
+  const employeeSys = employeeRef.current;
+  const constructionSys = constructionRef.current;
+  const reputationSys = reputationRef.current;
+  const onlineDeliverySys = onlineDeliveryRef.current;
+  const cityWorldSys = cityWorldRef.current;
+  const otherShopsSys = otherShopsRef.current;
+  const vehiclesSys = vehiclesRef.current;
+
+  // Wire live cross-service gameplay hooks so Reviews, Traffic, Equipment Bonuses & Kovai Nagar stay 100% synced
+  customerSys.setGameplayHooks(() => {
+    const bonuses = constructionSys.getGameplayBonuses();
+    const staff = employeeSys.getEmployees();
+    const staffBehavior =
+      staff.length > 0
+        ? Math.round(staff.reduce((s, e) => s + e.performanceRating, 0) / staff.length)
+        : 84;
+    const cleanliness = Math.min(100, employeeSys.getCleanliness() + bonuses.cleanlinessBonus);
+    const tierTraffic = 1 + constructionSys.getCurrentTier().trafficBonusPct / 100;
+    const trafficMultiplier =
+      reputationSys.getTrafficMultiplier() *
+      cityWorldSys.getCombinedFootfallMultiplier() *
+      tierTraffic;
+
+    return {
+      trafficMultiplier,
+      drinkQualityBonus: bonuses.drinkQualityBonus,
+      checkoutTipBonus: bonuses.checkoutTipBonus,
+      getCustomerLoyaltyTip: (name) => reputationSys.getCustomerLoyaltyTip(name),
+      onOrderCompleted: (ev) => {
+        reputationSys.recordExperience({
+          customerName: ev.customerName,
+          recipeId: ev.recipeId,
+          recipeName: ev.recipeName,
+          channel: 'ShopCounter',
+          matchedOrder: ev.matchedOrder,
+          drinkQualityScore: ev.drinkQualityScore,
+          actualPrice: ev.actualPrice,
+          fairBasePrice: ev.fairBasePrice,
+          waitPatienceRatio: ev.waitPatienceRatio,
+          shopCleanliness: cleanliness,
+          staffBehaviorScore: staffBehavior,
+          seatingComfortScore: bonuses.seatingComfortScore,
+          servedBy: ev.servedBy,
+        });
+        cityWorldSys.recordBranchSale(ev.totalPayout, reputationSys.getAverageStars());
+      },
+      onOrderExpired: (customerName, recipeName) => {
+        reputationSys.recordMissedCustomer(customerName, recipeName, cleanliness);
+      },
+    };
+  });
+
+  const [gameState, setGameState] = useState<GameState>(() => gm.getState());
+  const [timeSnap, setTimeSnap] = useState<TimeSnapshot>(() => gm.time.getSnapshot());
+  const [cash, setCash] = useState<number>(() => gm.economy.getBalance());
+  const [progression, setProgression] = useState<ProgressionSnapshot>(() =>
+    gm.progression.getSnapshot(),
+  );
+  const [daySummary, setDaySummary] = useState<DaySummarySnapshot | null>(null);
+  const [hasSavedGame, setHasSavedGame] = useState<boolean>(() => gm.saveManager.hasSave());
+  const [muted, setMuted] = useState<boolean>(false);
+  const [interactionDistance, setInteractionDistance] = useState<number>(() =>
+    interactionSys.getInteractionDistance(),
+  );
+  const [forceTouchControls, setForceTouchControls] = useState<boolean>(false);
+  const [prompt, setPrompt] = useState<InteractionPromptView | null>(null);
+  const [heldItem, setHeldItem] = useState<HoldableItemState | null>(null);
+  const [vesselSnap, setVesselSnap] = useState<VesselCookingSnapshot>(() =>
+    cookingSys.getVesselSnapshot(),
+  );
+  const [currentOrder, setCurrentOrder] = useState<CustomerOrderTicket>(() =>
+    cookingSys.getCurrentOrder(),
+  );
+  const [activeOrders, setActiveOrders] = useState<CustomerOrderState[]>(() =>
+    customerSys.getActiveOrders(),
+  );
+  const [servedToday, setServedToday] = useState<number>(0);
+  const [supplyAlertCount, setSupplyAlertCount] = useState<number>(() =>
+    supplySys.getShortageAlerts().length,
+  );
+  const [activeDeliveriesCount, setActiveDeliveriesCount] = useState<number>(0);
+  const [activeStaffCount, setActiveStaffCount] = useState<number>(0);
+  const [onlineOrdersCount, setOnlineOrdersCount] = useState<number>(0);
+  const [activeDistrictName, setActiveDistrictName] = useState<string>(
+    () => cityWorldSys.getActiveDistrict().name,
+  );
+  const [weatherLabel, setWeatherLabel] = useState<string>(() => cityWorldSys.getWeather().label);
+  const [buildPreview, setBuildPreview] = useState<BuildPreviewHudState | null>(null);
+  const [drivingState, setDrivingState] = useState<DrivingHudState | null>(null);
+  const [activeOtherShop, setActiveOtherShop] = useState<OtherShopId | null>(null);
+  const [activeStation, setActiveStation] = useState<StationId | null>(null);
+  const [showUnityDrawer, setShowUnityDrawer] = useState<boolean>(false);
+  const [showTutorialModal, setShowTutorialModal] = useState<boolean>(false);
+  const [tutorialCoachVisible, setTutorialCoachVisible] = useState<boolean>(
+    () => !isTutorialCompleted(),
+  );
+  const [tutorialStepOffset, setTutorialStepOffset] = useState<number>(0);
+  const [tutorialMinimized, setTutorialMinimized] = useState<boolean>(false);
+  const [visitedBusinessPanel, setVisitedBusinessPanel] = useState<boolean>(false);
+  const [notification, setNotification] = useState<{
+    message: string;
+    tone: 'info' | 'success' | 'warning';
+  } | null>(null);
+  const [uiVersion, setUiVersion] = useState<number>(0);
+
+  const notifTimeoutRef = useRef<number | null>(null);
+
+  const saveAllSystems = useCallback(() => {
+    gm.saveProgress({
+      supplyChainJson: supplySys.serializeSaveData(),
+      employeesJson: employeeSys.serializeSaveData(),
+      constructionJson: constructionSys.serializeSaveData(),
+      reputationJson: reputationSys.serializeSaveData(),
+      onlineDeliveryJson: onlineDeliverySys.serializeSaveData(),
+      cityWorldJson: cityWorldSys.serializeSaveData(),
+    });
+  }, [gm, supplySys, employeeSys, constructionSys, reputationSys, onlineDeliverySys, cityWorldSys]);
+
+  const [shopShutterOpen, setShopShutterOpen] = useState<boolean>(false);
+  const [pointerLocked, setPointerLocked] = useState<boolean>(false);
+  const [viewportOri, setViewportOri] = useState(() => computeViewportOrientationState());
+
+  useEffect(() => {
+    const syncOrientation = () => setViewportOri(computeViewportOrientationState());
+    window.addEventListener('resize', syncOrientation);
+    window.addEventListener('orientationchange', syncOrientation);
+    return () => {
+      window.removeEventListener('resize', syncOrientation);
+      window.removeEventListener('orientationchange', syncOrientation);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeStation !== null) {
+      setVisitedBusinessPanel(true);
+    }
+  }, [activeStation]);
+
+  useEffect(() => {
+    const blocking =
+      activeStation !== null ||
+      activeOtherShop !== null ||
+      showUnityDrawer ||
+      showTutorialModal ||
+      gameState !== 'Playing';
+    engineRef.current?.setModalBlocking(blocking);
+  }, [activeStation, activeOtherShop, showUnityDrawer, showTutorialModal, gameState]);
+
+  useEffect(() => {
+    document.body.dataset.state = mapStateToDataset(gameState);
+  }, [gameState]);
+
+  const startFreshShop = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    tryLockNativeLandscape();
+    setActiveStation(null);
+    setActiveOtherShop(null);
+    setDrivingState(null);
+    setShowUnityDrawer(false);
+    setShowTutorialModal(false);
+    if (!isTutorialCompleted()) {
+      setTutorialCoachVisible(true);
+      setTutorialStepOffset(0);
+      setTutorialMinimized(false);
+    }
+    interactionSys.reset();
+    setShopShutterOpen(false);
+    gm.startNewGame();
+    supplySys.reset();
+    employeeSys.reset();
+    constructionSys.reset();
+    reputationSys.reset();
+    onlineDeliverySys.reset();
+    cityWorldSys.reset();
+    otherShopsSys.reset();
+    vehiclesSys.reset();
+    setSupplyAlertCount(supplySys.getShortageAlerts().length);
+    setActiveDeliveriesCount(0);
+    setActiveStaffCount(0);
+    setOnlineOrdersCount(0);
+    setActiveDistrictName(cityWorldSys.getActiveDistrict().name);
+    setWeatherLabel(cityWorldSys.getWeather().label);
+    setBuildPreview(null);
+    document.body.dataset.state = 'playing';
+    engineRef.current?.snapToPlayerSpawn({ insideShop: false });
+    soundRef.current?.playWoodTap();
+    setCash(gm.economy.getBalance());
+    setProgression(gm.progression.getSnapshot());
+    setTimeSnap(gm.time.getSnapshot());
+  }, [
+    gm,
+    interactionSys,
+    supplySys,
+    employeeSys,
+    constructionSys,
+    reputationSys,
+    onlineDeliverySys,
+    cityWorldSys,
+    otherShopsSys,
+    vehiclesSys,
+  ]);
+
+  const continueSavedShop = useCallback(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    setActiveStation(null);
+    setShowUnityDrawer(false);
+    gm.loadProgress();
+    const loaded = gm.getLastLoadedSaveData();
+    supplySys.reset();
+    supplySys.loadSaveData(loaded?.supplyChainJson);
+    employeeSys.reset();
+    employeeSys.loadSaveData(loaded?.employeesJson);
+    constructionSys.reset();
+    constructionSys.loadSaveData(loaded?.constructionJson);
+    reputationSys.reset();
+    reputationSys.loadSaveData(loaded?.reputationJson);
+    onlineDeliverySys.reset();
+    onlineDeliverySys.loadSaveData(loaded?.onlineDeliveryJson);
+    cityWorldSys.reset();
+    cityWorldSys.loadSaveData(loaded?.cityWorldJson);
+    setSupplyAlertCount(supplySys.getShortageAlerts().length);
+    setActiveDeliveriesCount(supplySys.getPendingDeliveries().length);
+    setActiveStaffCount(employeeSys.getEmployees().length);
+    setOnlineOrdersCount(onlineDeliverySys.getActiveOrderCount());
+    setActiveDistrictName(cityWorldSys.getActiveDistrict().name);
+    setWeatherLabel(cityWorldSys.getWeather().label);
+    tryLockNativeLandscape();
+    const alreadyMidDay = (loaded?.minuteOfDay ?? 360) > 362;
+    interactionSys.setShopShutterOpen(alreadyMidDay);
+    setShopShutterOpen(alreadyMidDay);
+    gm.resumeOrStart();
+    document.body.dataset.state = 'playing';
+    engineRef.current?.snapToPlayerSpawn({ insideShop: alreadyMidDay });
+    soundRef.current?.playBrassBell();
+    setCash(gm.economy.getBalance());
+    setProgression(gm.progression.getSnapshot());
+    setTimeSnap(gm.time.getSnapshot());
+  }, [
+    gm,
+    supplySys,
+    employeeSys,
+    constructionSys,
+    reputationSys,
+    onlineDeliverySys,
+    cityWorldSys,
+  ]);
+
+  const callbacksRef = useRef({
+    startFromTitle: () => {},
+    togglePause: () => {},
+    toggleUnityDrawer: () => {},
+    toggleRecipeBook: () => {},
+    toggleSupplyStore: () => {},
+    toggleFinanceDashboard: () => {},
+    toggleStaffModal: () => {},
+    toggleBuildModal: () => {},
+    toggleReviewsModal: () => {},
+    toggleDeliveryModal: () => {},
+    toggleCityModal: () => {},
+    toggleTutorial: () => {},
+  });
+
+  callbacksRef.current.startFromTitle = () => {
+    if (gm.saveManager.hasSave()) {
+      continueSavedShop();
+    } else {
+      startFreshShop();
+    }
+  };
+
+  callbacksRef.current.togglePause = () => {
+    if (showTutorialModal) {
+      setShowTutorialModal(false);
+      return;
+    }
+    if (showUnityDrawer) {
+      setShowUnityDrawer(false);
+      return;
+    }
+    if (activeOtherShop !== null) {
+      setActiveOtherShop(null);
+      return;
+    }
+    if (activeStation !== null) {
+      setActiveStation(null);
+      return;
+    }
+    const cur = gm.getState();
+    if (cur === 'Playing') {
+      gm.pauseGame();
+    } else if (cur === 'Paused') {
+      gm.resumeGame();
+    }
+  };
+
+  callbacksRef.current.toggleUnityDrawer = () => {
+    setShowTutorialModal(false);
+    setShowUnityDrawer((prev) => !prev);
+  };
+  callbacksRef.current.toggleTutorial = () => {
+    setShowUnityDrawer(false);
+    setShowTutorialModal((prev) => !prev);
+  };
+  callbacksRef.current.toggleRecipeBook = () => {
+    setShowUnityDrawer(false);
+    setActiveStation((prev) => (prev === 'menu' ? null : 'menu'));
+  };
+  callbacksRef.current.toggleSupplyStore = () => {
+    setShowUnityDrawer(false);
+    setActiveStation((prev) => (prev === 'pantry' ? null : 'pantry'));
+  };
+  callbacksRef.current.toggleFinanceDashboard = () => {
+    setShowUnityDrawer(false);
+    setActiveStation((prev) => (prev === 'ledger' ? null : 'ledger'));
+  };
+  callbacksRef.current.toggleStaffModal = () => {
+    setShowUnityDrawer(false);
+    setActiveStation((prev) => (prev === 'staff' ? null : 'staff'));
+  };
+  callbacksRef.current.toggleBuildModal = () => {
+    setShowUnityDrawer(false);
+    setActiveStation((prev) => (prev === 'build' ? null : 'build'));
+  };
+  callbacksRef.current.toggleReviewsModal = () => {
+    setShowUnityDrawer(false);
+    setActiveStation((prev) => (prev === 'reviews' ? null : 'reviews'));
+  };
+  callbacksRef.current.toggleDeliveryModal = () => {
+    setShowUnityDrawer(false);
+    setActiveStation((prev) => (prev === 'delivery' ? null : 'delivery'));
+  };
+  callbacksRef.current.toggleCityModal = () => {
+    setShowUnityDrawer(false);
+    setActiveStation((prev) => (prev === 'city' ? null : 'city'));
+  };
+
+  useEffect(() => {
+    const unsubs = [
+      gm.events.subscribe('gameStateChanged', ({ current }) => {
+        setGameState(current);
+        document.body.dataset.state = mapStateToDataset(current);
+        if (current !== 'Playing') {
+          setActiveStation(null);
+        }
+      }),
+      gm.events.subscribe('timeTick', (snap) => setTimeSnap(snap)),
+      gm.events.subscribe('economyChanged', ({ balance }) => setCash(balance)),
+      gm.events.subscribe('progressionChanged', (snap) => setProgression(snap)),
+      gm.events.subscribe('dayEnded', (summary) => {
+        setDaySummary(summary);
+        soundRef.current?.playDayCompleteChord();
+      }),
+      gm.events.subscribe('gameSaved', () => setHasSavedGame(true)),
+      gm.events.subscribe('notification', (payload) => {
+        setNotification(payload);
+        if (notifTimeoutRef.current) {
+          window.clearTimeout(notifTimeoutRef.current);
+        }
+        notifTimeoutRef.current = window.setTimeout(() => {
+          setNotification(null);
+        }, 3200);
+      }),
+    ];
+
+    return () => {
+      for (const unsub of unsubs) unsub();
+      if (notifTimeoutRef.current) window.clearTimeout(notifTimeoutRef.current);
+    };
+  }, [gm]);
+
+  useEffect(() => {
+    const mount = canvasMountRef.current;
+    if (!mount) return;
+
+    const engine = new ChaiShopEngine(
+      mount,
+      gm,
+      interactionSys,
+      soundRef.current!,
+      {
+        onPromptChange: (p) => setPrompt(p),
+        onHeldItemChange: (item) => setHeldItem(item),
+        onCookingChange: (vessel, order) => {
+          setVesselSnap(vessel);
+          setCurrentOrder(order);
+        },
+        onOrdersChange: (orders, served) => {
+          setActiveOrders(orders);
+          setServedToday(served);
+        },
+        onSupplyChange: (alerts, deliveries) => {
+          setSupplyAlertCount(alerts);
+          setActiveDeliveriesCount(deliveries);
+        },
+        onStaffChange: (count) => setActiveStaffCount(count),
+        onExpansionTick: (onlineActive, wLabel, dName) => {
+          setOnlineOrdersCount(onlineActive);
+          setWeatherLabel(wLabel);
+          setActiveDistrictName(dName);
+        },
+        onBuildPreviewChange: (preview) => setBuildPreview(preview),
+        onDrivingChange: (driving) => setDrivingState(driving),
+        onOpenOtherShop: (shopId) => setActiveOtherShop(shopId),
+        onShopShutterChange: (isOpen) => setShopShutterOpen(isOpen),
+        onInteractStation: (stationId) => setActiveStation(stationId),
+        onTogglePause: () => callbacksRef.current.togglePause(),
+        onToggleUnityDrawer: () => callbacksRef.current.toggleUnityDrawer(),
+        onToggleRecipeBook: () => callbacksRef.current.toggleRecipeBook(),
+        onToggleSupplyStore: () => callbacksRef.current.toggleSupplyStore(),
+        onToggleFinanceDashboard: () => callbacksRef.current.toggleFinanceDashboard(),
+        onToggleStaffModal: () => callbacksRef.current.toggleStaffModal(),
+        onToggleBuildModal: () => callbacksRef.current.toggleBuildModal(),
+        onToggleReviewsModal: () => callbacksRef.current.toggleReviewsModal(),
+        onToggleDeliveryModal: () => callbacksRef.current.toggleDeliveryModal(),
+        onToggleCityModal: () => callbacksRef.current.toggleCityModal(),
+        onToggleTutorial: () => callbacksRef.current.toggleTutorial(),
+        onStartFromTitle: () => callbacksRef.current.startFromTitle(),
+        onPointerLockChange: (locked) => setPointerLocked(locked),
+      },
+      supplySys,
+      employeeSys,
+      {
+        construction: constructionSys,
+        reputation: reputationSys,
+        onlineDelivery: onlineDeliverySys,
+        cityWorld: cityWorldSys,
+        otherShops: otherShopsSys,
+        vehicles: vehiclesSys,
+      },
+    );
+    engineRef.current = engine;
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') {
+      interactionSys.reset();
+      setShopShutterOpen(false);
+      gm.startNewGame();
+      supplySys.reset();
+      employeeSys.reset();
+      constructionSys.reset();
+      reputationSys.reset();
+      onlineDeliverySys.reset();
+      cityWorldSys.reset();
+      document.body.dataset.state = 'playing';
+      engine.snapToPlayerSpawn({ insideShop: false });
+      setCash(gm.economy.getBalance());
+      setProgression(gm.progression.getSnapshot());
+      setTimeSnap(gm.time.getSnapshot());
+    } else {
+      document.body.dataset.state = 'title';
+    }
+
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, [
+    gm,
+    interactionSys,
+    supplySys,
+    employeeSys,
+    constructionSys,
+    reputationSys,
+    onlineDeliverySys,
+    cityWorldSys,
+    otherShopsSys,
+    vehiclesSys,
+  ]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.code === 'KeyM' && !e.repeat) {
+        const nextMuted = soundRef.current?.toggleMute() ?? false;
+        setMuted(nextMuted);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const handleActionFeedback = useCallback((kind: 'coin' | 'tap' | 'bell') => {
+    if (kind === 'coin') soundRef.current?.playCoinClink();
+    else if (kind === 'bell') soundRef.current?.playBrassBell();
+    else soundRef.current?.playWoodTap();
+  }, []);
+
+  const tutorialLiveState: TutorialLiveState = {
+    shopShutterOpen,
+    activeOrdersCount: activeOrders.length,
+    servedToday,
+    vesselIngredientCount: vesselSnap.ingredientCount,
+    vesselFlameLevel: vesselSnap.flameLevel,
+    vesselStage: vesselSnap.stage,
+    visitedBusinessPanel,
+  };
+
+  return (
+    <main
+      id="landscape-stage"
+      data-testid="landscape-stage"
+      data-orientation={viewportOri.isCssRotatedLandscape ? 'landscape-rotated' : 'landscape-native'}
+      data-shutter={shopShutterOpen ? 'open' : 'closed'}
+      className={
+        viewportOri.isCssRotatedLandscape
+          ? 'landscape-stage-rotated bg-[#120d0a]'
+          : 'relative w-screen h-screen overflow-hidden bg-[#120d0a]'
+      }
+    >
+      {/* Dedicated isolated WebGL canvas mount */}
+      <div
+        ref={canvasMountRef}
+        data-testid="chai-shop-canvas"
+        className="absolute inset-0 w-full h-full"
+      />
+
+      {/* Title Screen */}
+      {gameState === 'MainMenu' && !showUnityDrawer && !showTutorialModal && (
+        <TitleOverlay
+          hasSavedGame={hasSavedGame}
+          onStartNew={startFreshShop}
+          onContinueSave={continueSavedShop}
+          onOpenTutorial={() => setShowTutorialModal(true)}
+          onOpenUnityPlan={() => setShowUnityDrawer(true)}
+        />
+      )}
+
+      {/* Playing HUD */}
+      {gameState === 'Playing' && (
+        <GameHud
+          time={timeSnap}
+          cash={cash}
+          progression={progression}
+          muted={muted}
+          prompt={activeStation || showUnityDrawer || showTutorialModal || buildPreview?.active ? null : prompt}
+          heldItem={heldItem}
+          vessel={vesselSnap}
+          currentOrder={currentOrder}
+          activeOrders={activeOrders}
+          servedToday={servedToday}
+          supplyAlertCount={supplyAlertCount}
+          activeDeliveriesCount={activeDeliveriesCount}
+          activeStaffCount={activeStaffCount}
+          onlineOrdersCount={onlineOrdersCount}
+          activeDistrictName={activeDistrictName}
+          weatherLabel={weatherLabel}
+          buildPreview={activeStation || activeOtherShop || showUnityDrawer || showTutorialModal ? null : buildPreview}
+          drivingState={activeStation || activeOtherShop || showUnityDrawer || showTutorialModal ? null : drivingState}
+          onToggleDrivingCamera={() => engineRef.current?.toggleDrivingCamera()}
+          onExitVehicle={() => engineRef.current?.exitCurrentVehicle()}
+          forceTouchControls={forceTouchControls}
+          shopShutterOpen={shopShutterOpen}
+          pointerLocked={pointerLocked}
+          isCssRotatedLandscape={viewportOri.isCssRotatedLandscape}
+          isTouchControlsActive={viewportOri.isTouchControlsActive}
+          notification={notification}
+          onCycleTimeScale={() => {
+            gm.time.cycleTimeScale();
+            soundRef.current?.playWoodTap();
+            setTimeSnap(gm.time.getSnapshot());
+          }}
+          onToggleMute={() => {
+            const next = soundRef.current?.toggleMute() ?? false;
+            setMuted(next);
+          }}
+          onOpenFinance={() => setActiveStation('ledger')}
+          onOpenStaff={() => setActiveStation('staff')}
+          onOpenSupplyStore={() => setActiveStation('pantry')}
+          onOpenRecipeBook={() => setActiveStation('menu')}
+          onOpenBuild={() => setActiveStation('build')}
+          onOpenReviews={() => setActiveStation('reviews')}
+          onOpenDelivery={() => setActiveStation('delivery')}
+          onOpenCity={() => setActiveStation('city')}
+          onRotateBuildPreview={() => {
+            constructionSys.rotateBuildPreview();
+            soundRef.current?.playWoodTap();
+          }}
+          onCancelBuildMode={() => {
+            constructionSys.exitBuildMode();
+            setBuildPreview(null);
+          }}
+          onConfirmBuildMode={() => engineRef.current?.triggerFocusedAction('primary')}
+          onOpenTutorial={() => setShowTutorialModal(true)}
+          onOpenUnityPlan={() => setShowUnityDrawer(true)}
+          onPause={() => gm.pauseGame()}
+          onTriggerAction={(action) => engineRef.current?.triggerFocusedAction(action)}
+          onVirtualMove={(x, y) => engineRef.current?.setVirtualMove(x, y)}
+          onTouchLookDelta={(dx, dy) => engineRef.current?.addTouchLookDelta(dx, dy)}
+        />
+      )}
+
+      {/* Non-blocking Guided First-Shift Tutorial Coach */}
+      {gameState === 'Playing' &&
+        tutorialCoachVisible &&
+        !activeStation &&
+        !showUnityDrawer &&
+        !showTutorialModal &&
+        !buildPreview?.active && (
+          <TutorialCoachCard
+            liveState={tutorialLiveState}
+            stepOffset={tutorialStepOffset}
+            minimized={tutorialMinimized}
+            onAdvanceManual={() => setTutorialStepOffset((prev) => Math.min(5, prev + 1))}
+            onToggleMinimize={() => setTutorialMinimized((v) => !v)}
+            onDismiss={() => {
+              setTutorialCoachVisible(false);
+              setTutorialCompleted(true);
+            }}
+            onOpenFullGuide={() => setShowTutorialModal(true)}
+          />
+        )}
+
+      {/* Interactive Other-Shop Owner Trade Modal */}
+      {gameState === 'Playing' && activeOtherShop && !showUnityDrawer && !showTutorialModal && (
+        <OtherShopModal
+          shopId={activeOtherShop}
+          otherShops={otherShopsSys}
+          gameManager={gm}
+          onClose={() => setActiveOtherShop(null)}
+          onActionFeedback={handleActionFeedback}
+          onRefresh={() => {
+            setCash(gm.economy.getBalance());
+            setUiVersion((v) => v + 1);
+          }}
+        />
+      )}
+
+      {/* Interactive Station Panel (All 10 Shop, Business, Construction, Reviews, Delivery & City Modals) */}
+      {gameState === 'Playing' && activeStation && !showUnityDrawer && !showTutorialModal && (
+        <StationModal
+          stationId={activeStation}
+          gameManager={gm}
+          cookingSystem={cookingSys}
+          interactionSystem={interactionSys}
+          supplyChain={supplySys}
+          employeeSystem={employeeSys}
+          constructionSystem={constructionSys}
+          reputationSystem={reputationSys}
+          onlineDeliverySystem={onlineDeliverySys}
+          cityWorldSystem={cityWorldSys}
+          version={uiVersion}
+          onClose={() => setActiveStation(null)}
+          onEnter3DBuildMode={() => setActiveStation(null)}
+          onActionFeedback={handleActionFeedback}
+          onSaveAll={saveAllSystems}
+          onRefresh={() => {
+            setCash(gm.economy.getBalance());
+            setProgression(gm.progression.getSnapshot());
+            setTimeSnap(gm.time.getSnapshot());
+            setVesselSnap(cookingSys.getVesselSnapshot());
+            setCurrentOrder(cookingSys.getCurrentOrder());
+            setSupplyAlertCount(supplySys.getShortageAlerts().length);
+            setActiveDeliveriesCount(supplySys.getPendingDeliveries().length);
+            setActiveStaffCount(employeeSys.getEmployees().length);
+            setOnlineOrdersCount(onlineDeliverySys.getActiveOrderCount());
+            setActiveDistrictName(cityWorldSys.getActiveDistrict().name);
+            setWeatherLabel(cityWorldSys.getWeather().label);
+            setUiVersion((v) => v + 1);
+          }}
+        />
+      )}
+
+      {/* Paused Modal */}
+      {gameState === 'Paused' && !showUnityDrawer && !showTutorialModal && (
+        <PauseModal
+          time={timeSnap}
+          cash={cash}
+          interactionDistance={interactionDistance}
+          forceTouchControls={forceTouchControls}
+          onChangeInteractionDistance={(meters) => {
+            setInteractionDistance(meters);
+            engineRef.current?.setInteractionDistance(meters);
+          }}
+          onToggleForceTouchControls={() => setForceTouchControls((v) => !v)}
+          onResume={() => gm.resumeGame()}
+          onSave={() => {
+            saveAllSystems();
+            soundRef.current?.playWoodTap();
+          }}
+          onOpenTutorial={() => setShowTutorialModal(true)}
+          onOpenUnityPlan={() => setShowUnityDrawer(true)}
+          onEndDay={() => gm.endDay()}
+          onMainMenu={() => gm.returnToMainMenu()}
+        />
+      )}
+
+      {/* Full Game Tutorial & Handbook Modal */}
+      {showTutorialModal && (
+        <FullTutorialModal
+          liveState={tutorialLiveState}
+          isPlaying={gameState === 'Playing'}
+          onClose={() => setShowTutorialModal(false)}
+          onRestartWalkthrough={() => {
+            setTutorialCompleted(false);
+            setTutorialStepOffset(0);
+            setTutorialMinimized(false);
+            setTutorialCoachVisible(true);
+          }}
+        />
+      )}
+
+      {/* Game Over / Day Complete Summary Modal */}
+      {gameState === 'GameOver' && daySummary && !showUnityDrawer && (
+        <GameOverModal
+          summary={daySummary}
+          onNextDayOrRetry={() => {
+            interactionSys.setShopShutterOpen(false);
+            setShopShutterOpen(false);
+            gm.startNextDay();
+            document.body.dataset.state = 'playing';
+            engineRef.current?.snapToPlayerSpawn({ insideShop: false });
+            soundRef.current?.playWoodTap();
+            setCash(gm.economy.getBalance());
+            setProgression(gm.progression.getSnapshot());
+            setTimeSnap(gm.time.getSnapshot());
+          }}
+          onMainMenu={() => gm.returnToMainMenu()}
+        />
+      )}
+
+      {/* Unity C# Implementation Blueprint Drawer (Phases 1 through 11) */}
+      {showUnityDrawer && (
+        <UnityBlueprintDrawer onClose={() => setShowUnityDrawer(false)} />
+      )}
+    </main>
+  );
+}

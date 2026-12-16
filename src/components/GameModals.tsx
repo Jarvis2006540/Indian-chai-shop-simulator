@@ -1,0 +1,235 @@
+import React from 'react';
+import type { DaySummarySnapshot, TimeSnapshot } from '../core/types';
+
+interface PauseModalProps {
+  time: TimeSnapshot;
+  cash: number;
+  interactionDistance: number;
+  forceTouchControls: boolean;
+  onChangeInteractionDistance: (meters: number) => void;
+  onToggleForceTouchControls: () => void;
+  onResume: () => void;
+  onSave: () => void;
+  onOpenTutorial: () => void;
+  onOpenUnityPlan: () => void;
+  onEndDay: () => void;
+  onMainMenu: () => void;
+}
+
+export const PauseModal: React.FC<PauseModalProps> = ({
+  time,
+  cash,
+  interactionDistance,
+  forceTouchControls,
+  onChangeInteractionDistance,
+  onToggleForceTouchControls,
+  onResume,
+  onSave,
+  onOpenTutorial,
+  onOpenUnityPlan,
+  onEndDay,
+  onMainMenu,
+}) => {
+  return (
+    <div
+      className="fixed inset-0 z-30 flex items-center justify-center p-4"
+      style={{ backgroundColor: 'rgba(10, 7, 5, 0.78)' }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Game Paused"
+    >
+      <div
+        className="w-full max-w-md rounded-xl border border-[#d4963a]/45 p-6 shadow-2xl shadow-black/80"
+        style={{ backgroundColor: '#1a120d' }}
+      >
+        <h2 className="font-display text-2xl font-bold text-[#f8ecd9]">Shift Paused</h2>
+        <p className="text-xs text-[#cbb394] mt-1">
+          Day {time.day} · {time.formattedTime} · {time.dayPhase}
+        </p>
+
+        {/* Compact Stat Readouts */}
+        <div className="grid grid-cols-2 gap-3 my-4">
+          <div className="p-3 rounded-lg border border-white/10" style={{ backgroundColor: '#231811' }}>
+            <div className="text-[11px] text-[#b49d80]">Cash Box</div>
+            <div className="text-lg font-bold text-[#f5cb78] font-mono-num">
+              ₹{Math.round(cash).toLocaleString('en-IN')}
+            </div>
+          </div>
+          <div className="p-3 rounded-lg border border-white/10" style={{ backgroundColor: '#231811' }}>
+            <div className="text-[11px] text-[#b49d80]">Interaction Range</div>
+            <div className="text-lg font-bold text-[#95d6c6] font-mono-num">
+              {interactionDistance.toFixed(1)} m
+            </div>
+          </div>
+        </div>
+
+        {/* Phase 2 Configurable Raycast Distance & Android Touch Preview */}
+        <div className="p-3.5 rounded-lg border border-white/10 mb-5 space-y-3" style={{ backgroundColor: '#231811' }}>
+          <div>
+            <div className="flex items-center justify-between text-xs text-[#e4d2b8] mb-1.5">
+              <label htmlFor="reach-slider">Raycast Reach Distance</label>
+              <span className="font-mono-num text-[#f5cb78]">{interactionDistance.toFixed(1)}m</span>
+            </div>
+            <input
+              id="reach-slider"
+              type="range"
+              min={1.5}
+              max={6.0}
+              step={0.1}
+              value={interactionDistance}
+              onChange={(e) => onChangeInteractionDistance(parseFloat(e.target.value))}
+              className="w-full accent-[#d49235] cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center justify-between pt-1 border-t border-white/10">
+            <span className="text-xs text-[#d6be9e]">Android Touch Controls Overlay</span>
+            <button
+              type="button"
+              onClick={onToggleForceTouchControls}
+              className={`px-3 py-1 rounded text-xs font-semibold cursor-pointer transition-colors ${
+                forceTouchControls
+                  ? 'bg-[#d49235] text-[#170f09]'
+                  : 'bg-[#2c1f16] text-[#d6be9e] border border-white/15'
+              }`}
+            >
+              {forceTouchControls ? 'Enabled' : 'Auto (Mobile)'}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <button
+            type="button"
+            onClick={onResume}
+            className="w-full py-2.5 rounded-lg bg-[#d49235] hover:bg-[#e3a347] text-[#170f09] font-semibold text-sm cursor-pointer transition-colors"
+          >
+            Resume Shift
+          </button>
+          <button
+            type="button"
+            onClick={onOpenTutorial}
+            className="w-full py-2 rounded-lg bg-[#251b14] hover:bg-[#32241a] border border-[#d4963a]/40 text-[#f5cb78] font-semibold text-xs cursor-pointer transition-colors"
+          >
+            Full Game Tutorial &amp; Controls (H)
+          </button>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={onSave}
+              className="py-2.5 rounded-lg bg-[#1e3d37] hover:bg-[#275048] border border-[#5ba395]/35 text-[#e1f5f0] font-medium text-xs cursor-pointer transition-colors"
+            >
+              Save Progress
+            </button>
+            <button
+              type="button"
+              onClick={onOpenUnityPlan}
+              className="py-2.5 rounded-lg bg-[#251b14] hover:bg-[#32241a] border border-[#d4963a]/30 text-[#f3e3cc] font-medium text-xs cursor-pointer transition-colors"
+            >
+              Unity C# Plan
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onEndDay}
+              className="py-2.5 rounded-lg bg-[#522418] hover:bg-[#692f20] text-[#fde5d8] font-medium text-xs cursor-pointer transition-colors"
+            >
+              End Day & Settle
+            </button>
+            <button
+              type="button"
+              onClick={onMainMenu}
+              className="py-2.5 rounded-lg bg-[#251b14] hover:bg-[#32241a] border border-white/10 text-[#cbb394] font-medium text-xs cursor-pointer transition-colors"
+            >
+              Main Menu
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface GameOverModalProps {
+  summary: DaySummarySnapshot;
+  onNextDayOrRetry: () => void;
+  onMainMenu: () => void;
+}
+
+export const GameOverModal: React.FC<GameOverModalProps> = ({
+  summary,
+  onNextDayOrRetry,
+  onMainMenu,
+}) => {
+  const isBankrupt = summary.outcome === 'Bankrupt';
+
+  return (
+    <div
+      className="fixed inset-0 z-30 flex items-center justify-center p-4"
+      style={{ backgroundColor: 'rgba(10, 7, 5, 0.82)' }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={isBankrupt ? 'Shop Insolvent' : `Day ${summary.day} Summary`}
+    >
+      <div
+        className="w-full max-w-md rounded-xl border border-[#d4963a]/50 p-6 shadow-2xl shadow-black/80"
+        style={{ backgroundColor: '#1a120d' }}
+      >
+        <h2 className="font-display text-2xl font-bold text-[#f8ecd9]">
+          {isBankrupt ? 'Shop Rent Unpaid' : `Day ${summary.day} Closed`}
+        </h2>
+        <p className="text-xs text-[#cbb394] mt-1">
+          {isBankrupt
+            ? 'Cash balance could not cover the daily RS Puram shop rent.'
+            : `${summary.rankTitle} · End-of-shift ledger settled cleanly.`}
+        </p>
+
+        <div className="grid grid-cols-2 gap-3 my-5">
+          <div className="p-3 rounded-lg border border-white/10" style={{ backgroundColor: '#231811' }}>
+            <div className="text-[11px] text-[#b49d80]">Closing Cash</div>
+            <div className="text-lg font-bold text-[#f5cb78] font-mono-num">
+              ₹{summary.closingCash.toLocaleString('en-IN')}
+            </div>
+          </div>
+          <div className="p-3 rounded-lg border border-white/10" style={{ backgroundColor: '#231811' }}>
+            <div className="text-[11px] text-[#b49d80]">Rent Paid</div>
+            <div className="text-lg font-bold text-[#f29e74] font-mono-num">
+              ₹{summary.rentPaid.toLocaleString('en-IN')}
+            </div>
+          </div>
+          <div className="p-3 rounded-lg border border-white/10" style={{ backgroundColor: '#231811' }}>
+            <div className="text-[11px] text-[#b49d80]">Pantry Stock Value</div>
+            <div className="text-base font-semibold text-[#f8ecd9] font-mono-num">
+              ₹{summary.stockValue.toLocaleString('en-IN')}
+            </div>
+          </div>
+          <div className="p-3 rounded-lg border border-white/10" style={{ backgroundColor: '#231811' }}>
+            <div className="text-[11px] text-[#b49d80]">XP Earned Today</div>
+            <div className="text-base font-semibold text-[#8cd4c1] font-mono-num">
+              +{summary.xpEarnedToday} XP
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <button
+            type="button"
+            data-start="true"
+            onClick={onNextDayOrRetry}
+            className="w-full py-2.5 rounded-lg bg-[#d49235] hover:bg-[#e3a347] text-[#170f09] font-semibold text-sm cursor-pointer transition-colors"
+          >
+            {isBankrupt ? 'Try Again (Day 1)' : `Open Day ${summary.day + 1}`}
+          </button>
+          <button
+            type="button"
+            onClick={onMainMenu}
+            className="w-full py-2.5 rounded-lg bg-[#251b14] hover:bg-[#32241a] border border-white/10 text-[#cbb394] font-medium text-xs cursor-pointer transition-colors"
+          >
+            Return to Main Menu
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

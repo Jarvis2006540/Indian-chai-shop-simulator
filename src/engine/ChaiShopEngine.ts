@@ -1,0 +1,2368 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Sky } from 'three/addons/objects/Sky.js';
+import type { CustomerOrderTicket, VesselCookingSnapshot } from '../core/cooking';
+import type { CustomerOrderState } from '../core/customers';
+import {
+  PhysicalInteractionSystem,
+  type HoldableItemState,
+  type InteractionActionType,
+  type InteractionPromptView,
+} from '../core/interaction';
+import type { CityWorldSystem } from '../core/cityWorld';
+import type { ConstructionSystem } from '../core/construction';
+import type { EmployeeAISystem } from '../core/employees';
+import type { OnlineDeliverySystem } from '../core/onlineDelivery';
+import type { ReputationSystem } from '../core/reputation';
+import type { GameManager } from '../core/Services';
+import type { SupplyChainSystem } from '../core/supplyChain';
+import type { StationId } from '../core/types';
+import {
+  clampMouseLookDelta,
+  expDamp,
+  getOpenWorldElevationAt,
+  OPEN_WORLD_BOUNDS,
+  PLAYER_COLLISION_RADIUS,
+  stepFirstPersonMovement,
+  type AabbCollider,
+} from '../core/playerController';
+import { OtherShopsSystem, type OtherShopId } from '../core/otherShops';
+import { DrivableVehicleSystem, VEHICLE_SPECS } from '../core/vehicles';
+import {
+  computeAtmosphericSkyParams,
+  computeBoilingAudioParams,
+  computeFirstPersonFeel,
+  getSurfaceMaterialAt,
+} from '../core/realismSim';
+import { applyMouseLookDelta } from '../core/viewportOrientation';
+import { SoundEngine } from './audio';
+import { RealAssetLibrary } from './assetLoader';
+import { CityMapLayer } from './cityMapBuilder';
+import { CustomerVisualPool } from './customerBuilder';
+import { EmployeeVisualPool } from './employeeBuilder';
+import { FirstPersonRig } from './firstPersonRig';
+import { OtherShopsVisuals } from './otherShopsBuilder';
+import {
+  buildChaiShopWorld,
+  type BuiltShopScene,
+  type SceneInteractableHandle,
+} from './shopBuilder';
+import { createShopTextures, type ProceduralTextureSet } from './textures';
+import { DrivableVehicleVisuals } from './vehicleBuilder';
+import { WorldExpansionVisuals } from './worldExpansionBuilder';
+
+export interface DrivingHudState {
+  active: boolean;
+  vehicleLabel: string;
+  speedKmh: number;
+  firstPersonCamera: boolean;
+}
+
+export interface BuildPreviewHudState {
+  active: boolean;
+  blueprintName: string;
+  cost: number;
+  rotationDeg: number;
+  valid: boolean;
+  reason: string;
+  snappedX: number;
+  snappedZ: number;
+}
+
+export interface EngineCallbacks {
+  onPromptChange: (prompt: InteractionPromptView | null) => void;
+  onHeldItemChange: (item: HoldableItemState | null) => void;
+  onCookingChange: (vessel: VesselCookingSnapshot, order: CustomerOrderTicket) => void;
+  onOrdersChange: (orders: CustomerOrderState[], servedToday: number) => void;
+  onSupplyChange?: (shortageCount: number, activeDeliveries: number) => void;
+  onStaffChange?: (activeStaff: number, cleanliness: number) => void;
+  onExpansionTick?: (onlineActiveCount: number, weatherLabel: string, districtName: string) => void;
+  onBuildPreviewChange?: (preview: BuildPreviewHudState | null) => void;
+  onDrivingChange?: (driving: DrivingHudState | null) => void;
+  onOpenOtherShop?: (shopId: OtherShopId) => void;
+  onShopShutterChange?: (isOpen: boolean) => void;
+  onInteractStation: (stationId: StationId) => void;
+  onTogglePause: () => void;
+  onToggleUnityDrawer: () => void;
+  onToggleRecipeBook: () => void;
+  onToggleSupplyStore?: () => void;
+  onToggleFinanceDashboard?: () => void;
+  onToggleStaffModal?: () => void;
+  onToggleBuildModal?: () => void;
+  onToggleReviewsModal?: () => void;
+  onToggleDeliveryModal?: () => void;
+  onToggleCityModal?: () => void;
+  onToggleTutorial?: () => void;
+  onStartFromTitle: () => void;
+  onPointerLockChange: (locked: boolean) => void;
+}
+
+const EYE_HEIGHT = 1.62;
+const TURN_KEY_SPEED = 1.95;
+
+// Module-scoped scratch objects for zero-GC render loop
+const _rayCenter = new THREE.Vector2(0, 0);
+const _skySunVec = new THREE.Vector3();
+const _highlightOk = new THREE.Color(0x5c3e12);
+const _highlightBlocked = new THREE.Color(0x5a1d12);
+const _highlightOff = new THREE.Color(0x000000);
+const _steamMatrix = new THREE.Matrix4();
+const _steamPos = new THREE.Vector3();
+const _steamQuat = new THREE.Quaternion();
+const _steamSpinQuat = new THREE.Quaternion();
+const _steamZAxis = new THREE.Vector3(0, 0, 1);
+const _steamScale = new THREE.Vector3();
+const _handTargetWorld = new THREE.Vector3();
+const _handTargetQuat = new THREE.Quaternion();
+const _localQuat = new THREE.Quaternion();
+const _propActionEuler = new THREE.Euler();
+const _propActionQuat = new THREE.Quaternion();
+
+function detectSoftwareWebGL(): boolean {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+}
+
+export class ChaiShopEngine {
+  private readonly container: HTMLElement;
+  private readonly gameManager: GameManager;
+  private readonly interaction: PhysicalInteractionSystem;
+  private readonly supplyChain: SupplyChainSystem | null;
+  private readonly employees: EmployeeAISystem | null;
+  private readonly construction: ConstructionSystem | null;
+  private readonly reputation: ReputationSystem | null;
+  private readonly onlineDelivery: OnlineDeliverySystem | null;
+  private readonly cityWorld: CityWorldSystem | null;
+  private readonly sound: SoundEngine;
+  private readonly callbacks: EngineCallbacks;
+  private readonly isSoftwareGl: boolean;
+  private unsubInventoryVisuals: (() => void) | null = null;
+  private supplyUiCooldown = 0;
+  private staffUiCooldown = 0;
+  private expansionUiCooldown = 0;
+  private lastBuildPreviewSig = '';
+  private buildCursorX = -2.0;
+  private buildCursorZ = 2.0;
+  private buildCursorValid = false;
+
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly envTexture: THREE.Texture;
+  private readonly textures: ProceduralTextureSet;
+  private readonly world: BuiltShopScene;
+  private readonly sky: Sky;
+  private readonly sunLight: THREE.DirectionalLight;
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly fog: THREE.FogExp2;
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly proxyMeshes: THREE.Mesh[];
+  private readonly raycastPool: THREE.Mesh[] = [];
+  private activeCustomerProxies: THREE.Mesh[] = [];
+  private readonly interactableByKey = new Map<string, SceneInteractableHandle>();
+  private readonly staticColliders: AabbCollider[] = [];
+  private readonly frameColliders: AabbCollider[] = [];
+  private readonly customerVisuals: CustomerVisualPool;
+  private readonly employeeVisuals: EmployeeVisualPool;
+  private readonly expansionVisuals: WorldExpansionVisuals;
+  private readonly cityMapLayer: CityMapLayer;
+  private readonly otherShopsSystem: OtherShopsSystem;
+  private readonly otherShopsVisuals: OtherShopsVisuals;
+  private readonly vehicleSystem: DrivableVehicleSystem;
+  private readonly vehicleVisuals: DrivableVehicleVisuals;
+  private readonly firstPersonRig: FirstPersonRig;
+  private readonly assetLibrary: RealAssetLibrary;
+
+  // Driving camera & focus tracking
+  private focusedVehicleId: string | null = null;
+  private focusedOtherShopId: OtherShopId | null = null;
+  private drivingFirstPerson = false;
+  private lastDrivingSig = '';
+  private drivingUiCooldown = 0;
+
+  // Preserved First-Person Player Rig (spawns outside facing full shopfront & closed shutter)
+  private readonly playerPos = new THREE.Vector3(0, EYE_HEIGHT, 6.75);
+  private playerGroundY = -0.015;
+  private playerYaw = 0;
+  private playerPitch = 0.05;
+  private targetYaw = 0;
+  private targetPitch = 0.05;
+  private prevYaw = 0;
+  private prevPitch = 0.05;
+  private currentFov = 62;
+  private currentRoll = 0;
+  private handSwayX = 0;
+  private handSwayY = 0;
+  private cameraTrauma = 0;
+  private walkDistance = 0;
+  private lastStepIndex = 0;
+  private titleTime = 0;
+  private ambienceCooldown = 0;
+
+  // Input Abstraction (PC 360-deg Mouse Look + Keyboard + Android Virtual Joystick/Touch Look)
+  private readonly keysHeld = new Set<string>();
+  private virtualMoveX = 0;
+  private virtualMoveY = 0;
+  private isDraggingLook = false;
+  private dragButton = 0;
+  private lockedOnPointerDown = false;
+  private pointerLockExitTime = 0;
+  private pointerDownX = 0;
+  private pointerDownY = 0;
+  private pointerTravelPx = 0;
+  private lastPointerX = 0;
+  private lastPointerY = 0;
+  private lastHoverMouseX: number | null = null;
+  private lastHoverMouseY: number | null = null;
+  private hoverEdgeTurn = 0;
+  private modalBlocking = false;
+  // Cached canvas bounding box (updated ONLY on mount & ResizeObserver — zero reflows during mouse move!)
+  private canvasRect = { left: 0, top: 0, width: 1, height: 1 };
+
+  // Raycast focus, highlight & HUD state diffing (eliminates React re-render storms while looking around!)
+  private focusedHandle: SceneInteractableHandle | null = null;
+  private focusedCustomerId: string | null = null;
+  private focusedCustomerAvailable = true;
+  private focusedHasSecondary = false;
+  private lastPromptSignature = '';
+  private lastHighlightSignature = '';
+  private lastCookingSig = '';
+  private lastOrdersSig = '';
+  private lastSupplySig = '';
+  private lastStaffSig = '';
+  private lastExpansionSig = '';
+  private raycastCooldown = 0;
+  private cookingUiCooldown = 0;
+
+  // Loop & lifecycle
+  private disposed = false;
+  private frameId = 0;
+  private lastTimestamp = 0;
+  private resizeObserver: ResizeObserver;
+  private readonly steamOffsets: Float32Array;
+  private readonly patilaVaporOffsets: Float32Array;
+
+  constructor(
+    container: HTMLElement,
+    gameManager: GameManager,
+    interaction: PhysicalInteractionSystem,
+    sound: SoundEngine,
+    callbacks: EngineCallbacks,
+    supplyChain?: SupplyChainSystem,
+    employees?: EmployeeAISystem,
+    expansion?: {
+      construction: ConstructionSystem;
+      reputation: ReputationSystem;
+      onlineDelivery: OnlineDeliverySystem;
+      cityWorld: CityWorldSystem;
+      otherShops?: OtherShopsSystem;
+      vehicles?: DrivableVehicleSystem;
+    },
+  ) {
+    this.container = container;
+    this.gameManager = gameManager;
+    this.interaction = interaction;
+    this.supplyChain = supplyChain ?? null;
+    this.employees = employees ?? null;
+    this.construction = expansion?.construction ?? null;
+    this.reputation = expansion?.reputation ?? null;
+    this.onlineDelivery = expansion?.onlineDelivery ?? null;
+    this.cityWorld = expansion?.cityWorld ?? null;
+    this.otherShopsSystem = expansion?.otherShops ?? new OtherShopsSystem(gameManager);
+    this.vehicleSystem = expansion?.vehicles ?? new DrivableVehicleSystem();
+    this.sound = sound;
+    this.callbacks = callbacks;
+    this.isSoftwareGl = detectSoftwareWebGL();
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.84;
+    // Cap pixel ratio at 1.5 on HiDPI screens for crisp visuals & silky 60+ FPS camera turns
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0xd8c3a5);
+    this.fog = new THREE.FogExp2(0xd8c3a5, 0.0022);
+    this.scene.fog = this.fog;
+
+    // Physically-based Rayleigh/Mie Atmospheric Sky Dome spanning the open-world city
+    this.sky = new Sky();
+    this.sky.scale.setScalar(850);
+    this.scene.add(this.sky);
+
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.08, 900);
+    this.camera.rotation.order = 'YXZ';
+    this.renderer.setSize(width, height, false);
+
+    // Subtle studio reflection map (kept low so indoor plaster & tiles never wash out white)
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = this.envTexture;
+    this.scene.environmentIntensity = 0.16;
+    pmrem.dispose();
+
+    // Balanced Warm/Cool Outdoor Sunlight & Sky Fill
+    this.hemiLight = new THREE.HemisphereLight(0xbcd8f5, 0x7c5334, 0.52);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xffdfb0, 1.35);
+    this.sunLight.position.set(12.0, 18.0, 16.0);
+    this.sunLight.castShadow = !this.isSoftwareGl;
+    this.sunLight.shadow.mapSize.set(this.isSoftwareGl ? 512 : 2048, this.isSoftwareGl ? 512 : 2048);
+    this.sunLight.shadow.camera.near = 1;
+    this.sunLight.shadow.camera.far = 90;
+    this.sunLight.shadow.camera.left = -24;
+    this.sunLight.shadow.camera.right = 24;
+    this.sunLight.shadow.camera.top = 24;
+    this.sunLight.shadow.camera.bottom = -24;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.035;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+
+    // Build real 3D GLB asset library, procedural textures, Chai Shop, Open-World city_map, Other Shops & Drivable Vehicles
+    this.assetLibrary = new RealAssetLibrary();
+    this.assetLibrary.preloadAll();
+    this.textures = createShopTextures(this.renderer.capabilities.getMaxAnisotropy());
+    this.world = buildChaiShopWorld(this.textures, this.isSoftwareGl, this.assetLibrary);
+    this.scene.add(this.world.root);
+    this.customerVisuals = new CustomerVisualPool(
+      this.world.root,
+      this.textures.contactShadowAlpha,
+      this.assetLibrary,
+    );
+    this.employeeVisuals = new EmployeeVisualPool(
+      this.world.root,
+      this.textures.contactShadowAlpha,
+      this.assetLibrary,
+    );
+    this.expansionVisuals = new WorldExpansionVisuals(this.world.root, this.textures, this.assetLibrary);
+    this.cityMapLayer = new CityMapLayer(this.world.root, this.textures, this.assetLibrary, () => {
+      this.gameManager.events.publish('notification', {
+        message: 'Kovai Nagar Open World City loaded — drive any vehicle across the canal bridge!',
+        tone: 'info',
+      });
+    });
+    this.otherShopsVisuals = new OtherShopsVisuals(this.world.root, this.textures, this.assetLibrary);
+    this.vehicleVisuals = new DrivableVehicleVisuals(this.world.root, this.textures, this.assetLibrary);
+    this.firstPersonRig = new FirstPersonRig(this.scene);
+    if (this.construction) {
+      this.expansionVisuals.syncBranding(this.construction.getBranding());
+    }
+    if (this.cityWorld) {
+      this.expansionVisuals.syncDistrict(this.cityWorld.getActiveDistrict());
+    }
+
+    // Unified static colliders covering Chai Shop, Other Real Shops, & street furniture
+    this.staticColliders.push(
+      ...this.world.colliders,
+      ...this.expansionVisuals.getStreetColliders(),
+      ...this.otherShopsVisuals.colliders,
+    );
+
+    this.proxyMeshes = this.world.interactables.map((i) => i.proxyMesh);
+    for (const h of this.world.interactables) {
+      this.interactableByKey.set(h.key, h);
+    }
+
+    this.raycaster.far = this.interaction.getInteractionDistance();
+
+    this.steamOffsets = new Float32Array(24);
+    for (let i = 0; i < 24; i++) {
+      this.steamOffsets[i] = i / 24;
+    }
+    this.patilaVaporOffsets = new Float32Array(12);
+    for (let i = 0; i < 12; i++) {
+      this.patilaVaporOffsets[i] = i / 12;
+    }
+
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+
+    this.bindEvents();
+    this.updateCachedCanvasRect();
+    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver.observe(this.container);
+
+    // Expose lightweight read-only telemetry hook for automated E2E control & movement verification
+    (window as unknown as Record<string, unknown>).__chaiEngineState = () => ({
+      x: Number(this.playerPos.x.toFixed(3)),
+      y: Number(this.playerPos.y.toFixed(3)),
+      z: Number(this.playerPos.z.toFixed(3)),
+      yaw: Number(this.playerYaw.toFixed(3)),
+      pitch: Number(this.playerPitch.toFixed(3)),
+      shutterOpen: this.interaction.isShopShutterOpen(),
+      shutterProgress: Number(this.world.shopShutter.openProgress.toFixed(2)),
+      pointerLocked: document.pointerLockElement === this.renderer.domElement,
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      teaBoilerLoaded: this.assetLibrary.isLoaded('tea_boiler'),
+      autoRickshawLoaded: this.assetLibrary.isLoaded('autorikshaw'),
+      charactersLoaded: [
+        'woman_saree',
+        'man_kurta',
+        'office_woman',
+        'man_dhoti',
+        'man_sunglasses',
+        'teenager',
+      ].filter((k) => this.assetLibrary.isLoaded(k as Parameters<RealAssetLibrary['isLoaded']>[0])).length,
+    });
+
+    this.applyLightingForTime();
+    this.syncShelfStockVisuals();
+    this.unsubInventoryVisuals = this.gameManager.events.subscribe('inventoryChanged', () => {
+      this.syncShelfStockVisuals();
+    });
+    this.updateTitleCamera(0);
+    this.syncCustomerVisuals(0);
+    this.updateAmbientAnimations(0, 0.016);
+    this.renderer.render(this.scene, this.camera);
+
+    this.lastTimestamp = performance.now();
+    this.scheduleNextTick();
+  }
+
+  public setModalBlocking(blocking: boolean): void {
+    this.modalBlocking = blocking;
+    if (blocking) {
+      this.keysHeld.clear();
+      this.isDraggingLook = false;
+      this.lastHoverMouseX = null;
+      this.lastHoverMouseY = null;
+      this.hoverEdgeTurn = 0;
+      this.virtualMoveX = 0;
+      this.virtualMoveY = 0;
+      if (document.pointerLockElement === this.renderer.domElement) {
+        document.exitPointerLock?.();
+      }
+    }
+  }
+
+  public requestMouseLookLock(): void {
+    if (this.gameManager.getState() !== 'Playing' || this.modalBlocking) return;
+    const dom = this.renderer.domElement;
+    if (document.pointerLockElement === dom || !dom.requestPointerLock) return;
+    try {
+      const maybePromise = dom.requestPointerLock() as unknown as Promise<void> | undefined;
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {});
+      }
+    } catch {
+      // Fallback free mouse-hover 360-deg look remains active automatically
+    }
+  }
+
+  public setInteractionDistance(meters: number): void {
+    const clamped = this.interaction.setInteractionDistance(meters);
+    this.raycaster.far = clamped;
+    this.raycastCooldown = 0;
+  }
+
+  public setVirtualMove(x: number, y: number): void {
+    this.virtualMoveX = x;
+    this.virtualMoveY = y;
+  }
+
+  public addTouchLookDelta(dx: number, dy: number): void {
+    if (this.gameManager.getState() !== 'Playing' || this.modalBlocking) return;
+    const clamped = clampMouseLookDelta(dx, dy, 120);
+    const next = applyMouseLookDelta(
+      { yaw: this.targetYaw, pitch: this.targetPitch },
+      clamped.dx,
+      clamped.dy,
+      0.0052,
+    );
+    this.targetYaw = next.yaw;
+    this.targetPitch = next.pitch;
+  }
+
+  public snapToPlayerSpawn(options?: { insideShop?: boolean }): void {
+    if (this.vehicleSystem.isDriving()) {
+      this.vehicleSystem.exitVehicle();
+      this.callbacks.onDrivingChange?.(null);
+      this.lastDrivingSig = '';
+    }
+    const startInside = options?.insideShop ?? this.interaction.isShopShutterOpen();
+    if (startInside) {
+      this.playerGroundY = 0;
+      this.playerPos.set(-0.15, EYE_HEIGHT, 1.05);
+      this.playerYaw = 0.14;
+      this.playerPitch = -0.08;
+      this.targetYaw = 0.14;
+      this.targetPitch = -0.08;
+      this.world.shopShutter.openProgress = 1;
+    } else {
+      // Start outside on the veranda/curb facing the full shopfront & closed rolling shutter
+      this.playerGroundY = getOpenWorldElevationAt(0, 6.75, (wx, wz) =>
+        this.cityMapLayer.spatialIndex.sampleGroundY(wx, wz),
+      );
+      this.playerPos.set(0, EYE_HEIGHT + this.playerGroundY, 6.75);
+      this.playerYaw = 0;
+      this.playerPitch = 0.05;
+      this.targetYaw = 0;
+      this.targetPitch = 0.05;
+      this.world.shopShutter.openProgress = 0;
+    }
+    this.applyShutterVisualTransform();
+    this.keysHeld.clear();
+    this.lastHoverMouseX = null;
+    this.lastHoverMouseY = null;
+    this.hoverEdgeTurn = 0;
+    this.camera.position.copy(this.playerPos);
+    this.camera.rotation.set(this.playerPitch, this.playerYaw, 0, 'YXZ');
+    this.camera.updateMatrixWorld(true);
+    this.syncPhysicalPropsImmediate();
+    this.syncCustomerVisuals(performance.now() * 0.001);
+    this.raycastCooldown = 0;
+    this.lastPromptSignature = '__force_refresh__';
+    this.lastHighlightSignature = '__force_refresh__';
+    this.updateCenterRaycast(0.1);
+    this.callbacks.onShopShutterChange?.(this.interaction.isShopShutterOpen());
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private applyShutterVisualTransform(): void {
+    const p = this.world.shopShutter.openProgress;
+    this.world.shopShutter.curtainPivot.scale.y = Math.max(0.02, 1 - p);
+    this.world.shopShutter.curtainPivot.visible = p < 0.985;
+    this.world.shopShutter.bottomBar.position.y = 0.06 + p * 2.66;
+    this.world.shopShutter.proxyMesh.visible = !this.interaction.isShopShutterOpen();
+  }
+
+  private syncShelfStockVisuals(): void {
+    const defs = this.gameManager.inventory.getIngredientDefinitions();
+    for (const v of this.world.shelfStockVisuals) {
+      const def = defs.find((d) => d.id === v.ingredientId);
+      const qty = this.gameManager.inventory.getStock(v.ingredientId);
+      const maxCap = def?.maxCapacity ?? 20;
+      const ratio = Math.min(1, Math.max(0, qty / Math.max(1, maxCap)));
+      v.mesh.visible = qty > 0.01;
+      if (v.mesh.visible) {
+        const sy = Math.max(0.18, ratio);
+        v.mesh.scale.set(1, sy, 1);
+        v.mesh.position.y = v.baseY + v.halfHeight * sy;
+      }
+    }
+  }
+
+  private syncCustomerVisuals(tSec: number): void {
+    const customers = this.interaction.getCustomerSystem();
+    if (!customers) return;
+    this.activeCustomerProxies = this.customerVisuals.sync(
+      customers.getAllCustomers(),
+      this.focusedCustomerId,
+      this.focusedCustomerAvailable,
+      tSec,
+    );
+  }
+
+  public syncPhysicalPropsImmediate(): void {
+    const held = this.interaction.getHeldItem();
+    const cooking = this.interaction.getCookingSystem();
+    const cookSnap = cooking?.getVesselSnapshot() ?? null;
+
+    for (const item of this.interaction.getAllItems()) {
+      const visual = this.world.holdableProps.get(item.id);
+      if (!visual) continue;
+      if (visual.liquidMesh) {
+        if (item.id === 'item_copper_patila' && cookSnap) {
+          const hasLiquid = cookSnap.totalLiquidUnits > 0 || cookSnap.ingredientCount > 0;
+          visual.liquidMesh.visible = hasLiquid;
+          if (hasLiquid) {
+            const mat = visual.liquidMesh.material as THREE.MeshStandardMaterial;
+            mat.color.set(cookSnap.liquidColorHex);
+            visual.liquidMesh.position.y = 0.085 + Math.min(0.052, cookSnap.totalLiquidUnits * 0.032);
+          }
+        } else {
+          visual.liquidMesh.visible = item.fillState !== 'empty';
+          if (visual.liquidMesh.visible && item.preparedDrink) {
+            const mat = visual.liquidMesh.material as THREE.MeshStandardMaterial;
+            mat.color.set(item.preparedDrink.liquidColorHex);
+          }
+        }
+      }
+      if (held && held.id === item.id) continue;
+      if (item.slotId) {
+        const slot = this.world.placementSlots.get(item.slotId);
+        if (slot) {
+          visual.group.position.copy(slot.anchorPosition);
+          visual.group.rotation.set(0, 0, 0);
+        }
+      }
+    }
+    this.callbacks.onHeldItemChange(held ? { ...held } : null);
+    if (cooking && cookSnap) {
+      this.callbacks.onCookingChange(cookSnap, cooking.getCurrentOrder());
+    }
+    const customers = this.interaction.getCustomerSystem();
+    if (customers) {
+      this.callbacks.onOrdersChange(customers.getActiveOrders(), customers.getStats().servedToday);
+    }
+  }
+
+  public toggleDrivingCamera(): void {
+    if (!this.vehicleSystem.isDriving()) return;
+    this.drivingFirstPerson = !this.drivingFirstPerson;
+    this.lastDrivingSig = '';
+    this.sound.playWoodTap();
+  }
+
+  public exitCurrentVehicle(): void {
+    if (!this.vehicleSystem.isDriving()) return;
+    const res = this.vehicleSystem.exitVehicle({
+      bounds: OPEN_WORLD_BOUNDS,
+      colliders: this.staticColliders,
+      isBlockedAt: (x, z, r) => this.cityMapLayer.spatialIndex.isBlockedCircle(x, z, r),
+    });
+    if (res.ok) {
+      this.playerGroundY = getOpenWorldElevationAt(res.exitX, res.exitZ, (wx, wz) =>
+        this.cityMapLayer.spatialIndex.sampleGroundY(wx, wz),
+      );
+      this.playerPos.set(res.exitX, EYE_HEIGHT + this.playerGroundY, res.exitZ);
+      this.playerYaw = res.yaw;
+      this.targetYaw = res.yaw;
+      this.playerPitch = 0;
+      this.targetPitch = 0;
+      this.sound.playDoorSwing(false);
+      this.callbacks.onDrivingChange?.(null);
+      this.lastDrivingSig = '';
+      this.gameManager.events.publish('notification', {
+        message: `Exited ${res.vehicleLabel}.`,
+        tone: 'info',
+      });
+    }
+  }
+
+  public triggerFocusedAction(action: InteractionActionType): void {
+    if (this.gameManager.getState() !== 'Playing' || this.modalBlocking) return;
+
+    // While driving: [E] exits vehicle cleanly, [F]/right-click honks horn
+    if (this.vehicleSystem.isDriving()) {
+      if (action === 'primary') {
+        this.exitCurrentVehicle();
+      } else {
+        const v = this.vehicleSystem.getActiveVehicle();
+        if (v?.kind === 'cycle') this.sound.playBrassBell();
+        else this.sound.playDeliveryHorn();
+      }
+      return;
+    }
+
+    // If 3D Construction Mode is active, primary/secondary confirms placement at the snapped floor ghost!
+    if (this.construction && this.construction.getBuildModeState().active) {
+      const bm = this.construction.getBuildModeState();
+      if (bm.blueprintId) {
+        const res = this.construction.purchaseAndPlace(
+          bm.blueprintId,
+          this.buildCursorX,
+          this.buildCursorZ,
+          bm.rotationDeg,
+        );
+        if (res.ok) {
+          this.sound.playBrassBell();
+          this.expansionVisuals.syncPlacedEquipment(this.construction, performance.now() * 0.001);
+          this.expansionVisuals.updateBuildGhost(false, 0, 0, 1, 1, 0, false);
+          this.callbacks.onBuildPreviewChange?.(null);
+          this.lastBuildPreviewSig = '';
+        } else {
+          this.sound.playInvalidAction();
+        }
+        this.gameManager.events.publish('notification', {
+          message: res.message,
+          tone: res.ok ? 'success' : 'warning',
+        });
+      }
+      return;
+    }
+
+    // Enter any drivable vehicle when aimed at
+    if (this.focusedVehicleId) {
+      const res = this.vehicleSystem.enterVehicle(this.focusedVehicleId);
+      if (res.ok && res.vehicle) {
+        this.focusedVehicleId = null;
+        this.drivingFirstPerson = false;
+        this.targetYaw = res.vehicle.yaw + Math.PI;
+        this.playerYaw = this.targetYaw;
+        this.targetPitch = -0.14;
+        this.playerPitch = -0.14;
+        this.sound.playDoorSwing(true);
+        this.clearFocus();
+        this.gameManager.events.publish('notification', {
+          message: res.message,
+          tone: 'success',
+        });
+      }
+      return;
+    }
+
+    // Talk / Trade with real Other Shop Owners
+    if (this.focusedOtherShopId) {
+      this.sound.playBrassBell();
+      this.callbacks.onOpenOtherShop?.(this.focusedOtherShopId);
+      return;
+    }
+
+    const targetRef = this.focusedCustomerId
+      ? ({ kind: 'customer', customerId: this.focusedCustomerId } as const)
+      : this.focusedHandle?.ref ?? null;
+
+    if (!targetRef) {
+      // Helpful feedback when player triggers action looking at nothing
+      if (action === 'primary' && this.interaction.getHeldItem()) {
+        this.sound.playInvalidAction();
+        this.gameManager.events.publish('notification', {
+          message: 'Aim at a counter tray, shelf, stove burner, or customer to interact.',
+          tone: 'warning',
+        });
+      }
+      return;
+    }
+
+    const result = this.interaction.executeAction(targetRef, action);
+
+    switch (result.feedback) {
+      case 'pickup':
+        this.sound.playPickup();
+        this.firstPersonRig.triggerActionPulse();
+        break;
+      case 'place':
+        this.sound.playPlaceDown();
+        this.firstPersonRig.triggerActionPulse();
+        break;
+      case 'door': {
+        const doorId = targetRef.kind === 'storage_door' ? targetRef.doorId : '';
+        this.sound.playDoorSwing(this.interaction.isDoorOpen(doorId));
+        this.firstPersonRig.triggerActionPulse();
+        break;
+      }
+      case 'shutter': {
+        this.sound.playShutterRoll();
+        this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.34);
+        this.callbacks.onShopShutterChange?.(true);
+        break;
+      }
+      case 'flame':
+        this.sound.playGasIgnite(this.interaction.getEquipmentState().stoveBurnerOn);
+        this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.16);
+        break;
+      case 'pour': {
+        this.sound.playPourStream();
+        const heldItem = this.interaction.getHeldItem();
+        const liquidHex =
+          heldItem?.id === 'item_milk_can'
+            ? 0xfff8ec
+            : heldItem?.id === 'item_water_jug'
+              ? 0xd9eef8
+              : 0xb9773f;
+        this.firstPersonRig.triggerPour(liquidHex, 0.58);
+        break;
+      }
+      case 'scoop':
+        this.sound.playScoopDry();
+        this.firstPersonRig.triggerActionPulse();
+        break;
+      case 'serve':
+        this.sound.playServeChime();
+        this.firstPersonRig.triggerActionPulse();
+        break;
+      case 'rinse':
+        this.sound.playRinseSplash();
+        this.firstPersonRig.triggerPour(0xd2ebf8, 0.42);
+        break;
+      case 'panel':
+        this.sound.playBrassBell();
+        break;
+      case 'error':
+        this.sound.playInvalidAction();
+        this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.14);
+        break;
+    }
+
+    if (result.xpReward && result.xpReward > 0) {
+      this.gameManager.progression.addXp(result.xpReward, result.message);
+    }
+
+    if (result.openStationPanel) {
+      this.callbacks.onInteractStation(result.openStationPanel);
+    } else {
+      this.gameManager.events.publish('notification', {
+        message: result.message,
+        tone: result.ok ? 'success' : 'warning',
+      });
+    }
+
+    this.syncPhysicalPropsImmediate();
+    this.raycastCooldown = 0;
+    this.lastPromptSignature = '__force_refresh__';
+    this.updateCenterRaycast(0.1);
+  }
+
+  private updateCachedCanvasRect(): void {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.canvasRect = {
+      left: rect.left,
+      top: rect.top,
+      width: Math.max(1, rect.width),
+      height: Math.max(1, rect.height),
+    };
+  }
+
+  private handleResize(): void {
+    if (this.disposed) return;
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+    this.updateCachedCanvasRect();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+      if (e.code === 'Escape') {
+        (e.target as HTMLElement).blur();
+      } else {
+        return;
+      }
+    }
+
+    const state = this.gameManager.getState();
+
+    if (state === 'MainMenu' && !this.modalBlocking && (e.code === 'Enter' || e.code === 'Space')) {
+      e.preventDefault();
+      this.callbacks.onStartFromTitle();
+      return;
+    }
+
+    if (e.code === 'Escape' || (e.code === 'KeyP' && !this.modalBlocking)) {
+      if (e.code === 'Escape' && this.construction?.getBuildModeState().active) {
+        e.preventDefault();
+        this.construction.exitBuildMode();
+        this.expansionVisuals.updateBuildGhost(false, 0, 0, 1, 1, 0, false);
+        this.callbacks.onBuildPreviewChange?.(null);
+        this.lastBuildPreviewSig = '';
+        return;
+      }
+      // Pressing Escape while Pointer Lock was active only releases the cursor cleanly without jarring pause
+      if (e.code === 'Escape' && performance.now() - this.pointerLockExitTime < 220) {
+        e.preventDefault();
+        return;
+      }
+      if (state === 'Playing' || state === 'Paused') {
+        e.preventDefault();
+        this.callbacks.onTogglePause();
+      }
+      return;
+    }
+
+    if (e.code === 'KeyU' && !e.repeat) {
+      e.preventDefault();
+      this.callbacks.onToggleUnityDrawer();
+      return;
+    }
+
+    if (e.code === 'KeyH' && !e.repeat) {
+      e.preventDefault();
+      this.callbacks.onToggleTutorial?.();
+      return;
+    }
+
+    if (e.code === 'KeyR' && !e.repeat && state === 'Playing') {
+      e.preventDefault();
+      if (this.construction?.getBuildModeState().active) {
+        this.construction.rotateBuildPreview();
+        this.sound.playWoodTap();
+        return;
+      }
+      this.callbacks.onToggleRecipeBook();
+      return;
+    }
+
+    if (e.code === 'KeyG' && !e.repeat && state === 'Playing') {
+      e.preventDefault();
+      this.callbacks.onToggleSupplyStore?.();
+      return;
+    }
+
+    if (e.code === 'KeyB' && !e.repeat && state === 'Playing') {
+      e.preventDefault();
+      this.callbacks.onToggleFinanceDashboard?.();
+      return;
+    }
+
+    if (e.code === 'KeyT' && !e.repeat && state === 'Playing') {
+      e.preventDefault();
+      this.callbacks.onToggleStaffModal?.();
+      return;
+    }
+
+    if (e.code === 'KeyC' && !e.repeat && state === 'Playing') {
+      e.preventDefault();
+      this.callbacks.onToggleBuildModal?.();
+      return;
+    }
+
+    if (e.code === 'KeyV' && !e.repeat && state === 'Playing') {
+      e.preventDefault();
+      this.callbacks.onToggleReviewsModal?.();
+      return;
+    }
+
+    if (e.code === 'KeyO' && !e.repeat && state === 'Playing') {
+      e.preventDefault();
+      this.callbacks.onToggleDeliveryModal?.();
+      return;
+    }
+
+    if (e.code === 'KeyN' && !e.repeat && state === 'Playing') {
+      e.preventDefault();
+      this.callbacks.onToggleCityModal?.();
+      return;
+    }
+
+    if (state !== 'Playing' || this.modalBlocking) return;
+
+    if (e.code === 'KeyE' && !e.repeat) {
+      e.preventDefault();
+      this.triggerFocusedAction('primary');
+      return;
+    }
+
+    if (e.code === 'KeyF' && !e.repeat) {
+      e.preventDefault();
+      this.triggerFocusedAction('secondary');
+      return;
+    }
+
+    if (e.code === 'KeyZ' && !e.repeat && state === 'Playing' && this.vehicleSystem.isDriving()) {
+      e.preventDefault();
+      this.toggleDrivingCamera();
+      return;
+    }
+
+    if (
+      e.code === 'KeyW' ||
+      e.code === 'KeyA' ||
+      e.code === 'KeyS' ||
+      e.code === 'KeyD' ||
+      e.code === 'ShiftLeft' ||
+      e.code === 'ShiftRight' ||
+      e.code === 'Space' ||
+      e.code === 'ArrowUp' ||
+      e.code === 'ArrowDown' ||
+      e.code === 'ArrowLeft' ||
+      e.code === 'ArrowRight' ||
+      e.code === 'KeyQ'
+    ) {
+      this.keysHeld.add(e.code);
+    }
+  };
+
+  private readonly onKeyUp = (e: KeyboardEvent): void => {
+    this.keysHeld.delete(e.code);
+  };
+
+  private readonly onWindowBlur = (): void => {
+    this.keysHeld.clear();
+    this.isDraggingLook = false;
+    this.lastHoverMouseX = null;
+    this.lastHoverMouseY = null;
+    this.hoverEdgeTurn = 0;
+    this.virtualMoveX = 0;
+    this.virtualMoveY = 0;
+  };
+
+  private readonly onPointerLeave = (): void => {
+    this.lastHoverMouseX = null;
+    this.lastHoverMouseY = null;
+    this.hoverEdgeTurn = 0;
+  };
+
+  private readonly onContextMenu = (e: MouseEvent): void => {
+    if (this.gameManager.getState() === 'Playing' && !this.modalBlocking) {
+      e.preventDefault();
+    }
+  };
+
+  private readonly onPointerDown = (e: PointerEvent): void => {
+    if (this.gameManager.getState() !== 'Playing' || this.modalBlocking) return;
+    if (e.button !== 0 && e.button !== 2) return;
+
+    this.dragButton = e.button;
+
+    // On PC mouse: left-clicking locks pointer for effortless 360-deg FPS look without accidental misfires
+    if (e.pointerType !== 'touch') {
+      const alreadyLocked = document.pointerLockElement === this.renderer.domElement;
+      this.lockedOnPointerDown = alreadyLocked;
+      if (e.button === 0 && !alreadyLocked) {
+        this.requestMouseLookLock();
+      }
+      this.pointerDownX = e.clientX;
+      this.pointerDownY = e.clientY;
+      this.pointerTravelPx = 0;
+      this.lastPointerX = e.clientX;
+      this.lastPointerY = e.clientY;
+      this.isDraggingLook = true;
+      return;
+    }
+
+    this.isDraggingLook = true;
+    this.pointerDownX = e.clientX;
+    this.pointerDownY = e.clientY;
+    this.pointerTravelPx = 0;
+    this.lastPointerX = e.clientX;
+    this.lastPointerY = e.clientY;
+  };
+
+  private readonly onPointerMove = (e: PointerEvent): void => {
+    if (this.gameManager.getState() !== 'Playing' || this.modalBlocking) return;
+
+    // 1. Native Hardware Pointer Lock: infinite 360-degree FPS look with Chromium spike filtering
+    if (document.pointerLockElement === this.renderer.domElement) {
+      const clamped = clampMouseLookDelta(e.movementX, e.movementY, 95);
+      const next = applyMouseLookDelta(
+        { yaw: this.targetYaw, pitch: this.targetPitch },
+        clamped.dx,
+        clamped.dy,
+        0.0024,
+      );
+      this.targetYaw = next.yaw;
+      this.targetPitch = next.pitch;
+      this.hoverEdgeTurn = 0;
+      return;
+    }
+
+    // 2. Free-hover 360-degree mouse look on PC (zero layout reflows via cached canvasRect!)
+    if (e.pointerType === 'mouse') {
+      const overCanvas = e.target === this.renderer.domElement;
+      if (!overCanvas && !this.isDraggingLook) {
+        this.lastHoverMouseX = null;
+        this.lastHoverMouseY = null;
+        this.hoverEdgeTurn = 0;
+        return;
+      }
+
+      const relX = (e.clientX - this.canvasRect.left) / this.canvasRect.width;
+      const relY = (e.clientY - this.canvasRect.top) / this.canvasRect.height;
+
+      // Pause hover look in the top HUD bar strip so moving cursor to Finance/Staff/Store buttons never jerks camera
+      if (!this.isDraggingLook && relY < 0.14) {
+        this.lastHoverMouseX = e.clientX;
+        this.lastHoverMouseY = e.clientY;
+        this.hoverEdgeTurn = 0;
+        return;
+      }
+
+      if (this.lastHoverMouseX !== null && this.lastHoverMouseY !== null) {
+        const rawDx = e.clientX - this.lastHoverMouseX;
+        const rawDy = e.clientY - this.lastHoverMouseY;
+        if (Math.abs(rawDx) < 160 && Math.abs(rawDy) < 160) {
+          const clamped = clampMouseLookDelta(rawDx, rawDy, 95);
+          const next = applyMouseLookDelta(
+            { yaw: this.targetYaw, pitch: this.targetPitch },
+            clamped.dx,
+            clamped.dy,
+            0.0034,
+          );
+          this.targetYaw = next.yaw;
+          this.targetPitch = next.pitch;
+        }
+      }
+      this.lastHoverMouseX = e.clientX;
+      this.lastHoverMouseY = e.clientY;
+
+      // Gentle edge-turn near left/right 8% of canvas (only inside main play area below HUD)
+      if (relY >= 0.14 && relY <= 0.92) {
+        if (relX >= 0 && relX < 0.08) {
+          this.hoverEdgeTurn = (0.08 - relX) / 0.08;
+        } else if (relX > 0.92 && relX <= 1) {
+          this.hoverEdgeTurn = -((relX - 0.92) / 0.08);
+        } else {
+          this.hoverEdgeTurn = 0;
+        }
+      } else {
+        this.hoverEdgeTurn = 0;
+      }
+
+      if (this.isDraggingLook) {
+        this.pointerTravelPx += Math.hypot(e.clientX - this.lastPointerX, e.clientY - this.lastPointerY);
+        this.lastPointerX = e.clientX;
+        this.lastPointerY = e.clientY;
+      }
+      return;
+    }
+
+    if (this.isDraggingLook) {
+      const dx = e.clientX - this.lastPointerX;
+      const dy = e.clientY - this.lastPointerY;
+      this.pointerTravelPx += Math.hypot(dx, dy);
+      this.lastPointerX = e.clientX;
+      this.lastPointerY = e.clientY;
+      const clamped = clampMouseLookDelta(dx, dy, 110);
+      const next = applyMouseLookDelta(
+        { yaw: this.targetYaw, pitch: this.targetPitch },
+        clamped.dx,
+        clamped.dy,
+        0.0044,
+      );
+      this.targetYaw = next.yaw;
+      this.targetPitch = next.pitch;
+    }
+  };
+
+  private readonly onPointerUp = (e: PointerEvent): void => {
+    const wasDragging = this.isDraggingLook;
+    const buttonUsed = this.dragButton;
+    const wasLockedOnDown = this.lockedOnPointerDown;
+    this.isDraggingLook = false;
+
+    const isLockedNow = document.pointerLockElement === this.renderer.domElement;
+    const isQuickClick =
+      this.pointerTravelPx < 10 &&
+      Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY) < 10;
+
+    if (
+      !wasDragging ||
+      e.pointerType === 'touch' ||
+      this.gameManager.getState() !== 'Playing' ||
+      this.modalBlocking
+    ) {
+      return;
+    }
+
+    // Right-click quick tap triggers secondary action cleanly
+    if (buttonUsed === 2 && isQuickClick) {
+      this.triggerFocusedAction('secondary');
+      return;
+    }
+
+    if (buttonUsed !== 0) return;
+
+    // While driving, left-click locks/orbits camera without ejecting the driver
+    if (this.vehicleSystem.isDriving()) return;
+
+    // If this click was solely to engage Pointer Lock from unlocked state, only interact if directly clicking the closed shutter or a build placement!
+    const justEngagedLock = !wasLockedOnDown && isLockedNow;
+    const isShutterTarget = this.focusedHandle?.ref.kind === 'shop_shutter';
+    const isBuildActive = Boolean(this.construction?.getBuildModeState().active);
+    if (justEngagedLock && !isShutterTarget && !isBuildActive) {
+      return;
+    }
+
+    if (wasLockedOnDown || isQuickClick) {
+      if (isShutterTarget || !this.focusedHasSecondary) {
+        this.triggerFocusedAction('primary');
+      } else {
+        this.triggerFocusedAction('secondary');
+      }
+    }
+  };
+
+  private readonly onPointerLockChange = (): void => {
+    const locked = document.pointerLockElement === this.renderer.domElement;
+    if (!locked) {
+      this.pointerLockExitTime = performance.now();
+      this.lastHoverMouseX = null;
+      this.lastHoverMouseY = null;
+      this.hoverEdgeTurn = 0;
+    }
+    this.callbacks.onPointerLockChange(locked);
+  };
+
+  private readonly onContextLost = (e: Event): void => {
+    e.preventDefault();
+    cancelAnimationFrame(this.frameId);
+    window.clearTimeout(this.frameId);
+  };
+
+  private readonly onContextRestored = (): void => {
+    if (!this.disposed) {
+      this.lastTimestamp = performance.now();
+      this.scheduleNextTick();
+    }
+  };
+
+  private bindEvents(): void {
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onWindowBlur);
+    document.addEventListener('visibilitychange', this.onWindowBlur);
+    document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    document.documentElement.addEventListener('pointerleave', this.onPointerLeave);
+
+    const dom = this.renderer.domElement;
+    dom.addEventListener('pointerdown', this.onPointerDown);
+    dom.addEventListener('pointerleave', this.onPointerLeave);
+    dom.addEventListener('contextmenu', this.onContextMenu);
+    window.addEventListener('pointermove', this.onPointerMove, { passive: true });
+    window.addEventListener('pointerup', this.onPointerUp);
+    dom.addEventListener('webglcontextlost', this.onContextLost);
+    dom.addEventListener('webglcontextrestored', this.onContextRestored);
+  }
+
+  private scheduleNextTick(): void {
+    if (this.disposed) return;
+    if (this.isSoftwareGl) {
+      const gl = this.renderer.getContext() as WebGL2RenderingContext;
+      const sync = gl.fenceSync ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+      gl.flush();
+      const poll = () => {
+        if (this.disposed) return;
+        const status = sync ? gl.getSyncParameter(sync, gl.SYNC_STATUS) : gl.SIGNALED;
+        if (status === gl.UNSIGNALED) {
+          this.frameId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          this.frameId = window.setTimeout(this.tick, 80);
+        }
+      };
+      this.frameId = window.setTimeout(poll, 5);
+    } else {
+      this.frameId = requestAnimationFrame(this.tick);
+    }
+  }
+
+  private readonly tick = (): void => {
+    if (this.disposed) return;
+
+    const now = performance.now();
+    const rawDt = (now - this.lastTimestamp) / 1000;
+    this.lastTimestamp = now;
+    const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+    const moveDt = Math.min(Math.max(rawDt, 0.001), 0.16);
+    const wallDt = Math.min(Math.max(rawDt, 0.001), 0.5);
+
+    const state = this.gameManager.getState();
+
+    if (state === 'Playing') {
+      const shopOpened = this.interaction.isShopShutterOpen();
+
+      // Day clock, utilities, customers, staff, and online orders begin once the player opens the rolling shop shutter
+      if (shopOpened) {
+        this.gameManager.update(dt);
+        const eqState = this.interaction.getEquipmentState();
+        this.gameManager.economy.accrueUtilities(dt, {
+          stoveFlameLevel: eqState.flameLevel,
+          shopOpen: this.gameManager.time.getSnapshot().isShopOpen,
+          fridgeOpen: this.interaction.isDoorOpen('door_fridge'),
+        });
+      }
+
+      const cooking = this.interaction.getCookingSystem();
+      if (cooking) {
+        const events = shopOpened ? cooking.update(dt) : { overflowedNow: false, burntNow: false };
+        if (events.overflowedNow) {
+          this.sound.playOverflowSizzle();
+          this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.25);
+          this.gameManager.events.publish('notification', {
+            message: 'Milk boiling over! Lower the Gas Stove flame to Medium or Low!',
+            tone: 'warning',
+          });
+        }
+        if (events.burntNow) {
+          this.sound.playBurnAlert();
+          this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.3);
+          this.gameManager.events.publish('notification', {
+            message: 'Batch burnt! Turn off stove and rinse the Copper Patila at the Basin.',
+            tone: 'warning',
+          });
+        }
+        this.cookingUiCooldown -= dt;
+        if (this.cookingUiCooldown <= 0) {
+          this.cookingUiCooldown = 0.22;
+          const snap = cooking.getVesselSnapshot();
+          const patilaVisual = this.world.holdableProps.get('item_copper_patila');
+          if (patilaVisual?.liquidMesh) {
+            const hasLiquid = snap.totalLiquidUnits > 0 || snap.ingredientCount > 0;
+            patilaVisual.liquidMesh.visible = hasLiquid;
+            if (hasLiquid) {
+              (patilaVisual.liquidMesh.material as THREE.MeshStandardMaterial).color.set(snap.liquidColorHex);
+              patilaVisual.liquidMesh.position.y = 0.085 + Math.min(0.052, snap.totalLiquidUnits * 0.032);
+            }
+          }
+          const order = cooking.getCurrentOrder();
+          const cookSig = `${snap.stage}|${Math.round(snap.temperatureC)}|${Math.round(snap.boilProgress * 100)}|${Math.round(snap.overflowMeter)}|${Math.round(snap.burnMeter)}|${snap.ingredientCount}|${snap.matchedRecipeId ?? ''}|${order.recipeId}`;
+          if (cookSig !== this.lastCookingSig) {
+            this.lastCookingSig = cookSig;
+            this.callbacks.onCookingChange(snap, order);
+          }
+          const customers = this.interaction.getCustomerSystem();
+          if (customers) {
+            const activeOrders = customers.getActiveOrders();
+            const served = customers.getStats().servedToday;
+            let ordersSig = `${served}|${activeOrders.length}`;
+            for (let i = 0; i < activeOrders.length; i++) {
+              const o = activeOrders[i];
+              ordersSig += `|${o.orderId}:${Math.round(o.patienceRatio * 20)}`;
+            }
+            if (ordersSig !== this.lastOrdersSig) {
+              this.lastOrdersSig = ordersSig;
+              this.callbacks.onOrdersChange(activeOrders, served);
+            }
+          }
+        }
+      }
+      const customers = this.interaction.getCustomerSystem();
+      if (customers && shopOpened) {
+        const custEvents = customers.update(dt);
+        if (custEvents.newArrivals.length > 0) {
+          const arrival = custEvents.newArrivals[0];
+          this.sound.playBrassBell();
+          this.gameManager.events.publish('notification', {
+            message: `${arrival.name} entered and ordered ${arrival.order?.recipeName ?? 'Chai'}`,
+            tone: 'info',
+          });
+        }
+        if (custEvents.angryDepartures.length > 0) {
+          const angry = custEvents.angryDepartures[0];
+          this.sound.playInvalidAction();
+          this.gameManager.events.publish('notification', {
+            message: `${angry.customerName} left tired of waiting for ${angry.recipeName}! (-Reputation)`,
+            tone: 'warning',
+          });
+        }
+        if (this.employees && custEvents.finishedSipSpots.length > 0) {
+          for (const spot of custEvents.finishedSipSpots) {
+            this.employees.spawnDirtyMess(spot.x, spot.z, spot.label);
+          }
+        }
+        if (custEvents.queueUpdated) {
+          this.lastOrdersSig = '__force__';
+          this.callbacks.onOrdersChange(customers.getActiveOrders(), customers.getStats().servedToday);
+        }
+      }
+      if (this.employees) {
+        if (shopOpened) {
+          const empEvents = this.employees.update(dt);
+          if (empEvents.completedJobs.length > 0) {
+            const job = empEvents.completedJobs[0];
+            if (job.role === 'Server' || job.role === 'Cashier' || job.role === 'DeliveryRider') {
+              this.sound.playCoinClink();
+            }
+            this.gameManager.events.publish('notification', {
+              message: `${job.employeeName}: ${job.summary}`,
+              tone: 'success',
+            });
+          }
+          if (empEvents.ordersChanged && customers) {
+            this.lastOrdersSig = '__force__';
+            this.callbacks.onOrdersChange(customers.getActiveOrders(), customers.getStats().servedToday);
+          }
+        }
+        this.employeeVisuals.sync(
+          this.employees.getEmployees(),
+          this.employees.getDirtyMesses(),
+          this.employees.getReadyTrayDrinks(),
+          now * 0.001,
+        );
+        this.staffUiCooldown -= dt;
+        if (this.staffUiCooldown <= 0) {
+          this.staffUiCooldown = 0.5;
+          const count = this.employees.getEmployees().length;
+          const clean = Math.round(this.employees.getCleanliness());
+          const staffSig = `${count}|${clean}`;
+          if (staffSig !== this.lastStaffSig) {
+            this.lastStaffSig = staffSig;
+            this.callbacks.onStaffChange?.(count, clean);
+          }
+        }
+      }
+      if (this.supplyChain) {
+        const supplyEvents = this.supplyChain.update(dt);
+        if (supplyEvents.deliveredOrders.length > 0) {
+          this.sound.playDeliveryHorn();
+          this.syncShelfStockVisuals();
+          const alerts = this.supplyChain.getShortageAlerts().length;
+          const pending = this.supplyChain.getPendingDeliveries().length;
+          this.lastSupplySig = `${alerts}|${pending}`;
+          this.callbacks.onSupplyChange?.(alerts, pending);
+        }
+        this.supplyUiCooldown -= dt;
+        if (this.supplyUiCooldown <= 0) {
+          this.supplyUiCooldown = 0.5;
+          const alerts = this.supplyChain.getShortageAlerts().length;
+          const pending = this.supplyChain.getPendingDeliveries().length;
+          const supplySig = `${alerts}|${pending}`;
+          if (supplySig !== this.lastSupplySig) {
+            this.lastSupplySig = supplySig;
+            this.callbacks.onSupplyChange?.(alerts, pending);
+          }
+        }
+      }
+      if (this.construction) {
+        const buildEv = this.construction.update(dt);
+        if (buildEv.newlyBrokenNames.length > 0) {
+          this.sound.playInvalidAction();
+          this.gameManager.events.publish('notification', {
+            message: `${buildEv.newlyBrokenNames[0]} broke down! Repair it in Build [C].`,
+            tone: 'warning',
+          });
+        }
+        this.expansionVisuals.syncBranding(this.construction.getBranding());
+        this.expansionVisuals.syncPlacedEquipment(this.construction, now * 0.001);
+        this.updateConstructionGhost();
+      }
+      if (this.onlineDelivery) {
+        if (shopOpened) {
+          const bonuses = this.construction?.getGameplayBonuses();
+          const cleanliness = Math.min(
+            100,
+            (this.employees?.getCleanliness() ?? 88) + (bonuses?.cleanlinessBonus ?? 0),
+          );
+          const district = this.cityWorld?.getActiveDistrict();
+          const weather = this.cityWorld?.getWeather();
+          const odEv = this.onlineDelivery.update(dt, {
+            cleanliness,
+            staffBehavior: 86,
+            districtDemandMult:
+              (district?.onlineDemandMultiplier ?? 1) * (weather?.hotChaiDemandMultiplier ?? 1),
+          });
+          if (odEv.newIncoming) {
+            this.sound.playBrassBell();
+            this.gameManager.events.publish('notification', {
+              message: `KovaiBite Order ${odEv.newIncoming.id}: ${odEv.newIncoming.quantity}x ${odEv.newIncoming.recipeName} (${odEv.newIncoming.destination.name}) — press O`,
+              tone: 'info',
+            });
+          }
+          if (odEv.completedOrders.length > 0) {
+            const done = odEv.completedOrders[0];
+            this.sound.playCoinClink();
+            this.cityWorld?.recordBranchSale(done.netPayout, this.reputation?.getAverageStars() ?? 4.5);
+            this.gameManager.events.publish('notification', {
+              message: `KovaiBite ${done.id} delivered by ${done.assignedRiderName ?? 'Rider'} · ${done.ratingStars ?? 4.7}★!`,
+              tone: 'success',
+            });
+          }
+        }
+        this.expansionVisuals.syncRiders(this.onlineDelivery.getRiders());
+      }
+      if (this.cityWorld) {
+        const cityEv = this.cityWorld.update(dt);
+        if (cityEv.weatherChanged) {
+          const w = this.cityWorld.getWeather();
+          this.gameManager.events.publish('notification', {
+            message: `Kovai Nagar Weather: ${w.label} (${w.temperatureC}°C)`,
+            tone: 'info',
+          });
+        }
+        this.expansionVisuals.syncDistrict(this.cityWorld.getActiveDistrict());
+      }
+      this.expansionUiCooldown -= dt;
+      if (this.expansionUiCooldown <= 0) {
+        this.expansionUiCooldown = 0.6;
+        const onlineCount = this.onlineDelivery?.getActiveOrderCount() ?? 0;
+        const weatherLbl = this.cityWorld?.getWeather().label ?? 'Palakkad Gap Breeze';
+        const distName = this.cityWorld?.getActiveDistrict().name ?? 'Central Market';
+        const expSig = `${onlineCount}|${weatherLbl}|${distName}`;
+        if (expSig !== this.lastExpansionSig) {
+          this.lastExpansionSig = expSig;
+          this.callbacks.onExpansionTick?.(onlineCount, weatherLbl, distName);
+        }
+      }
+
+      // Update real neighborhood shops, shop owners & roaming pedestrians
+      this.otherShopsSystem.update(dt);
+      this.otherShopsVisuals.sync(
+        this.otherShopsSystem,
+        this.focusedOtherShopId,
+        this.playerPos.x,
+        this.playerPos.z,
+        now * 0.001,
+      );
+
+      // Update ALL drivable vehicles (parked, street traffic, & player-driven)
+      const isDriving = this.vehicleSystem.isDriving();
+      const throttle =
+        (this.keysHeld.has('KeyW') || this.keysHeld.has('ArrowUp') ? 1 : 0) -
+        (this.keysHeld.has('KeyS') || this.keysHeld.has('ArrowDown') ? 1 : 0) +
+        this.virtualMoveY;
+      const steer =
+        (this.keysHeld.has('KeyD') || this.keysHeld.has('ArrowRight') ? 1 : 0) -
+        (this.keysHeld.has('KeyA') || this.keysHeld.has('ArrowLeft') ? 1 : 0) +
+        this.virtualMoveX;
+      this.vehicleSystem.update(
+        moveDt,
+        isDriving && !this.modalBlocking
+          ? {
+              throttle,
+              steer,
+              brake: this.keysHeld.has('Space'),
+              boost: this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight'),
+              dt: moveDt,
+            }
+          : null,
+        {
+          bounds: OPEN_WORLD_BOUNDS,
+          colliders: this.staticColliders,
+          isBlockedAt: (x, z, r) => this.cityMapLayer.spatialIndex.isBlockedCircle(x, z, r),
+          sampleGroundY: (x, z) =>
+            getOpenWorldElevationAt(x, z, (wx, wz) => this.cityMapLayer.spatialIndex.sampleGroundY(wx, wz)),
+        },
+      );
+      this.vehicleVisuals.sync(
+        this.vehicleSystem,
+        this.focusedVehicleId,
+        this.drivingFirstPerson,
+        now * 0.001,
+      );
+
+      if (isDriving) {
+        this.updateDrivingCamera(moveDt);
+        this.clearFocus();
+        this.firstPersonRig.update({
+          camera: this.camera,
+          isPlaying: false,
+          holdingItem: false,
+          walkDistance: 0,
+          swayX: 0,
+          swayY: 0,
+          tSec: now * 0.001,
+          dt: moveDt,
+        });
+      } else {
+        this.updateFirstPersonPlayer(moveDt);
+        this.updateHeldPropRig(moveDt);
+        this.updateCenterRaycast(dt);
+      }
+      this.syncCustomerVisuals(now * 0.001);
+    } else if (state === 'MainMenu') {
+      this.updateTitleCamera(dt);
+      this.otherShopsVisuals.sync(this.otherShopsSystem, null, 0, 6.75, now * 0.001);
+      this.vehicleVisuals.sync(this.vehicleSystem, null, false, now * 0.001);
+      this.syncCustomerVisuals(now * 0.001);
+      this.clearFocus();
+    }
+
+    this.applyLightingForTime();
+    this.updateAmbientAnimations(now * 0.001, dt, wallDt);
+
+    this.renderer.render(this.scene, this.camera);
+    this.scheduleNextTick();
+  };
+
+  private updateConstructionGhost(): void {
+    if (!this.construction) return;
+    const bm = this.construction.getBuildModeState();
+    if (!bm.active || !bm.blueprintId || !bm.blueprint) {
+      this.expansionVisuals.updateBuildGhost(false, 0, 0, 1, 1, 0, false);
+      if (this.lastBuildPreviewSig !== '') {
+        this.lastBuildPreviewSig = '';
+        this.callbacks.onBuildPreviewChange?.(null);
+      }
+      return;
+    }
+
+    // Raycast from camera center onto ground plane y = 0 (fallback 2.5m forward if aiming upward)
+    this.raycaster.setFromCamera(_rayCenter, this.camera);
+    const origin = this.raycaster.ray.origin;
+    const dir = this.raycaster.ray.direction;
+    let targetX = this.playerPos.x - Math.sin(this.playerYaw) * 2.2;
+    let targetZ = this.playerPos.z - Math.cos(this.playerYaw) * 2.2;
+    if (dir.y < -0.08) {
+      const t = Math.min(6.5, Math.max(1.1, -origin.y / dir.y));
+      targetX = origin.x + dir.x * t;
+      targetZ = origin.z + dir.z * t;
+    }
+
+    const check = this.construction.validatePlacement(bm.blueprintId, targetX, targetZ, bm.rotationDeg);
+    this.buildCursorX = check.snappedX;
+    this.buildCursorZ = check.snappedZ;
+    this.buildCursorValid = check.valid;
+
+    this.expansionVisuals.updateBuildGhost(
+      true,
+      check.snappedX,
+      check.snappedZ,
+      bm.blueprint.footprintW,
+      bm.blueprint.footprintD,
+      bm.rotationDeg,
+      check.valid,
+    );
+
+    const sig = `${bm.blueprintId}|${bm.rotationDeg}|${check.snappedX}|${check.snappedZ}|${check.valid}`;
+    if (sig !== this.lastBuildPreviewSig) {
+      this.lastBuildPreviewSig = sig;
+      this.callbacks.onBuildPreviewChange?.({
+        active: true,
+        blueprintName: bm.blueprint.name,
+        cost: bm.blueprint.cost,
+        rotationDeg: bm.rotationDeg,
+        valid: check.valid,
+        reason: check.reason,
+        snappedX: check.snappedX,
+        snappedZ: check.snappedZ,
+      });
+    }
+  }
+
+  private updateTitleCamera(dt: number): void {
+    this.titleTime += dt;
+    const sway = Math.sin(this.titleTime * 0.28);
+    // Exterior morning establishing view showcasing shop facade, brass signboard, and rolling shutter
+    this.camera.position.set(1.65 + sway * 0.9, 2.02 + Math.cos(this.titleTime * 0.22) * 0.07, 7.35);
+    this.camera.lookAt(0, 1.78, 3.65);
+  }
+
+  private updateDrivingCamera(dt: number): void {
+    const v = this.vehicleSystem.getActiveVehicle();
+    if (!v) return;
+    const spec = VEHICLE_SPECS[v.kind];
+
+    if (this.hoverEdgeTurn !== 0 && document.pointerLockElement !== this.renderer.domElement) {
+      this.targetYaw += this.hoverEdgeTurn * 1.45 * dt;
+    }
+
+    if (this.isSoftwareGl) {
+      this.playerYaw = this.targetYaw;
+      this.playerPitch = this.targetPitch;
+    } else {
+      this.playerYaw = expDamp(this.playerYaw, this.targetYaw, 28, dt);
+      this.playerPitch = expDamp(this.playerPitch, this.targetPitch, 28, dt);
+    }
+
+    // Gently pull chase camera behind vehicle while still allowing 360-degree mouse orbit
+    if (!this.isDraggingLook && document.pointerLockElement !== this.renderer.domElement && Math.abs(v.speed) > 1.2) {
+      const behindYaw = v.yaw + Math.PI;
+      let diff = behindYaw - this.targetYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.targetYaw += diff * Math.min(1, 2.2 * dt);
+    }
+
+    const fwdX = Math.sin(v.yaw);
+    const fwdZ = Math.cos(v.yaw);
+
+    if (this.drivingFirstPerson) {
+      const eyeX = v.x + fwdX * spec.eyeOffset.z;
+      const eyeY = v.y + spec.eyeOffset.y;
+      const eyeZ = v.z + fwdZ * spec.eyeOffset.z;
+      this.playerPos.set(eyeX, eyeY, eyeZ);
+      this.camera.position.lerp(this.playerPos, 1 - Math.exp(-24 * dt));
+      this.camera.rotation.set(this.playerPitch, this.playerYaw, v.leanAngle * 0.45, 'YXZ');
+    } else {
+      const lookFwdX = -Math.sin(this.playerYaw);
+      const lookFwdZ = -Math.cos(this.playerYaw);
+      const camX = v.x - lookFwdX * spec.chaseDistance;
+      const camZ = v.z - lookFwdZ * spec.chaseDistance;
+      const camY = v.y + spec.chaseHeight - Math.sin(this.playerPitch) * 1.8;
+      this.playerPos.set(v.x, v.y + EYE_HEIGHT, v.z);
+      this.camera.position.lerp(_steamPos.set(camX, camY, camZ), 1 - Math.exp(-12 * dt));
+      this.camera.lookAt(v.x, v.y + 1.05, v.z);
+    }
+
+    // Speed-sensitive FOV sensation
+    const speedRatio = Math.min(1, Math.abs(v.speed) / spec.maxForwardSpeed);
+    const desiredFov = 62 + speedRatio * 10;
+    if (Math.abs(this.camera.fov - desiredFov) > 0.1) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, desiredFov, 1 - Math.exp(-8 * dt));
+      this.camera.updateProjectionMatrix();
+    }
+
+    this.drivingUiCooldown -= dt;
+    if (this.drivingUiCooldown <= 0) {
+      this.drivingUiCooldown = 0.1;
+      const speedKmh = Math.round(Math.abs(v.speed) * 3.6);
+      const sig = `${v.id}|${speedKmh}|${this.drivingFirstPerson}`;
+      if (sig !== this.lastDrivingSig) {
+        this.lastDrivingSig = sig;
+        this.callbacks.onDrivingChange?.({
+          active: true,
+          vehicleLabel: v.label,
+          speedKmh,
+          firstPersonCamera: this.drivingFirstPerson,
+        });
+      }
+    }
+  }
+
+  private updateFirstPersonPlayer(dt: number): void {
+    if (this.modalBlocking) return;
+
+    if (this.hoverEdgeTurn !== 0 && document.pointerLockElement !== this.renderer.domElement) {
+      this.targetYaw += this.hoverEdgeTurn * 1.65 * dt;
+    }
+
+    if (this.keysHeld.has('KeyQ')) this.targetYaw += TURN_KEY_SPEED * dt;
+    if (this.keysHeld.has('ArrowLeft') && !this.keysHeld.has('KeyA')) {
+      this.targetYaw += TURN_KEY_SPEED * 0.9 * dt;
+    }
+    if (this.keysHeld.has('ArrowRight') && !this.keysHeld.has('KeyD')) {
+      this.targetYaw -= TURN_KEY_SPEED * 0.9 * dt;
+    }
+
+    // Silky-smooth, zero-stutter camera look damping (immediate on software GL)
+    if (this.isSoftwareGl) {
+      this.playerYaw = this.targetYaw;
+      this.playerPitch = this.targetPitch;
+    } else {
+      this.playerYaw = expDamp(this.playerYaw, this.targetYaw, 34, dt);
+      this.playerPitch = expDamp(this.playerPitch, this.targetPitch, 34, dt);
+    }
+
+    const forwardInput =
+      (this.keysHeld.has('KeyW') || this.keysHeld.has('ArrowUp') ? 1 : 0) -
+      (this.keysHeld.has('KeyS') || this.keysHeld.has('ArrowDown') ? 1 : 0) +
+      this.virtualMoveY;
+    const strafeInput =
+      (this.keysHeld.has('KeyD') ? 1 : 0) - (this.keysHeld.has('KeyA') ? 1 : 0) + this.virtualMoveX;
+    const sprinting = this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight');
+
+    if (Math.abs(forwardInput) > 0.001 || Math.abs(strafeInput) > 0.001) {
+      // Build active collider list (reused zero-GC scratch array including placed equipment)
+      this.frameColliders.length = 0;
+      for (let i = 0; i < this.staticColliders.length; i++) {
+        this.frameColliders.push(this.staticColliders[i]);
+      }
+      if (this.construction) {
+        const placed = this.construction.getPlacedEquipment();
+        for (let i = 0; i < placed.length; i++) {
+          const inst = placed[i];
+          const bp = this.construction.getBlueprint(inst.blueprintId);
+          const rot90 = inst.rotationDeg % 180 !== 0;
+          const hw = (rot90 ? bp.footprintD : bp.footprintW) * 0.45;
+          const hd = (rot90 ? bp.footprintW : bp.footprintD) * 0.45;
+          this.frameColliders.push({
+            minX: inst.x - hw,
+            maxX: inst.x + hw,
+            minZ: inst.z - hd,
+            maxZ: inst.z + hd,
+          });
+        }
+      }
+
+      const shutterClosed =
+        !this.interaction.isShopShutterOpen() || this.world.shopShutter.openProgress < 0.72;
+      const subSteps = Math.max(1, Math.ceil(dt / 0.04));
+      const subDt = dt / subSteps;
+      let curX = this.playerPos.x;
+      let curZ = this.playerPos.z;
+      let totalMoved = 0;
+      for (let s = 0; s < subSteps; s++) {
+        const moveRes = stepFirstPersonMovement({
+          x: curX,
+          z: curZ,
+          yaw: this.playerYaw,
+          forward: forwardInput,
+          strafe: strafeInput,
+          sprint: sprinting,
+          dt: subDt,
+          radius: PLAYER_COLLISION_RADIUS,
+          bounds: OPEN_WORLD_BOUNDS,
+          colliders: this.frameColliders,
+          shutterClosed,
+        });
+        if (!this.cityMapLayer.spatialIndex.isBlockedCircle(moveRes.x, moveRes.z, PLAYER_COLLISION_RADIUS)) {
+          curX = moveRes.x;
+          curZ = moveRes.z;
+          totalMoved += moveRes.movedDistance;
+        } else if (!this.cityMapLayer.spatialIndex.isBlockedCircle(moveRes.x, curZ, PLAYER_COLLISION_RADIUS)) {
+          totalMoved += Math.abs(moveRes.x - curX);
+          curX = moveRes.x;
+        } else if (!this.cityMapLayer.spatialIndex.isBlockedCircle(curX, moveRes.z, PLAYER_COLLISION_RADIUS)) {
+          totalMoved += Math.abs(moveRes.z - curZ);
+          curZ = moveRes.z;
+        }
+      }
+
+      this.playerPos.x = curX;
+      this.playerPos.z = curZ;
+      if (totalMoved > 0.0005) {
+        this.walkDistance += totalMoved;
+        const stepIndex = Math.floor(this.walkDistance / 1.15);
+        if (stepIndex > this.lastStepIndex) {
+          this.lastStepIndex = stepIndex;
+          this.sound.playFootstep(getSurfaceMaterialAt(this.playerPos.x, this.playerPos.z));
+        }
+      }
+    }
+
+    // Tactile first-person camera feel: sprint FOV kick, subtle strafe roll & handheld sway inertia
+    const moving = Math.abs(forwardInput) > 0.05 || Math.abs(strafeInput) > 0.05;
+    const yawVel = (this.playerYaw - this.prevYaw) / Math.max(dt, 0.008);
+    const pitchVel = (this.playerPitch - this.prevPitch) / Math.max(dt, 0.008);
+    this.prevYaw = this.playerYaw;
+    this.prevPitch = this.playerPitch;
+
+    const feel = computeFirstPersonFeel({
+      sprinting,
+      moving,
+      strafeInput,
+      yawVel,
+      pitchVel,
+      currentFov: this.currentFov,
+      currentRoll: this.currentRoll,
+      currentSwayX: this.handSwayX,
+      currentSwayY: this.handSwayY,
+      dt,
+    });
+    this.currentFov = feel.fov;
+    this.currentRoll = feel.roll;
+    this.handSwayX = feel.swayX;
+    this.handSwayY = feel.swayY;
+
+    if (Math.abs(this.camera.fov - this.currentFov) > 0.05) {
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // Decaying micro-trauma camera punch (shutter slam, stove ignition, boiling alert)
+    this.cameraTrauma = Math.max(0, this.cameraTrauma - dt * 1.9);
+    const shakeSq = this.cameraTrauma * this.cameraTrauma;
+    const tShake = performance.now() * 0.035;
+    const shakePitch = shakeSq * Math.sin(tShake * 1.7) * 0.016;
+    const shakeYaw = shakeSq * Math.cos(tShake * 2.1) * 0.014;
+    const shakeRoll = shakeSq * Math.sin(tShake * 2.6) * 0.022;
+
+    const targetGround = getOpenWorldElevationAt(this.playerPos.x, this.playerPos.z, (wx, wz) =>
+      this.cityMapLayer.spatialIndex.sampleGroundY(wx, wz),
+    );
+    this.playerGroundY = expDamp(this.playerGroundY, targetGround, 14, dt);
+    const bobAmp = sprinting && moving ? 0.032 : 0.022;
+    const bob = Math.sin(this.walkDistance * 5.2) * bobAmp;
+    this.playerPos.y = EYE_HEIGHT + this.playerGroundY;
+
+    const dampAlpha = 1 - Math.exp(-18 * dt);
+    this.camera.position.x = THREE.MathUtils.lerp(this.camera.position.x, this.playerPos.x, dampAlpha);
+    this.camera.position.z = THREE.MathUtils.lerp(this.camera.position.z, this.playerPos.z, dampAlpha);
+    this.camera.position.y = THREE.MathUtils.lerp(
+      this.camera.position.y,
+      this.playerPos.y + bob,
+      dampAlpha,
+    );
+    this.camera.rotation.set(
+      this.playerPitch + shakePitch,
+      this.playerYaw + shakeYaw,
+      this.currentRoll + shakeRoll,
+      'YXZ',
+    );
+  }
+
+  private updateHeldPropRig(dt: number): void {
+    const held = this.interaction.getHeldItem();
+    const tSec = performance.now() * 0.001;
+
+    this.firstPersonRig.update({
+      camera: this.camera,
+      isPlaying: this.gameManager.getState() === 'Playing',
+      holdingItem: Boolean(held),
+      walkDistance: this.walkDistance,
+      swayX: this.handSwayX,
+      swayY: this.handSwayY,
+      tSec,
+      dt,
+    });
+
+    if (!held) return;
+    const visual = this.world.holdableProps.get(held.id);
+    if (!visual) return;
+
+    this.camera.updateMatrixWorld();
+    const swayY = Math.sin(this.walkDistance * 5.2) * 0.011 + Math.sin(tSec * 2.1) * 0.004;
+    const swayX = Math.cos(this.walkDistance * 2.6) * 0.009;
+    const action = this.firstPersonRig.getHeldActionOffset();
+
+    _handTargetWorld
+      .copy(visual.holdLocalOffset)
+      .add(
+        _steamPos.set(
+          swayX + this.handSwayX,
+          swayY + this.handSwayY + action.posY,
+          action.posZ,
+        ),
+      )
+      .applyMatrix4(this.camera.matrixWorld);
+
+    _localQuat.setFromEuler(visual.holdLocalEuler);
+    _propActionEuler.set(action.rotX, 0, action.rotZ, 'YXZ');
+    _propActionQuat.setFromEuler(_propActionEuler);
+    _handTargetQuat.copy(this.camera.quaternion).multiply(_propActionQuat).multiply(_localQuat);
+
+    const alpha = 1 - Math.exp(-20 * dt);
+    visual.group.position.lerp(_handTargetWorld, alpha);
+    visual.group.quaternion.slerp(_handTargetQuat, alpha);
+  }
+
+  private updateCenterRaycast(dt: number): void {
+    this.raycastCooldown -= dt;
+    if (this.raycastCooldown > 0) return;
+    this.raycastCooldown = 0.05;
+
+    const held = this.interaction.getHeldItem();
+    const heldKey = held ? `pickup:${held.id}` : null;
+
+    this.raycaster.far = Math.max(this.interaction.getInteractionDistance(), 3.6);
+    this.raycaster.setFromCamera(_rayCenter, this.camera);
+
+    this.raycastPool.length = 0;
+    const shutterOpen = this.interaction.isShopShutterOpen();
+    for (let i = 0; i < this.proxyMeshes.length; i++) {
+      const m = this.proxyMeshes[i];
+      if (shutterOpen && m.userData.interactKey === 'door:shop_shutter') continue;
+      this.raycastPool.push(m);
+    }
+    for (let i = 0; i < this.activeCustomerProxies.length; i++) {
+      this.raycastPool.push(this.activeCustomerProxies[i]);
+    }
+    for (let i = 0; i < this.vehicleVisuals.interactProxies.length; i++) {
+      const vp = this.vehicleVisuals.interactProxies[i];
+      if (vp.visible) this.raycastPool.push(vp);
+    }
+    for (let i = 0; i < this.otherShopsVisuals.interactProxies.length; i++) {
+      this.raycastPool.push(this.otherShopsVisuals.interactProxies[i]);
+    }
+
+    const hits = this.raycaster.intersectObjects(this.raycastPool, false);
+
+    let hitHandle: SceneInteractableHandle | null = null;
+    let hitCustomerId: string | null = null;
+    let hitVehicleId: string | null = null;
+    let hitOtherShopId: OtherShopId | null = null;
+    for (const hit of hits) {
+      const key = hit.object.userData.interactKey as string | undefined;
+      if (!key || key === heldKey) continue;
+
+      if (key.startsWith('vehicle:')) {
+        hitVehicleId = hit.object.userData.vehicleId as string;
+        break;
+      }
+
+      if (key.startsWith('other_shop:')) {
+        hitOtherShopId = hit.object.userData.otherShopId as OtherShopId;
+        break;
+      }
+
+      if (key.startsWith('customer:')) {
+        hitCustomerId = hit.object.userData.customerId as string;
+        break;
+      }
+
+      if (hit.distance > this.interaction.getInteractionDistance()) continue;
+
+      const candidate = this.interactableByKey.get(key);
+      if (!candidate) continue;
+
+      // Skip empty placement slots when player has empty hands so counter/stove underneath stay cleanly targetable
+      if (candidate.ref.kind === 'slot' && !held) {
+        const slot = this.interaction.getSlot(candidate.ref.slotId);
+        if (!slot?.occupantItemId) continue;
+      }
+
+      // Skip occupied slot proxy in favor of the pickup prop sitting on top of it
+      if (candidate.ref.kind === 'slot' && held) {
+        const slot = this.interaction.getSlot(candidate.ref.slotId);
+        if (slot?.occupantItemId && candidate.ref.slotId === 'slot_stove_burner') {
+          continue;
+        }
+      }
+
+      hitHandle = candidate;
+      break;
+    }
+
+    let prompt: InteractionPromptView | null = null;
+    if (hitVehicleId) {
+      const veh = this.vehicleSystem.getVehicle(hitVehicleId);
+      if (veh) {
+        prompt = {
+          targetKey: `vehicle:${veh.id}`,
+          title: veh.label,
+          subtitle: veh.hasNpcDriver
+            ? 'Hail & Drive · W/S Drive · A/D Steer · E Exit'
+            : 'Drivable Vehicle · W/S Drive · A/D Steer · E Exit',
+          primaryLabel: veh.kind === 'cycle' ? 'Ride Bicycle [E]' : 'Drive Vehicle [E]',
+          secondaryLabel: null,
+          available: true,
+          unavailableReason: null,
+        };
+      }
+    } else if (hitOtherShopId) {
+      const def = this.otherShopsSystem.getShopDefinition(hitOtherShopId);
+      const st = this.otherShopsSystem.getShopState(hitOtherShopId);
+      if (def && st) {
+        prompt = {
+          targetKey: `other_shop:${def.id}`,
+          title: `${def.ownerName} — ${def.shopName}`,
+          subtitle: `${def.categoryLabel} · ${st.salesToday} Sales Today (₹${st.revenueToday})`,
+          primaryLabel: 'Trade / Talk [E]',
+          secondaryLabel: null,
+          available: true,
+          unavailableReason: null,
+        };
+      }
+    } else if (hitCustomerId) {
+      prompt = this.interaction.describeTarget({ kind: 'customer', customerId: hitCustomerId });
+    } else if (hitHandle) {
+      prompt = this.interaction.describeTarget(hitHandle.ref);
+    }
+
+    // Update Object Highlighting ONLY when focused handle / held item / availability changed (zero wasted loops!)
+    const highlightSig = `${hitHandle?.key ?? ''}|${held?.id ?? ''}|${prompt?.available ?? ''}|${this.interaction.isDoorOpen('door_fridge')}|${this.interaction.isDoorOpen('door_spice_cabinet')}`;
+    if (highlightSig !== this.lastHighlightSignature) {
+      this.lastHighlightSignature = highlightSig;
+      for (const item of this.world.interactables) {
+        const isFocused = item === hitHandle;
+        const ringMat = item.highlightRing.material as THREE.MeshBasicMaterial;
+
+        if (isFocused && prompt) {
+          ringMat.color.setHex(prompt.available ? 0xf4b956 : 0xe05a3a);
+          ringMat.opacity = 0.78;
+        } else if (held && item.ref.kind === 'slot') {
+          const slot = this.interaction.getSlot(item.ref.slotId);
+          const compatibleEmpty =
+            slot &&
+            !slot.occupantItemId &&
+            slot.allowedCategories.includes(held.category) &&
+            (!slot.requiresOpenStorageId || this.interaction.isDoorOpen(slot.requiresOpenStorageId));
+          ringMat.color.setHex(0x7ecbb9);
+          ringMat.opacity = compatibleEmpty ? 0.42 : 0.0;
+        } else {
+          ringMat.opacity = 0.0;
+        }
+
+        for (const m of item.highlightMeshes) {
+          const mat = m.material as THREE.MeshStandardMaterial;
+          if (mat && mat.emissive) {
+            mat.emissive.copy(
+              isFocused && prompt
+                ? prompt.available
+                  ? _highlightOk
+                  : _highlightBlocked
+                : _highlightOff,
+            );
+          }
+        }
+      }
+    }
+
+    this.focusedHandle = hitHandle;
+    this.focusedCustomerId = hitCustomerId;
+    this.focusedVehicleId = hitVehicleId;
+    this.focusedOtherShopId = hitOtherShopId;
+    this.focusedCustomerAvailable = prompt?.available ?? true;
+    this.focusedHasSecondary = Boolean(prompt?.secondaryLabel);
+    const sig = prompt
+      ? `${prompt.targetKey}|${prompt.primaryLabel}|${prompt.secondaryLabel ?? ''}|${prompt.available}|${prompt.subtitle}`
+      : '';
+    if (sig !== this.lastPromptSignature) {
+      this.lastPromptSignature = sig;
+      this.callbacks.onPromptChange(prompt);
+    }
+  }
+
+  private clearFocus(): void {
+    if (
+      this.focusedHandle !== null ||
+      this.focusedCustomerId !== null ||
+      this.focusedVehicleId !== null ||
+      this.focusedOtherShopId !== null ||
+      this.lastPromptSignature !== ''
+    ) {
+      this.focusedHandle = null;
+      this.focusedCustomerId = null;
+      this.focusedVehicleId = null;
+      this.focusedOtherShopId = null;
+      this.lastPromptSignature = '';
+      this.callbacks.onPromptChange(null);
+      for (const item of this.world.interactables) {
+        (item.highlightRing.material as THREE.MeshBasicMaterial).opacity = 0;
+        for (const m of item.highlightMeshes) {
+          const mat = m.material as THREE.MeshStandardMaterial;
+          if (mat && mat.emissive) mat.emissive.copy(_highlightOff);
+        }
+      }
+    }
+  }
+
+  private applyLightingForTime(): void {
+    const snap = this.gameManager.time.getSnapshot();
+    const weather = this.cityWorld?.getWeather();
+    const skyParams = computeAtmosphericSkyParams(snap.minuteOfDay, weather?.condition ?? 'clear_sun');
+
+    // Update physically-based Three.js Sky Rayleigh/Mie scattering & real sun disk position
+    const skyUniforms = this.sky.material.uniforms;
+    skyUniforms.turbidity.value = skyParams.turbidity;
+    skyUniforms.rayleigh.value = skyParams.rayleigh;
+    skyUniforms.mieCoefficient.value = skyParams.mieCoefficient;
+    skyUniforms.mieDirectionalG.value = skyParams.mieDirectionalG;
+
+    const phi = THREE.MathUtils.degToRad(90 - skyParams.sunElevationDeg);
+    const theta = THREE.MathUtils.degToRad(skyParams.sunAzimuthDeg);
+    _skySunVec.setFromSphericalCoords(1, phi, theta);
+    skyUniforms.sunPosition.value.copy(_skySunVec);
+
+    // Sync scene horizon fog & background to atmospheric lower hemisphere
+    (this.scene.background as THREE.Color).setHex(skyParams.fogColorHex);
+    this.fog.color.setHex(skyParams.fogColorHex);
+    this.fog.density = 0.0022 + (weather?.fogDensityBonus ?? 0) * 0.45;
+
+    // Directional sun matches physical Sky sun vector & tracks player XZ across the open-world city
+    const snapX = Math.round(this.playerPos.x / 2) * 2;
+    const snapZ = Math.round(this.playerPos.z / 2) * 2;
+    this.sunLight.target.position.set(snapX, 0, snapZ);
+    this.sunLight.target.updateMatrixWorld();
+    this.sunLight.position.set(
+      snapX + _skySunVec.x * 32,
+      Math.max(8.0, _skySunVec.y * 38),
+      snapZ + Math.max(8.5, _skySunVec.z * 32),
+    );
+    this.sunLight.color.setHex(skyParams.sunColorHex);
+    this.sunLight.intensity = skyParams.sunIntensity;
+
+    this.hemiLight.color.setHex(skyParams.hemiSkyHex);
+    this.hemiLight.groundColor.setHex(skyParams.hemiGroundHex);
+    this.hemiLight.intensity = skyParams.hemiIntensity;
+    this.renderer.toneMappingExposure = skyParams.exposure;
+
+    const lightingPreset = this.construction?.getBranding().lightingPreset ?? 'warm_kadai';
+    const presetMult =
+      lightingPreset === 'festival_glow'
+        ? 1.25
+        : lightingPreset === 'cafe_amber'
+          ? 1.12
+          : lightingPreset === 'daylight_crisp'
+            ? 0.92
+            : 1.0;
+
+    const lampWarmth = skyParams.indoorWarmthFactor;
+    const ptIntensity = (0.26 + lampWarmth * 0.44) * presetMult;
+    for (const pt of this.world.pendantLights) {
+      pt.intensity = ptIntensity;
+    }
+    for (const bulb of this.world.pendantBulbs) {
+      bulb.emissiveIntensity = (0.45 + lampWarmth * 0.65) * presetMult;
+    }
+
+    const hourAngle = -((snap.hour % 12) + snap.minute / 60) * ((Math.PI * 2) / 12);
+    const minAngle = -(snap.minute / 60) * Math.PI * 2;
+    this.world.clockHourHand.rotation.z = hourAngle;
+    this.world.clockMinuteHand.rotation.z = minAngle;
+  }
+
+  private updateAmbientAnimations(tSec: number, dt: number, wallDt = dt): void {
+    // Smoothly roll up/down the corrugated steel shop shutter door in ~0.7s real wall-clock time
+    const targetShutter = this.interaction.isShopShutterOpen() ? 1 : 0;
+    if (Math.abs(this.world.shopShutter.openProgress - targetShutter) > 0.001) {
+      const speed = targetShutter > this.world.shopShutter.openProgress ? 1.5 : 1.9;
+      if (targetShutter > this.world.shopShutter.openProgress) {
+        this.world.shopShutter.openProgress = Math.min(1, this.world.shopShutter.openProgress + wallDt * speed);
+      } else {
+        this.world.shopShutter.openProgress = Math.max(0, this.world.shopShutter.openProgress - wallDt * speed);
+      }
+      this.applyShutterVisualTransform();
+    }
+
+    // Smoothly swing hinged doors (Refrigerator & Spice Cabinet)
+    const doorAlpha = 1 - Math.exp(-8.5 * dt);
+    for (const door of this.world.hingedDoors.values()) {
+      const target = this.interaction.isDoorOpen(door.doorId) ? door.openAngleY : door.closedAngleY;
+      door.currentAngleY = THREE.MathUtils.lerp(door.currentAngleY, target, doorAlpha);
+      door.pivot.rotation.y = door.currentAngleY;
+    }
+
+    // Live Multi-Level Gas Stove Flame & Knob Animation (Off / Low / Medium / High)
+    const eq = this.interaction.getEquipmentState();
+    const flameLevel = eq.flameLevel;
+    const burnerOn = eq.stoveBurnerOn;
+    this.world.stoveFlameGroup.visible = burnerOn;
+    const targetKnobRot = -flameLevel * 0.72;
+    this.world.stoveKnobMesh.rotation.y = THREE.MathUtils.lerp(
+      this.world.stoveKnobMesh.rotation.y,
+      targetKnobRot,
+      1 - Math.exp(-12 * dt),
+    );
+    if (burnerOn) {
+      const levelScale = flameLevel === 3 ? 1.45 : flameLevel === 2 ? 1.0 : 0.62;
+      const pulse = 0.92 + Math.sin(tSec * 24) * 0.1 + Math.cos(tSec * 37) * 0.06;
+      this.world.stoveFlameGroup.scale.set(
+        0.85 + flameLevel * 0.12,
+        levelScale * pulse,
+        0.85 + flameLevel * 0.12,
+      );
+      this.world.stoveFlameLight.intensity = (0.7 + flameLevel * 0.55) * pulse;
+    } else {
+      this.world.stoveFlameLight.intensity = 0;
+    }
+
+    // Live Patila Boiling Froth Collar & Rising Steam / Burnt Smoke Plume
+    const cooking = this.interaction.getCookingSystem();
+    const cookSnap = cooking?.getVesselSnapshot() ?? null;
+    const patilaGroup = this.world.holdableProps.get('item_copper_patila')?.group;
+    if (cookSnap && patilaGroup) {
+      const showFroth = cookSnap.overflowMeter > 12 && cookSnap.stage !== 'Burnt';
+      this.world.patilaFrothMesh.visible = showFroth;
+      if (showFroth) {
+        const frothFactor = Math.min(1, cookSnap.overflowMeter / 100);
+        const wobble = 1 + Math.sin(tSec * 16) * 0.05;
+        this.world.patilaFrothMesh.position.y = 0.132 + frothFactor * 0.032;
+        this.world.patilaFrothMesh.scale.set(wobble, 0.7 + frothFactor * 0.85, wobble);
+      }
+
+      const vaporActive =
+        cookSnap.ingredientCount > 0 && (cookSnap.temperatureC >= 72 || cookSnap.stage === 'Burnt');
+      if (vaporActive) {
+        const isSmoke = cookSnap.stage === 'Burnt' || cookSnap.burnMeter >= 65;
+        this.world.patilaVaporMat.color.setHex(isSmoke ? 0x3a322c : 0xfff5e4);
+        this.world.patilaVaporMat.opacity = isSmoke
+          ? 0.48
+          : Math.min(0.42, ((cookSnap.temperatureC - 70) / 34) * 0.42);
+        const origin = patilaGroup.position;
+        for (let i = 0; i < 12; i++) {
+          const phase = (this.patilaVaporOffsets[i] + tSec * (isSmoke ? 0.52 : 0.38)) % 1;
+          const vx = origin.x + Math.sin(tSec * 2.2 + i * 1.6) * (0.02 + phase * 0.11);
+          const vy = origin.y + 0.16 + phase * 0.65;
+          const vz = origin.z + Math.cos(tSec * 1.7 + i * 1.1) * (0.02 + phase * 0.09);
+          const sc = Math.sin(phase * Math.PI) * (0.55 + phase * 1.25);
+          _steamPos.set(vx, vy, vz);
+          _steamSpinQuat.setFromAxisAngle(_steamZAxis, tSec * 0.5 + i * 0.9);
+          _steamQuat.copy(this.camera.quaternion).multiply(_steamSpinQuat);
+          _steamScale.setScalar(Math.max(0.01, sc));
+          _steamMatrix.compose(_steamPos, _steamQuat, _steamScale);
+          this.world.patilaVaporMesh.setMatrixAt(i, _steamMatrix);
+        }
+        this.world.patilaVaporMesh.instanceMatrix.needsUpdate = true;
+      } else {
+        this.world.patilaVaporMat.opacity = 0;
+      }
+    }
+
+    // Billboarded feathered volumetric samovar steam wisps
+    for (let i = 0; i < 24; i++) {
+      const phase = (this.steamOffsets[i] + tSec * 0.34) % 1;
+      const sx = this.world.steamOrigin.x + Math.sin(tSec * 1.6 + i * 1.3) * (0.04 + phase * 0.16);
+      const sy = this.world.steamOrigin.y + phase * 0.96;
+      const sz = this.world.steamOrigin.z + Math.cos(tSec * 1.3 + i * 0.9) * (0.03 + phase * 0.12);
+      const scale = Math.sin(phase * Math.PI) * (0.65 + phase * 1.35);
+      _steamPos.set(sx, sy, sz);
+      _steamSpinQuat.setFromAxisAngle(_steamZAxis, tSec * 0.4 + i * 0.65);
+      _steamQuat.copy(this.camera.quaternion).multiply(_steamSpinQuat);
+      _steamScale.setScalar(Math.max(0.01, scale));
+      _steamMatrix.compose(_steamPos, _steamQuat, _steamScale);
+      this.world.steamMesh.setMatrixAt(i, _steamMatrix);
+    }
+    this.world.steamMesh.instanceMatrix.needsUpdate = true;
+
+    // Gentle rotating South Indian brass ceiling fan inside the shop
+    this.world.ceilingFanPivot.rotation.y += dt * (this.interaction.isShopShutterOpen() ? 4.8 : 1.4);
+
+    // Live continuous Coimbatore ambient & boiling audio update (throttled ~8Hz)
+    this.ambienceCooldown -= dt;
+    if (this.ambienceCooldown <= 0) {
+      this.ambienceCooldown = 0.12;
+      const timeSnap = this.gameManager.time.getSnapshot();
+      const weather = this.cityWorld?.getWeather();
+      const skyParams = computeAtmosphericSkyParams(timeSnap.minuteOfDay, weather?.condition ?? 'clear_sun');
+      const boil = computeBoilingAudioParams(
+        eq.flameLevel,
+        cookSnap?.temperatureC ?? 28,
+        cookSnap?.overflowMeter ?? 0,
+        cookSnap?.stage === 'Burnt',
+      );
+      this.sound.updateAmbience({
+        isPlaying: this.gameManager.getState() === 'Playing' && !this.modalBlocking,
+        isIndoors: getSurfaceMaterialAt(this.playerPos.x, this.playerPos.z) === 'tile',
+        shutterOpen: this.interaction.isShopShutterOpen(),
+        isRaining: (weather?.rainIntensity ?? 0) > 0.2,
+        dayBirdMix: skyParams.dayBirdMix,
+        nightCricketMix: skyParams.nightCricketMix,
+        boil,
+      });
+    }
+
+    for (let i = 0; i < this.world.palmCrowns.length; i++) {
+      this.world.palmCrowns[i].rotation.z = Math.sin(tSec * 0.9 + i * 1.7) * 0.045;
+      this.world.palmCrowns[i].rotation.x = Math.cos(tSec * 0.7 + i) * 0.03;
+    }
+
+    const flicker = 0.92 + Math.sin(tSec * 11) * 0.08 + Math.cos(tSec * 17) * 0.05;
+    this.world.vilakkuFlame.scale.set(1, flicker, 1);
+
+    // Live 3D Delivery Vehicle animation on Coimbatore Rd during wholesale drops
+    if (this.supplyChain) {
+      const vState = this.supplyChain.getDeliveryVehicleState();
+      const veh = this.world.deliveryVehicle;
+      veh.group.visible = vState.active;
+      if (vState.active) {
+        const targetX = -16 + vState.progress * 32;
+        veh.group.position.x = targetX;
+        const moving = vState.phase === 'Arriving' || vState.phase === 'Departing';
+        veh.group.position.y = -0.12 + (moving ? Math.abs(Math.sin(tSec * 22)) * 0.022 : 0);
+        if (moving) {
+          for (const w of veh.wheels) {
+            w.rotation.z -= dt * 11;
+          }
+        }
+      }
+    }
+    if (this.cityWorld) {
+      const snap = this.gameManager.time.getSnapshot();
+      this.expansionVisuals.updateAmbient(dt, snap.sunElevation, this.cityWorld.getWeather());
+    }
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frameId);
+    window.clearTimeout(this.frameId);
+    this.resizeObserver.disconnect();
+
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onWindowBlur);
+    document.removeEventListener('visibilitychange', this.onWindowBlur);
+    document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    document.documentElement.removeEventListener('pointerleave', this.onPointerLeave);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+
+    const dom = this.renderer.domElement;
+    dom.removeEventListener('pointerdown', this.onPointerDown);
+    dom.removeEventListener('pointerleave', this.onPointerLeave);
+    dom.removeEventListener('contextmenu', this.onContextMenu);
+    dom.removeEventListener('webglcontextlost', this.onContextLost);
+    dom.removeEventListener('webglcontextrestored', this.onContextRestored);
+    delete (window as unknown as Record<string, unknown>).__chaiEngineState;
+
+    this.unsubInventoryVisuals?.();
+    this.firstPersonRig.dispose();
+    this.sky.geometry.dispose();
+    (this.sky.material as THREE.Material).dispose();
+    this.customerVisuals.dispose();
+    this.employeeVisuals.dispose();
+    this.expansionVisuals.dispose();
+    this.cityMapLayer.dispose();
+    this.otherShopsVisuals.dispose();
+    this.vehicleVisuals.dispose();
+    this.world.dispose();
+    this.assetLibrary.dispose();
+    this.textures.dispose();
+    this.envTexture.dispose();
+    this.renderer.dispose();
+    if (dom.parentNode === this.container) {
+      this.container.removeChild(dom);
+    }
+  }
+}

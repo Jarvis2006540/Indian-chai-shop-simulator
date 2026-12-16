@@ -1,0 +1,6 @@
+{
+  "name": "Chai Empire",
+  "description": "3D first-person Indian chai shop business simulator core foundation and complete Unity Phase 1 C# implementation architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

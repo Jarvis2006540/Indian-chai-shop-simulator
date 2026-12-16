@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    background-color: #120d0a;
+    color: #f5eadc;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-text-shadow {
+  text-shadow: 0 1px 3px rgba(10, 6, 4, 0.9), 0 0 10px rgba(10, 6, 4, 0.55);
+}
+
+/* Custom thin warm scrollbar for Unity C# drawer & station drawers */
+.chai-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.chai-scroll::-webkit-scrollbar-track {
+  background: rgba(24, 17, 13, 0.9);
+}
+
+.chai-scroll::-webkit-scrollbar-thumb {
+  background: rgba(201, 147, 74, 0.45);
+  border-radius: 3px;
+}
+
+.chai-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(201, 147, 74, 0.7);
+}
+
+/* Full-game automatic landscape stage when a mobile/portrait device is held vertically */
+.landscape-stage-rotated {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 100vh;
+  width: 100dvh;
+  height: 100vw;
+  height: 100dvw;
+  transform: translate(-50%, -50%) rotate(90deg);
+  transform-origin: center center;
+  overflow: hidden;
+}
+

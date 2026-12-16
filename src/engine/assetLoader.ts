@@ -1,0 +1,684 @@
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
+
+export type PropModelKey =
+  | 'tea_boiler'
+  | 'lpg_cylinder'
+  | 'fridge'
+  | 'pluta_table'
+  | 'rupees'
+  | 'sugar_bowl'
+  | 'wafers';
+
+export type VehicleModelKey = 'autorikshaw' | 'scooter_vespa' | 'cycle_bike';
+
+export type EnvironmentModelKey = 'city_map' | 'stone_atelier';
+
+export type CharacterModelKey =
+  | 'man_kurta'
+  | 'man_kurta_2'
+  | 'man_dhoti'
+  | 'man_sunglasses'
+  | 'man_casual'
+  | 'man_shaven'
+  | 'office_woman'
+  | 'woman_saree'
+  | 'teenager'
+  | 'woman_hoodie';
+
+export type ModelKey = PropModelKey | VehicleModelKey | EnvironmentModelKey | CharacterModelKey;
+
+export const CUSTOMER_CHARACTER_MODELS: readonly CharacterModelKey[] = [
+  'woman_saree',
+  'man_kurta',
+  'office_woman',
+  'man_sunglasses',
+  'teenager',
+  'woman_hoodie',
+  'man_dhoti',
+  'man_casual',
+  'man_kurta_2',
+  'man_shaven',
+];
+
+export const EMPLOYEE_CHARACTER_MODELS: Record<string, CharacterModelKey> = {
+  TeaMaster: 'man_kurta',
+  Server: 'man_casual',
+  Cashier: 'office_woman',
+  Cleaner: 'man_dhoti',
+  StoreManager: 'man_sunglasses',
+  IngredientBuyer: 'teenager',
+  DeliveryRider: 'man_shaven',
+};
+
+const MODEL_PATHS: Record<ModelKey, string> = {
+  tea_boiler: '/models/props/tea_boiler.glb',
+  lpg_cylinder: '/models/props/lpg_cylinder.glb',
+  fridge: '/models/props/fridge.glb',
+  pluta_table: '/models/props/pluta_table.glb',
+  rupees: '/models/props/rupees.glb',
+  sugar_bowl: '/models/props/sugar_bowl.glb',
+  wafers: '/models/props/wafers.glb',
+  autorikshaw: '/models/vehicles/autorikshaw.glb',
+  scooter_vespa: '/models/vehicles/scooter_vespa.glb',
+  cycle_bike: '/models/vehicles/cycle_bike.glb',
+  city_map: '/models/environment/city_map.glb',
+  stone_atelier: '/models/environment/stone_atelier.glb',
+  man_kurta: '/models/characters/man_kurta.glb',
+  man_kurta_2: '/models/characters/man_kurta_2.glb',
+  man_dhoti: '/models/characters/man_dhoti.glb',
+  man_sunglasses: '/models/characters/man_sunglasses.glb',
+  man_casual: '/models/characters/man_casual.glb',
+  man_shaven: '/models/characters/man_shaven.glb',
+  office_woman: '/models/characters/office_woman.glb',
+  woman_saree: '/models/characters/woman_saree.glb',
+  teenager: '/models/characters/teenager.glb',
+  woman_hoodie: '/models/characters/woman_hoodie.glb',
+};
+
+const CHARACTER_MODEL_YAW_OFFSET: Partial<Record<CharacterModelKey, number>> = {
+  man_dhoti: Math.PI / 2,
+};
+
+/**
+ * Raw GLB forward-axis alignment offset so every instantiated vehicle faces local +Z.
+ * autorikshaw.glb is authored facing -Z, while scooter_vespa.glb and cycle_bike.glb face +Z.
+ */
+export const VEHICLE_MODEL_FORWARD_YAW: Record<VehicleModelKey, number> = {
+  autorikshaw: Math.PI,
+  scooter_vespa: 0,
+  cycle_bike: 0,
+};
+
+export type SeatedVehicleKind = 'auto' | 'scooter' | 'cycle';
+
+export interface PropFitOptions {
+  targetHeight?: number;
+  targetMaxDim?: number;
+  rotationY?: number;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+  centerXZ?: boolean;
+}
+
+export interface CharacterBonesMap {
+  hips: THREE.Bone | null;
+  spine: THREE.Bone | null;
+  head: THREE.Bone | null;
+  leftArm: THREE.Bone | null;
+  leftForeArm: THREE.Bone | null;
+  leftHand: THREE.Bone | null;
+  rightArm: THREE.Bone | null;
+  rightForeArm: THREE.Bone | null;
+  rightHand: THREE.Bone | null;
+  leftUpLeg: THREE.Bone | null;
+  leftLeg: THREE.Bone | null;
+  leftFoot: THREE.Bone | null;
+  rightUpLeg: THREE.Bone | null;
+  rightLeg: THREE.Bone | null;
+  rightFoot: THREE.Bone | null;
+}
+
+export interface RealCharacterInstance {
+  key: CharacterModelKey;
+  root: THREE.Group;
+  model: THREE.Group;
+  bones: CharacterBonesMap;
+  restQuats: Map<THREE.Bone, THREE.Quaternion>;
+  restLocalDirs: Map<THREE.Bone, THREE.Vector3>;
+  materials: THREE.MeshStandardMaterial[];
+  rightHandCupMount: THREE.Group;
+}
+
+const _box = new THREE.Box3();
+const _size = new THREE.Vector3();
+const _center = new THREE.Vector3();
+const _wpA = new THREE.Vector3();
+const _wpB = new THREE.Vector3();
+const _dirNow = new THREE.Vector3();
+const _dirTarget = new THREE.Vector3();
+const _curWorldDir = new THREE.Vector3();
+const _desWorldDir = new THREE.Vector3();
+const _pWorld = new THREE.Quaternion();
+const _pWorldInv = new THREE.Quaternion();
+const _rWorld = new THREE.Quaternion();
+const _unitDelta = new THREE.Quaternion();
+const _localDelta = new THREE.Quaternion();
+const _hEuler = new THREE.Euler();
+const _hQuat = new THREE.Quaternion();
+
+function findBone(root: THREE.Object3D, candidates: string[]): THREE.Bone | null {
+  for (const name of candidates) {
+    let found: THREE.Bone | null = null;
+    root.traverse((obj) => {
+      if (!found && (obj as THREE.Bone).isBone) {
+        const bName = obj.name.replace(/^mixamorig:?/i, '');
+        if (bName === name || obj.name === name) {
+          found = obj as THREE.Bone;
+        }
+      }
+    });
+    if (found) return found;
+  }
+  return null;
+}
+
+export class RealAssetLibrary {
+  private readonly loader: GLTFLoader;
+  private readonly texLoader: THREE.TextureLoader;
+  private readonly gltfCache = new Map<ModelKey, Promise<GLTF | null>>();
+  private readonly readyModels = new Map<ModelKey, GLTF>();
+  private readonly textureCache = new Map<string, THREE.Texture>();
+  private readonly listeners = new Set<(key: ModelKey) => void>();
+
+  constructor() {
+    const manager = new THREE.LoadingManager();
+    this.loader = new GLTFLoader(manager);
+    this.loader.setMeshoptDecoder(MeshoptDecoder);
+    this.texLoader = new THREE.TextureLoader(manager);
+  }
+
+  public onModelReady(cb: (key: ModelKey) => void): () => void {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  }
+
+  public isLoaded(key: ModelKey): boolean {
+    return this.readyModels.has(key);
+  }
+
+  public getRawGltf(key: ModelKey): GLTF | null {
+    return this.readyModels.get(key) ?? null;
+  }
+
+  public loadModel(key: ModelKey): Promise<GLTF | null> {
+    const existing = this.gltfCache.get(key);
+    if (existing) return existing;
+
+    const url = MODEL_PATHS[key];
+    const p = this.loader
+      .loadAsync(url)
+      .then((gltf) => {
+        this.readyModels.set(key, gltf);
+        for (const cb of this.listeners) {
+          cb(key);
+        }
+        return gltf;
+      })
+      .catch((err) => {
+        console.warn(`[RealAssetLibrary] Failed to load ${key} (${url}):`, err);
+        return null;
+      });
+    this.gltfCache.set(key, p);
+    return p;
+  }
+
+  public loadTexture(url: string, isColor = true): THREE.Texture {
+    const cacheKey = `${url}|${isColor ? 'srgb' : 'lin'}`;
+    const existing = this.textureCache.get(cacheKey);
+    if (existing) return existing;
+
+    const tex = this.texLoader.load(url);
+    tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    this.textureCache.set(cacheKey, tex);
+    return tex;
+  }
+
+  public preloadAll(): void {
+    const priorityBatch: ModelKey[] = [
+      'tea_boiler',
+      'lpg_cylinder',
+      'fridge',
+      'pluta_table',
+      'rupees',
+      'sugar_bowl',
+      'wafers',
+      'autorikshaw',
+      'scooter_vespa',
+      'cycle_bike',
+    ];
+    const characterBatch: ModelKey[] = [
+      'woman_saree',
+      'man_kurta',
+      'office_woman',
+      'man_dhoti',
+      'man_sunglasses',
+      'teenager',
+      'man_casual',
+      'woman_hoodie',
+      'man_kurta_2',
+      'man_shaven',
+    ];
+    const envBatch: ModelKey[] = ['stone_atelier', 'city_map'];
+
+    // Start city_map loading immediately in parallel so open-world streams in ASAP
+    this.loadModel('city_map');
+
+    Promise.all(priorityBatch.map((k) => this.loadModel(k))).then(() => {
+      for (const ck of characterBatch) {
+        this.loadModel(ck);
+      }
+      for (const ek of envBatch) {
+        this.loadModel(ek);
+      }
+    });
+  }
+
+  public instantiateStaticModel(key: ModelKey, opts: PropFitOptions = {}): THREE.Group | null {
+    const gltf = this.readyModels.get(key);
+    if (!gltf) return null;
+
+    const wrapper = new THREE.Group();
+    const cloned = gltf.scene.clone(true);
+    if (opts.rotationY) {
+      cloned.rotation.y = opts.rotationY;
+    }
+    cloned.updateMatrixWorld(true);
+
+    _box.setFromObject(cloned);
+    _box.getSize(_size);
+
+    let scale = 1;
+    if (opts.targetHeight && _size.y > 0.0001) {
+      scale = opts.targetHeight / _size.y;
+    } else if (opts.targetMaxDim) {
+      const maxD = Math.max(_size.x, _size.y, _size.z);
+      if (maxD > 0.0001) scale = opts.targetMaxDim / maxD;
+    }
+
+    cloned.scale.multiplyScalar(scale);
+    cloned.updateMatrixWorld(true);
+    _box.setFromObject(cloned);
+    _box.getCenter(_center);
+
+    if (opts.centerXZ !== false) {
+      cloned.position.x -= _center.x;
+      cloned.position.z -= _center.z;
+    }
+    cloned.position.y -= _box.min.y;
+
+    const cast = opts.castShadow ?? true;
+    const receive = opts.receiveShadow ?? true;
+    cloned.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.castShadow = cast;
+        mesh.receiveShadow = receive;
+      }
+    });
+
+    wrapper.add(cloned);
+    return wrapper;
+  }
+
+  /**
+   * Extracts up to `maxItems` distinct sub-meshes from a multi-pack GLB (like wafers.glb)
+   * and normalizes each individual piece to `targetHeight` so small props are real-world size.
+   */
+  public instantiateNormalizedParts(
+    key: ModelKey,
+    maxItems: number,
+    targetHeight: number,
+  ): THREE.Group[] {
+    const gltf = this.readyModels.get(key);
+    if (!gltf) return [];
+
+    const parts: THREE.Group[] = [];
+    const seen = new Set<string>();
+    gltf.scene.traverse((obj) => {
+      if (parts.length >= maxItems) return;
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (seen.has(mesh.name)) return;
+      seen.add(mesh.name);
+
+      const g = new THREE.Group();
+      const clone = mesh.clone();
+      clone.position.set(0, 0, 0);
+      clone.rotation.set(0, 0, 0);
+      clone.scale.set(1, 1, 1);
+      clone.updateMatrixWorld(true);
+
+      _box.setFromObject(clone);
+      _box.getSize(_size);
+      if (_size.y < 0.0001 || _size.x < 0.0001) return;
+
+      const s = targetHeight / Math.max(_size.y, _size.x * 0.8);
+      clone.scale.multiplyScalar(s);
+      clone.updateMatrixWorld(true);
+      _box.setFromObject(clone);
+      _box.getCenter(_center);
+      clone.position.x -= _center.x;
+      clone.position.z -= _center.z;
+      clone.position.y -= _box.min.y;
+      clone.castShadow = true;
+      clone.receiveShadow = true;
+      g.add(clone);
+      parts.push(g);
+    });
+    return parts;
+  }
+
+  public instantiateCharacter(
+    key: CharacterModelKey,
+    targetHeight = 1.72,
+    castShadow = true,
+  ): RealCharacterInstance | null {
+    const gltf = this.readyModels.get(key);
+    if (!gltf) return null;
+
+    const root = new THREE.Group();
+    const model = skeletonClone(gltf.scene) as THREE.Group;
+    const yawOff = CHARACTER_MODEL_YAW_OFFSET[key] ?? 0;
+    if (yawOff !== 0) {
+      model.rotation.y = yawOff;
+    }
+    model.updateMatrixWorld(true);
+
+    _box.setFromObject(model);
+    _box.getSize(_size);
+
+    const scale = _size.y > 0.001 ? targetHeight / _size.y : 1;
+    model.scale.multiplyScalar(scale);
+    model.updateMatrixWorld(true);
+    _box.setFromObject(model);
+    _box.getCenter(_center);
+
+    model.position.x -= _center.x;
+    model.position.z -= _center.z;
+    model.position.y -= _box.min.y;
+    root.add(model);
+    root.updateMatrixWorld(true);
+
+    const materials: THREE.MeshStandardMaterial[] = [];
+    model.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.castShadow = castShadow;
+        mesh.receiveShadow = true;
+        if (Array.isArray(mesh.material)) {
+          mesh.material = mesh.material.map((m) => {
+            const c = m.clone() as THREE.MeshStandardMaterial;
+            materials.push(c);
+            return c;
+          });
+        } else if (mesh.material) {
+          const c = mesh.material.clone() as THREE.MeshStandardMaterial;
+          mesh.material = c;
+          materials.push(c);
+        }
+      }
+    });
+
+    const bones: CharacterBonesMap = {
+      hips: findBone(model, ['Hips']),
+      spine: findBone(model, ['Spine1', 'Spine']),
+      head: findBone(model, ['Head']),
+      leftArm: findBone(model, ['LeftArm']),
+      leftForeArm: findBone(model, ['LeftForeArm']),
+      leftHand: findBone(model, ['LeftHand']),
+      rightArm: findBone(model, ['RightArm']),
+      rightForeArm: findBone(model, ['RightForeArm']),
+      rightHand: findBone(model, ['RightHand']),
+      leftUpLeg: findBone(model, ['LeftUpLeg']),
+      leftLeg: findBone(model, ['LeftLeg']),
+      leftFoot: findBone(model, ['LeftFoot']),
+      rightUpLeg: findBone(model, ['RightUpLeg']),
+      rightLeg: findBone(model, ['RightLeg']),
+      rightFoot: findBone(model, ['RightFoot']),
+    };
+
+    const restQuats = new Map<THREE.Bone, THREE.Quaternion>();
+    const restLocalDirs = new Map<THREE.Bone, THREE.Vector3>();
+    const pairs: [THREE.Bone | null, THREE.Bone | null][] = [
+      [bones.leftArm, bones.leftForeArm],
+      [bones.leftForeArm, bones.leftHand],
+      [bones.rightArm, bones.rightForeArm],
+      [bones.rightForeArm, bones.rightHand],
+      [bones.leftUpLeg, bones.leftLeg],
+      [bones.leftLeg, bones.leftFoot],
+      [bones.rightUpLeg, bones.rightLeg],
+      [bones.rightLeg, bones.rightFoot],
+    ];
+
+    for (const b of Object.values(bones)) {
+      if (b) restQuats.set(b, b.quaternion.clone());
+    }
+    for (const [parentB, childB] of pairs) {
+      if (parentB && childB) {
+        parentB.getWorldPosition(_wpA);
+        childB.getWorldPosition(_wpB);
+        // Store direction in character root local space at rest
+        _dirNow.subVectors(_wpB, _wpA).normalize();
+        restLocalDirs.set(parentB, _dirNow.clone());
+      }
+    }
+
+    const rightHandCupMount = new THREE.Group();
+    if (bones.rightHand) {
+      bones.rightHand.add(rightHandCupMount);
+      rightHandCupMount.position.set(0, 0.05, 0.04);
+    } else {
+      root.add(rightHandCupMount);
+      rightHandCupMount.position.set(0.24, 1.05, 0.25);
+    }
+
+    return {
+      key,
+      root,
+      model,
+      bones,
+      restQuats,
+      restLocalDirs,
+      materials,
+      rightHandCupMount,
+    };
+  }
+
+  public dispose(): void {
+    for (const tex of this.textureCache.values()) {
+      tex.dispose();
+    }
+    this.textureCache.clear();
+    this.readyModels.clear();
+    this.gltfCache.clear();
+    this.listeners.clear();
+  }
+}
+
+/**
+ * Aims a limb bone along a target direction expressed in character-root space (+Z = forward, +Y = up, +X = char-left).
+ * Works uniformly across T-pose, A-pose, and rotated FBX skeletons with zero axis guesswork.
+ */
+function aimBoneInRootSpace(
+  inst: RealCharacterInstance,
+  bone: THREE.Bone | null,
+  childBone: THREE.Bone | null,
+  tx: number,
+  ty: number,
+  tz: number,
+): void {
+  if (!bone || !childBone || !bone.parent) return;
+  const restQ = inst.restQuats.get(bone);
+  if (!restQ) return;
+
+  bone.quaternion.copy(restQ);
+  inst.root.updateMatrixWorld(true);
+
+  bone.getWorldPosition(_wpA);
+  childBone.getWorldPosition(_wpB);
+  _curWorldDir.subVectors(_wpB, _wpA);
+  if (_curWorldDir.lengthSq() < 1e-8) return;
+  _curWorldDir.normalize();
+
+  inst.root.getWorldQuaternion(_rWorld);
+  bone.parent.getWorldQuaternion(_pWorld);
+  _pWorldInv.copy(_pWorld).invert();
+
+  _desWorldDir.copy(_dirTarget.set(tx, ty, tz).normalize()).applyQuaternion(_rWorld).normalize();
+
+  _unitDelta.setFromUnitVectors(_curWorldDir, _desWorldDir);
+  _localDelta.copy(_pWorldInv).multiply(_unitDelta).multiply(_pWorld);
+  bone.quaternion.copy(_localDelta).multiply(restQ);
+}
+
+/**
+ * Animates a real 3D Mixamo character rig cleanly for walking, waiting, sipping chai, brewing, or sweeping.
+ */
+export function animateRealCharacter(
+  inst: RealCharacterInstance,
+  opts: {
+    isMoving: boolean;
+    walkCycle: number;
+    tSec: number;
+    holdingCup: boolean;
+    sipping: boolean;
+    impatient?: boolean;
+    workingAction?: 'brew' | 'sweep' | 'serve' | 'idle';
+    seed?: number;
+  },
+): void {
+  const { bones } = inst;
+
+  if (opts.isMoving) {
+    const stride = Math.sin(opts.walkCycle) * 0.42;
+    aimBoneInRootSpace(inst, bones.leftUpLeg, bones.leftLeg, 0.04, -1.0, stride);
+    aimBoneInRootSpace(inst, bones.rightUpLeg, bones.rightLeg, -0.04, -1.0, -stride);
+
+    aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.14, -0.96, -stride * 0.55);
+    aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, 0.08, -0.9, -stride * 0.45 + 0.28);
+
+    if (opts.holdingCup) {
+      aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14, -0.82, 0.42);
+      aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, -0.04, 0.18, 0.96);
+    } else {
+      aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14, -0.96, stride * 0.55);
+      aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, -0.08, -0.9, stride * 0.45 + 0.28);
+    }
+  } else {
+    aimBoneInRootSpace(inst, bones.leftUpLeg, bones.leftLeg, 0.03, -1.0, 0);
+    aimBoneInRootSpace(inst, bones.rightUpLeg, bones.rightLeg, -0.03, -1.0, 0);
+
+    if (opts.workingAction === 'brew') {
+      const stir = Math.sin(opts.tSec * 4.5) * 0.24;
+      aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.16, -0.78, 0.45);
+      aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, 0.04, -0.15, 0.85);
+      aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.18 + stir * 0.2, -0.68, 0.58 + stir * 0.2);
+      aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, -0.05 + stir * 0.35, -0.1, 0.92);
+    } else if (opts.workingAction === 'sweep') {
+      const sweep = Math.sin(opts.tSec * 5.2) * 0.34;
+      aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.14 + sweep * 0.25, -0.74, 0.52);
+      aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, 0.08 + sweep * 0.3, -0.45, 0.78);
+      aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14 + sweep * 0.25, -0.74, 0.52);
+      aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, -0.08 + sweep * 0.3, -0.45, 0.78);
+    } else if (opts.sipping) {
+      const sip = Math.sin(opts.tSec * 2.1) * 0.5 + 0.5;
+      aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.14, -0.98, 0.06);
+      aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, 0.1, -0.94, 0.22);
+      aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14, -0.62, 0.65);
+      aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, 0.06, 0.65 + sip * 0.42, 0.72);
+    } else {
+      aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.14, -0.98, 0.06);
+      aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, 0.1, -0.94, 0.2);
+      if (opts.holdingCup) {
+        aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14, -0.82, 0.42);
+        aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, -0.04, 0.18, 0.96);
+      } else {
+        aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14, -0.98, 0.06);
+        aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, -0.1, -0.94, 0.2);
+      }
+    }
+  }
+
+  // Subtle natural head idle / impatient glance
+  if (bones.head) {
+    const restH = inst.restQuats.get(bones.head);
+    if (restH) {
+      const lookAmp = opts.isMoving ? 0 : opts.impatient ? 0.22 : 0.09;
+      const lookSpeed = opts.impatient ? 3.2 : 1.1;
+      const yaw = Math.sin(opts.tSec * lookSpeed + (opts.seed ?? 0)) * lookAmp;
+      const pitch = opts.sipping ? (Math.sin(opts.tSec * 2.1) * 0.5 + 0.5) * 0.14 : 0;
+      _hEuler.set(pitch, yaw, 0, 'YXZ');
+      _hQuat.setFromEuler(_hEuler);
+      bones.head.quaternion.copy(restH).multiply(_hQuat);
+    }
+  }
+}
+
+/**
+ * Poses a real 3D Mixamo character rig seated cleanly inside an auto-rickshaw,
+ * astride a Vespa scooter, or pedaling a bicycle (with hands on the handlebars and feet on floor/pedals).
+ */
+export function poseSeatedDriverCharacter(
+  inst: RealCharacterInstance,
+  vehicleKind: SeatedVehicleKind,
+  opts?: { pedalPhase?: number; tSec?: number; seed?: number },
+): void {
+  const { bones } = inst;
+
+  if (vehicleKind === 'auto') {
+    aimBoneInRootSpace(inst, bones.spine, bones.head, 0, 0.99, 0.12);
+    aimBoneInRootSpace(inst, bones.leftUpLeg, bones.leftLeg, 0.06, 0.02, 0.99);
+    aimBoneInRootSpace(inst, bones.rightUpLeg, bones.rightLeg, -0.06, 0.02, 0.99);
+    aimBoneInRootSpace(inst, bones.leftLeg, bones.leftFoot, 0.02, -0.97, 0.22);
+    aimBoneInRootSpace(inst, bones.rightLeg, bones.rightFoot, -0.02, -0.97, 0.22);
+
+    aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.14, -0.44, 0.89);
+    aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, -0.06, 0.1, 0.99);
+    aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14, -0.44, 0.89);
+    aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, 0.06, 0.1, 0.99);
+  } else if (vehicleKind === 'scooter') {
+    aimBoneInRootSpace(inst, bones.spine, bones.head, 0, 0.98, 0.2);
+    aimBoneInRootSpace(inst, bones.leftUpLeg, bones.leftLeg, 0.28, -0.42, 0.86);
+    aimBoneInRootSpace(inst, bones.rightUpLeg, bones.rightLeg, -0.28, -0.42, 0.86);
+    aimBoneInRootSpace(inst, bones.leftLeg, bones.leftFoot, -0.06, -0.98, 0.19);
+    aimBoneInRootSpace(inst, bones.rightLeg, bones.rightFoot, 0.06, -0.98, 0.19);
+
+    aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.18, -0.46, 0.87);
+    aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, 0.05, -0.18, 0.98);
+    aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.18, -0.46, 0.87);
+    aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, -0.05, -0.18, 0.98);
+  } else {
+    const phase = opts?.pedalPhase ?? 0;
+    const lSwing = Math.sin(phase);
+    const rSwing = -lSwing;
+    aimBoneInRootSpace(inst, bones.spine, bones.head, 0, 0.94, 0.34);
+    aimBoneInRootSpace(
+      inst,
+      bones.leftUpLeg,
+      bones.leftLeg,
+      0.16,
+      -0.56 + lSwing * 0.26,
+      0.79 - lSwing * 0.14,
+    );
+    aimBoneInRootSpace(
+      inst,
+      bones.rightUpLeg,
+      bones.rightLeg,
+      -0.16,
+      -0.56 + rSwing * 0.26,
+      0.79 - rSwing * 0.14,
+    );
+    aimBoneInRootSpace(inst, bones.leftLeg, bones.leftFoot, -0.04, -0.96, 0.22 - lSwing * 0.22);
+    aimBoneInRootSpace(inst, bones.rightLeg, bones.rightFoot, 0.04, -0.96, 0.22 - rSwing * 0.22);
+
+    aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.16, -0.56, 0.81);
+    aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, 0.04, -0.28, 0.96);
+    aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.16, -0.56, 0.81);
+    aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, -0.04, -0.28, 0.96);
+  }
+
+  if (bones.head) {
+    const restH = inst.restQuats.get(bones.head);
+    if (restH) {
+      const yaw = opts?.tSec !== undefined ? Math.sin(opts.tSec * 0.85 + (opts.seed ?? 0)) * 0.06 : 0;
+      _hEuler.set(0, yaw, 0, 'YXZ');
+      _hQuat.setFromEuler(_hEuler);
+      bones.head.quaternion.copy(restH).multiply(_hQuat);
+    }
+  }
+}
