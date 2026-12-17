@@ -64,6 +64,7 @@ export interface PlacedEquipmentInstance {
   blueprintId: EquipmentBlueprintId;
   x: number;
   z: number;
+  floorY?: number;
   rotationDeg: 0 | 90 | 180 | 270;
   level: number; // 1..3
   durability: number; // 0..100
@@ -505,6 +506,7 @@ export class ConstructionSystem {
     rawZ: number,
     rotationDeg: 0 | 90 | 180 | 270,
     ignoreInstanceId?: string,
+    floorY = 0,
   ): PlacementValidationResult {
     const bp = this.getBlueprint(blueprintId);
     const tier = this.getCurrentTier();
@@ -516,28 +518,41 @@ export class ConstructionSystem {
     const halfW = (rotated ? bp.footprintD : bp.footprintW) / 2;
     const halfD = (rotated ? bp.footprintW : bp.footprintD) / 2;
 
+    const isUpperFloor = floorY >= 3.5;
+    const activeBounds = isUpperFloor
+      ? { minX: -8.6, maxX: 8.6, minZ: -7.6, maxZ: 3.3 }
+      : {
+          minX: Math.min(tier.bounds.minX, -8.8),
+          maxX: Math.max(tier.bounds.maxX, 8.8),
+          minZ: Math.min(tier.bounds.minZ, -7.8),
+          maxZ: Math.max(tier.bounds.maxZ, 5.4),
+        };
+
     if (
-      snappedX - halfW < tier.bounds.minX ||
-      snappedX + halfW > tier.bounds.maxX ||
-      snappedZ - halfD < tier.bounds.minZ ||
-      snappedZ + halfD > tier.bounds.maxZ
+      snappedX - halfW < activeBounds.minX ||
+      snappedX + halfW > activeBounds.maxX ||
+      snappedZ - halfD < activeBounds.minZ ||
+      snappedZ + halfD > activeBounds.maxZ
     ) {
       return { valid: false, snappedX, snappedZ, reason: 'Outside buildable shop floor area.' };
     }
 
-    for (const zone of RESERVED_ZONES) {
-      if (
-        snappedX + halfW > zone.minX &&
-        snappedX - halfW < zone.maxX &&
-        snappedZ + halfD > zone.minZ &&
-        snappedZ - halfD < zone.maxZ
-      ) {
-        return { valid: false, snappedX, snappedZ, reason: `Blocked by ${zone.label}.` };
+    if (!isUpperFloor) {
+      for (const zone of RESERVED_ZONES) {
+        if (
+          snappedX + halfW > zone.minX &&
+          snappedX - halfW < zone.maxX &&
+          snappedZ + halfD > zone.minZ &&
+          snappedZ - halfD < zone.maxZ
+        ) {
+          return { valid: false, snappedX, snappedZ, reason: `Blocked by ${zone.label}.` };
+        }
       }
     }
 
     for (const existing of this.placed) {
       if (ignoreInstanceId && existing.instanceId === ignoreInstanceId) continue;
+      if (Math.abs((existing.floorY ?? 0) - floorY) > 1.5) continue;
       const ebp = this.getBlueprint(existing.blueprintId);
       const eRot = existing.rotationDeg === 90 || existing.rotationDeg === 270;
       const eHalfW = (eRot ? ebp.footprintD : ebp.footprintW) / 2 + 0.08;
@@ -560,6 +575,7 @@ export class ConstructionSystem {
     rawX: number,
     rawZ: number,
     rotationDeg: 0 | 90 | 180 | 270,
+    floorY = 0,
   ): { ok: boolean; message: string; instance?: PlacedEquipmentInstance } {
     const bp = this.getBlueprint(blueprintId);
     const tier = this.getCurrentTier();
@@ -571,7 +587,7 @@ export class ConstructionSystem {
       return { ok: false, message: `Shop equipment limit (${tier.maxPlacedEquipment}) reached.` };
     }
 
-    const check = this.validatePlacement(blueprintId, rawX, rawZ, rotationDeg);
+    const check = this.validatePlacement(blueprintId, rawX, rawZ, rotationDeg, undefined, floorY);
     if (!check.valid) {
       return { ok: false, message: check.reason };
     }
@@ -597,6 +613,7 @@ export class ConstructionSystem {
       blueprintId,
       x: check.snappedX,
       z: check.snappedZ,
+      floorY,
       rotationDeg,
       level: 1,
       durability: 100,
@@ -640,7 +657,7 @@ export class ConstructionSystem {
     const inst = this.placed.find((p) => p.instanceId === instanceId);
     if (!inst) return { ok: false, message: 'Equipment not found.' };
     const nextRot = ((inst.rotationDeg + 90) % 360) as 0 | 90 | 180 | 270;
-    const check = this.validatePlacement(inst.blueprintId, inst.x, inst.z, nextRot, inst.instanceId);
+    const check = this.validatePlacement(inst.blueprintId, inst.x, inst.z, nextRot, inst.instanceId, inst.floorY ?? 0);
     if (!check.valid) {
       return { ok: false, message: `Cannot rotate in place: ${check.reason}` };
     }

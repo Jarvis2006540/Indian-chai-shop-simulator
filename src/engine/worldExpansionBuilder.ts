@@ -696,7 +696,7 @@ export class WorldExpansionVisuals {
         this.placedMeshes.set(inst.instanceId, entry);
         this.placedGroup.add(entry.group);
       }
-      entry.group.position.set(inst.x, 0, inst.z);
+      entry.group.position.set(inst.x, inst.floorY ?? 0, inst.z);
       entry.group.rotation.y = (inst.rotationDeg * Math.PI) / 180;
       entry.brokenBeacon.visible = inst.isBroken;
       if (inst.isBroken) {
@@ -721,10 +721,11 @@ export class WorldExpansionVisuals {
     d: number,
     rotationDeg: number,
     valid: boolean,
+    y = 0,
   ): void {
     this.ghostGroup.visible = visible;
     if (!visible) return;
-    this.ghostGroup.position.set(x, 0, z);
+    this.ghostGroup.position.set(x, y, z);
     this.ghostGroup.rotation.y = (rotationDeg * Math.PI) / 180;
     this.ghostBox.scale.set(w, 1, d);
     this.ghostMat.color.setHex(valid ? 0x35d49f : 0xe64838);

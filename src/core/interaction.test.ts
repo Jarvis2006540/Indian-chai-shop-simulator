@@ -71,3 +71,24 @@ test('Interaction distance clamps cleanly within configurable bounds', () => {
   assert.equal(sys.setInteractionDistance(9.2), 6.0);
   assert.equal(sys.setInteractionDistance(3.75), 3.8);
 });
+
+test('Exterior flagship doors stay locked while shop shutter is closed and toggle once open', () => {
+  const sys = new PhysicalInteractionSystem();
+
+  const lockedEast = sys.executeAction({ kind: 'storage_door', doorId: 'east_entry_door' }, 'primary');
+  assert.equal(lockedEast.ok, false);
+  assert.equal(sys.isDoorOpen('east_entry_door'), false);
+
+  const lockedAlley = sys.executeAction({ kind: 'storage_door', doorId: 'alley_door' }, 'primary');
+  assert.equal(lockedAlley.ok, false);
+
+  // Open main rolling shutter
+  assert.equal(sys.executeAction({ kind: 'shop_shutter' }, 'primary').ok, true);
+
+  // Now all flagship building doors toggle cleanly
+  assert.equal(sys.executeAction({ kind: 'storage_door', doorId: 'east_entry_door' }, 'primary').ok, true);
+  assert.equal(sys.isDoorOpen('east_entry_door'), true);
+  assert.equal(sys.executeAction({ kind: 'storage_door', doorId: 'patio_door' }, 'primary').ok, true);
+  assert.equal(sys.executeAction({ kind: 'storage_door', doorId: 'pantry_door' }, 'primary').ok, true);
+  assert.equal(sys.executeAction({ kind: 'storage_door', doorId: 'terrace_door' }, 'primary').ok, true);
+});

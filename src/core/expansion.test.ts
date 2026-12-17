@@ -60,6 +60,20 @@ test('Phase 8: Construction validates grid placement, deducts cash, upgrades, we
   assert.equal(restored.getCurrentTier().title, 'Small Tea Shop');
   assert.equal(restored.getBranding().shopName, 'KONGU ROYAL CHAI');
   assert.equal(restored.getPlacedEquipment().length, 1);
+
+  // Multi-wing ground placement (East Dining) & 2nd-floor terrace placement (floorY = 4.1)
+  const eastSpot = construction.purchaseAndPlace('eq_seating_table', 7.5, 1.5, 0, 0);
+  assert.equal(eastSpot.ok, true);
+  assert.equal(eastSpot.instance?.floorY, 0);
+
+  const upperSpot = construction.purchaseAndPlace('eq_seating_table', 2.0, 0.0, 0, 4.1);
+  assert.equal(upperSpot.ok, true);
+  assert.equal(upperSpot.instance?.floorY, 4.1);
+
+  const savedMulti = construction.serializeSaveData();
+  const restoredMulti = new ConstructionSystem(gm);
+  restoredMulti.loadSaveData(savedMulti);
+  assert.ok(restoredMulti.getPlacedEquipment().some((p) => p.floorY === 4.1));
 });
 
 test('Phase 9: Reviews derive 8 factors from real orders, grow loyalty, handle negative events & affect traffic', () => {

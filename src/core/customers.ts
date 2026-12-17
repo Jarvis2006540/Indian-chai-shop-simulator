@@ -176,9 +176,12 @@ export const SIPPING_SPOTS: readonly { pos: Vec2; faceYaw: number; label: string
   { pos: { x: -2.15, z: 2.05 }, faceYaw: Math.PI / 2, label: 'West Cafe Table' },
   { pos: { x: 2.15, z: 2.05 }, faceYaw: -Math.PI / 2, label: 'East Cafe Table' },
   { pos: { x: -2.1, z: 4.55 }, faceYaw: Math.PI, label: 'Veranda Teak Bench' },
+  { pos: { x: 7.35, z: 1.5 }, faceYaw: -Math.PI / 2, label: 'East Dining Hall Table' },
+  { pos: { x: 7.35, z: -2.2 }, faceYaw: -Math.PI / 2, label: 'East Lounge Table' },
+  { pos: { x: -6.2, z: 2.6 }, faceYaw: Math.PI / 2, label: 'West Veranda Patio' },
 ];
 
-// Default obstacle boxes matching enlarged shopBuilder.ts colliders + doorway jamb walls
+// Default obstacle boxes matching expanded multi-wing shopBuilder.ts colliders + doorway jamb walls
 export const DEFAULT_SHOP_NAV_OBSTACLES: readonly NavObstacleBox[] = [
   // Serving counter
   { minX: -2.45, maxX: 2.35, minZ: -2.42, maxZ: -1.05 },
@@ -192,17 +195,28 @@ export const DEFAULT_SHOP_NAV_OBSTACLES: readonly NavObstacleBox[] = [
   { minX: 4.05, maxX: 5.3, minZ: -2.1, maxZ: -0.3 },
   // Commercial cold drink fridge (right wall)
   { minX: 4.15, maxX: 5.35, minZ: 0.15, maxZ: 1.15 },
-  // West & East cafe tables (real pluta_table footprints)
+  // West & East cafe tables
   { minX: -4.25, maxX: -2.45, minZ: 1.4, maxZ: 2.7 },
   { minX: 2.45, maxX: 4.25, minZ: 1.4, maxZ: 2.7 },
-  // Front shop wall left & right jambs (doorway open from x = -2.0..2.0)
+  // Front shop wall left & right jambs (doorway open from x = -2.0..2.0) + East Dining front wall
   { minX: -5.6, maxX: -2.0, minZ: 3.35, maxZ: 4.05 },
-  { minX: 2.0, maxX: 5.6, minZ: 3.35, maxZ: 4.05 },
-  // Interior left & right walls
-  { minX: -5.75, maxX: -5.15, minZ: -5.0, maxZ: 3.9 },
-  { minX: 5.15, maxX: 5.75, minZ: -5.0, maxZ: 3.9 },
+  { minX: 2.0, maxX: 6.3, minZ: 3.35, maxZ: 4.05 },
+  { minX: 7.9, maxX: 9.6, minZ: 3.35, maxZ: 4.05 },
+  // Partition between core bay and West Patio (door open at z: -0.6..0.5)
+  { minX: -5.75, maxX: -5.15, minZ: -5.0, maxZ: -0.75 },
+  { minX: -5.75, maxX: -5.15, minZ: 0.65, maxZ: 3.9 },
+  // Partition between core bay and East Dining (archway open z: -3.2..-0.4)
+  { minX: 5.15, maxX: 5.75, minZ: -5.0, maxZ: -3.35 },
+  { minX: 5.15, maxX: 5.75, minZ: -0.25, maxZ: 3.9 },
+  // Outer East & West wing walls
+  { minX: -9.7, maxX: -9.1, minZ: -5.0, maxZ: 3.9 },
+  { minX: 9.1, maxX: 9.7, minZ: -5.0, maxZ: 3.9 },
+  // West Patio stair column & dining wing tables
+  { minX: -8.5, maxX: -6.1, minZ: -4.9, maxZ: 2.1 },
+  { minX: 7.9, maxX: 9.0, minZ: 0.9, maxZ: 2.2 },
+  { minX: 7.9, maxX: 9.0, minZ: -2.9, maxZ: -1.6 },
   // Back wall
-  { minX: -5.75, maxX: 5.75, minZ: -5.15, maxZ: -4.55 },
+  { minX: -9.6, maxX: 9.6, minZ: -5.15, maxZ: -4.55 },
   // Veranda bench
   { minX: -3.15, maxX: -1.25, minZ: 4.75, maxZ: 5.3 },
 ];
@@ -212,9 +226,9 @@ export const DEFAULT_SHOP_NAV_OBSTACLES: readonly NavObstacleBox[] = [
  * Supports deterministic A* pathfinding with agent radius padding and line-of-sight smoothing.
  */
 export class ShopNavMesh {
-  public readonly minX = -7.6;
-  public readonly maxX = 7.6;
-  public readonly minZ = -4.7;
+  public readonly minX = -9.6;
+  public readonly maxX = 9.6;
+  public readonly minZ = -4.9;
   public readonly maxZ = 7.6;
   public readonly cellSize = 0.4;
   public readonly agentRadius = 0.24;
@@ -236,8 +250,8 @@ export class ShopNavMesh {
       const wz = this.minZ + (r + 0.5) * this.cellSize;
       for (let c = 0; c < this.cols; c++) {
         const wx = this.minX + (c + 0.5) * this.cellSize;
-        // Block exterior flanks beside the shop walls (keep street & veranda z >= 4.05 open)
-        if (wz < 3.9 && (wx < -5.15 || wx > 5.15)) {
+        // Block exterior flanks beside the expanded shop wings (keep street & veranda z >= 4.05 open)
+        if (wz < 3.9 && (wx < -9.15 || wx > 9.15)) {
           this.walkable[r * this.cols + c] = 0;
           continue;
         }

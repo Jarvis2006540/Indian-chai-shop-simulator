@@ -30,6 +30,7 @@ export interface StorageDoorState {
   id: string;
   displayName: string;
   isOpen: boolean;
+  requiresOpenShutter?: boolean;
 }
 
 export interface EquipmentRuntimeState {
@@ -102,6 +103,11 @@ export function createInitialInteractionState(): {
     doors: [
       { id: 'fridge_door', displayName: 'Dairy Refrigerator', isOpen: false },
       { id: 'cabinet_door', displayName: 'Teak Spice Cabinet', isOpen: false },
+      { id: 'east_entry_door', displayName: 'East Dining Double Door', isOpen: false, requiresOpenShutter: true },
+      { id: 'patio_door', displayName: 'West Patio Glazed Door', isOpen: false },
+      { id: 'pantry_door', displayName: 'Rear Pantry Service Door', isOpen: false },
+      { id: 'alley_door', displayName: 'Rear Alley Exit Door', isOpen: false, requiresOpenShutter: true },
+      { id: 'terrace_door', displayName: 'Upstairs Terrace Door', isOpen: false },
     ],
     slots: [
       {
@@ -455,14 +461,19 @@ export class PhysicalInteractionSystem {
       case 'storage_door': {
         const door = this.getDoor(target.doorId);
         const isOpen = door?.isOpen ?? false;
+        const lockedByShutter = Boolean(door?.requiresOpenShutter && !this.shopShutterOpen);
         return {
           targetKey: `door:${target.doorId}`,
-          title: door?.displayName ?? 'Storage Door',
-          subtitle: isOpen ? 'Storage Open · Interior Accessible' : 'Storage Closed',
-          primaryLabel: isOpen ? 'Close Door' : 'Open Door',
+          title: door?.displayName ?? 'Door',
+          subtitle: lockedByShutter
+            ? 'Locked · Open main rolling shop shutter first'
+            : isOpen
+              ? 'Door Open · Passable'
+              : 'Door Closed',
+          primaryLabel: lockedByShutter ? 'Locked' : isOpen ? 'Close Door' : 'Open Door',
           secondaryLabel: null,
-          available: true,
-          unavailableReason: null,
+          available: !lockedByShutter,
+          unavailableReason: lockedByShutter ? 'Open main shop shutter first.' : null,
         };
       }
 
@@ -877,6 +888,9 @@ export class PhysicalInteractionSystem {
         const door = this.getDoor(target.doorId);
         if (!door) {
           return { ok: false, message: 'Storage door not found.', feedback: 'error' };
+        }
+        if (door.requiresOpenShutter && !this.shopShutterOpen) {
+          return { ok: false, message: 'Open main shop shutter first.', feedback: 'error' };
         }
         door.isOpen = !door.isOpen;
         return {

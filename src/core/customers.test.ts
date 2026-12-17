@@ -45,6 +45,13 @@ test('ShopNavMesh blocks counter/tables/jambs and computes valid A* paths from s
 
   const pathToTable = nav.findPath(COUNTER_QUEUE_SPOTS[0].pos, SIPPING_SPOTS[0].pos);
   assert.ok(pathToTable.length >= 1);
+
+  // Multi-wing ShopNavMesh reaches East Dining Hall & West Covered Patio sipping spots
+  const eastSpot = SIPPING_SPOTS.find((s) => s.pos.x > 6.0);
+  assert.ok(eastSpot, 'Expected an East Dining sipping spot');
+  assert.equal(nav.isPointWalkable(eastSpot!.pos.x, eastSpot!.pos.z), true);
+  const pathToEast = nav.findPath(COUNTER_QUEUE_SPOTS[0].pos, eastSpot!.pos);
+  assert.ok(pathToEast.length >= 2);
 });
 
 test('Customer walks along NavMesh to queue, places unlocked order, gets served with cash & tip, and moves to sip spot', () => {

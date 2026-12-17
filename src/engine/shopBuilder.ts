@@ -6,6 +6,7 @@ import {
   type ModelKey,
   type RealAssetLibrary,
 } from './assetLoader';
+import { buildFlagshipExpansion } from './flagshipExpansionBuilder';
 import type { ProceduralTextureSet } from './textures';
 
 export interface ColliderBox {
@@ -70,6 +71,8 @@ export interface ShopShutterVisual {
 export interface BuiltShopScene {
   root: THREE.Group;
   colliders: ColliderBox[];
+  upperColliders: ColliderBox[];
+  dynamicDoors: { doorId: string; collider: ColliderBox; isUpperFloor?: boolean }[];
   interactables: SceneInteractableHandle[];
   holdableProps: Map<string, HoldablePropVisual>;
   placementSlots: Map<string, PlacementSlotVisual>;
@@ -92,6 +95,7 @@ export interface BuiltShopScene {
   palmCrowns: THREE.Object3D[];
   vilakkuFlame: THREE.Mesh;
   ceilingFanPivot: THREE.Object3D;
+  secondCeilingFanPivot: THREE.Object3D;
   dispose: () => void;
 }
 
@@ -382,112 +386,111 @@ export function buildChaiShopWorld(
       metalness: 0.02,
     }),
   );
-  const veranda = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(12.8, 0.12, 3.0)), verandaMat);
+  const veranda = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(20.8, 0.12, 3.0)), verandaMat);
   veranda.position.set(0, -0.075, 5.15);
   veranda.receiveShadow = true;
   root.add(veranda);
 
-  // Continuous paved front footpath & painted Coimbatore curb extending left/right
-  const footpathMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xebe3d5,
-      map: textures.paverColor,
-      bumpMap: textures.paverBump,
-      bumpScale: 0.022,
-      roughness: 0.88,
-      metalness: 0.02,
-    }),
-  );
-  const frontFootpath = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(64, 0.12, 2.55)), footpathMat);
-  frontFootpath.position.set(0, -0.09, 5.38);
-  frontFootpath.receiveShadow = true;
-  root.add(frontFootpath);
-
-  const curbMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x7d7468, roughness: 0.86, metalness: 0.04 }),
-  );
-  const frontCurb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(64, 0.14, 0.18)), curbMat);
-  frontCurb.position.set(0, -0.075, 6.66);
-  root.add(frontCurb);
-
-  // Clean stone-paved rear service walkway around the shop (no oversized outerGround z-fighting with city_map.glb)
+  // Clean stone-paved rear service walkway around the expanded shop
   const alleyMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x8f8272, roughness: 0.9, metalness: 0.02 }),
   );
-  const rearLane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(58, 6.4)), alleyMat);
+  const rearLane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(46, 5.2)), alleyMat);
   rearLane.rotation.x = -Math.PI / 2;
-  rearLane.position.set(0, -0.115, -7.8);
+  rearLane.position.set(0, -0.048, -10.8);
   rearLane.receiveShadow = true;
   root.add(rearLane);
 
   const wallHeight = 4.08;
-  // Architectural exterior/interior shop wall colliders (allow free walking outside & through open shutter)
+  // Core wall colliders leaving real openings for Rear Pantry Door (x: -1.4..-0.3), West Patio Door (z: -0.6..0.5),
+  // East Dining Archway (z: -3.2..-0.4), and Front Rolling Shutter (x: -2.0..2.0)
   colliders.push(
-    { minX: -5.65, maxX: 5.65, minZ: -5.05, maxZ: -4.65 }, // Back wall
-    { minX: -5.65, maxX: -5.25, minZ: -5.05, maxZ: 3.85 }, // Left wall
-    { minX: 5.25, maxX: 5.65, minZ: -5.05, maxZ: 3.85 }, // Right wall
+    { minX: -5.65, maxX: -1.45, minZ: -5.05, maxZ: -4.65 }, // Back wall left of pantry door
+    { minX: -0.25, maxX: 5.65, minZ: -5.05, maxZ: -4.65 }, // Back wall right of pantry door
+    { minX: -5.65, maxX: -5.25, minZ: -5.05, maxZ: -0.65 }, // Left wall back of patio door
+    { minX: -5.65, maxX: -5.25, minZ: 0.55, maxZ: 3.85 }, // Left wall front of patio door
+    { minX: 5.25, maxX: 5.65, minZ: -5.05, maxZ: -3.25 }, // Right wall back of east archway
+    { minX: 5.25, maxX: 5.65, minZ: -0.35, maxZ: 3.85 }, // Right wall front of east archway
     { minX: -5.65, maxX: -2.05, minZ: 3.54, maxZ: 3.88 }, // Front left jamb
     { minX: 2.05, maxX: 5.65, minZ: 3.54, maxZ: 3.88 }, // Front right jamb
   );
-  const backWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(11.1, wallHeight, 0.24)), plasterMat);
-  backWall.position.set(0, wallHeight / 2, -4.85);
-  enableShadow(backWall, true, true);
-  root.add(backWall);
 
-  const backWainscot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(10.8, 1.15, 0.06)), teakMat);
-  backWainscot.position.set(0, 0.575, -4.71);
-  root.add(backWainscot);
+  // Back wall split around Rear Pantry Service Door (x: -1.4..-0.3)
+  const backWallL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.15, wallHeight, 0.24)), plasterMat);
+  backWallL.position.set(-3.48, wallHeight / 2, -4.85);
+  const backWallR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.85, wallHeight, 0.24)), plasterMat);
+  backWallR.position.set(2.62, wallHeight / 2, -4.85);
+  const backDoorHdr = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.2, 1.55, 0.24)), plasterMat);
+  backDoorHdr.position.set(-0.85, 3.3, -4.85);
+  enableShadow(backWallL, true, true);
+  enableShadow(backWallR, true, true);
+  root.add(backWallL, backWallR, backDoorHdr);
 
-  const leftWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, wallHeight, 8.7)), plasterMat);
-  leftWall.position.set(-5.45, wallHeight / 2, -0.55);
-  enableShadow(leftWall, true, true);
-  root.add(leftWall);
+  const backWainscotL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.9, 1.15, 0.06)), teakMat);
+  backWainscotL.position.set(-3.45, 0.575, -4.71);
+  const backWainscotR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.5, 1.15, 0.06)), teakMat);
+  backWainscotR.position.set(2.6, 0.575, -4.71);
+  root.add(backWainscotL, backWainscotR);
 
-  const leftWainscot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 1.15, 8.4)), teakMat);
-  leftWainscot.position.set(-5.3, 0.575, -0.55);
+  // Left wall split around West Patio Hinged Door (z: -0.6..0.5)
+  const leftWallBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, wallHeight, 4.3)), plasterMat);
+  leftWallBack.position.set(-5.45, wallHeight / 2, -2.75);
+  const leftWallFront = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, wallHeight, 3.3)), plasterMat);
+  leftWallFront.position.set(-5.45, wallHeight / 2, 2.2);
+  const leftDoorHdr = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 1.55, 1.2)), plasterMat);
+  leftDoorHdr.position.set(-5.45, 3.3, -0.05);
+  enableShadow(leftWallBack, true, true);
+  enableShadow(leftWallFront, true, true);
+  root.add(leftWallBack, leftWallFront, leftDoorHdr);
+
+  const leftWainscot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 1.15, 4.1)), teakMat);
+  leftWainscot.position.set(-5.3, 0.575, -2.75);
   root.add(leftWainscot);
 
-  const rightWallLower = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 1.18, 8.7)), plasterMat);
-  rightWallLower.position.set(5.45, 0.59, -0.55);
-  enableShadow(rightWallLower, true, true);
-  root.add(rightWallLower);
-  const rightWallBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 2.9, 4.1)), plasterMat);
-  rightWallBack.position.set(5.45, 2.63, -2.85);
+  // Right partition between Core Hall and East Dining Hall: wide open archway (z: -3.2..-0.4) + glazed pass-through window (z: -0.4..1.6)
+  const rightWallBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, wallHeight, 1.75)), plasterMat);
+  rightWallBack.position.set(5.45, wallHeight / 2, -4.05);
+  const rightArchHdr = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 1.25, 2.9)), plasterMat);
+  rightArchHdr.position.set(5.45, 3.45, -1.8);
+  const rightWinLow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 1.18, 2.4)), plasterMat);
+  rightWinLow.position.set(5.45, 0.59, 0.6);
+  const rightWinTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 1.08, 2.4)), plasterMat);
+  rightWinTop.position.set(5.45, 3.54, 0.6);
+  const rightWallFront = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, wallHeight, 2.15)), plasterMat);
+  rightWallFront.position.set(5.45, wallHeight / 2, 2.75);
   enableShadow(rightWallBack, true, true);
-  root.add(rightWallBack);
-  const rightWallFront = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 2.9, 2.2)), plasterMat);
-  rightWallFront.position.set(5.45, 2.63, 2.7);
+  enableShadow(rightWinLow, true, true);
   enableShadow(rightWallFront, true, true);
-  root.add(rightWallFront);
-  const rightWallTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 1.08, 2.4)), plasterMat);
-  rightWallTop.position.set(5.45, 3.54, 0.4);
-  enableShadow(rightWallTop, true, true);
-  root.add(rightWallTop);
+  root.add(rightWallBack, rightArchHdr, rightWinLow, rightWinTop, rightWallFront);
 
   const winFrame = new THREE.Group();
-  winFrame.position.set(5.38, 2.08, 0.4);
+  winFrame.position.set(5.45, 2.08, 0.6);
   const sill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.08, 2.4)), darkTeakMat);
   sill.position.y = -0.9;
   const header = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.08, 2.4)), darkTeakMat);
   header.position.y = 0.9;
-  winFrame.add(sill, header);
-  for (let b = -0.8; b <= 0.81; b += 0.4) {
-    const bar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 1.78, 8)), brassMat);
-    bar.position.set(0, 0, b);
-    winFrame.add(bar);
-  }
+  const passGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.03, 1.72, 2.25)), jarGlassMat);
+  winFrame.add(sill, header, passGlass);
   root.add(winFrame);
 
-  const frontLeftJamb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, wallHeight, 0.28)), plasterMat);
-  frontLeftJamb.position.set(-3.8, wallHeight / 2, 3.7);
-  const frontRightJamb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, wallHeight, 0.28)), plasterMat);
-  frontRightJamb.position.set(3.8, wallHeight / 2, 3.7);
+  // Front Left & Right Jambs carved with real open Glazed Window bays (window frames added by flagshipExpansion)
+  for (const fx of [-3.8, 3.8]) {
+    const low = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, 1.02, 0.28)), plasterMat);
+    low.position.set(fx, 0.51, 3.7);
+    const top = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, 1.4, 0.28)), plasterMat);
+    top.position.set(fx, 3.38, 3.7);
+    const sideIn = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.65, 1.7, 0.28)), plasterMat);
+    sideIn.position.set(fx + (fx < 0 ? 1.38 : -1.38), 1.85, 3.7);
+    const sideOut = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.65, 1.7, 0.28)), plasterMat);
+    sideOut.position.set(fx + (fx < 0 ? -1.38 : 1.38), 1.85, 3.7);
+    enableShadow(low, true, true);
+    enableShadow(top, true, true);
+    root.add(low, top, sideIn, sideOut);
+  }
   const frontHeader = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.4, 1.26, 0.28)), plasterMat);
   frontHeader.position.set(0, 3.45, 3.7);
-  enableShadow(frontLeftJamb, true, true);
-  enableShadow(frontRightJamb, true, true);
   enableShadow(frontHeader, true, true);
-  root.add(frontLeftJamb, frontRightJamb, frontHeader);
+  root.add(frontHeader);
 
   const shutterBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.35, 0.36, 0.38)), shutterGreenMat);
   shutterBox.position.set(0, 2.95, 3.76);
@@ -609,33 +612,14 @@ export function buildChaiShopWorld(
     openProgress: 0,
   };
 
-  // Exterior terracotta roof parapet & veranda overhang (unified dynamic signboard mounts cleanly above header)
-  const roofParapet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(11.4, 0.42, 9.1)), terracottaMat);
-  roofParapet.position.set(0, 4.3, -0.55);
-  enableShadow(roofParapet, true, true);
-  root.add(roofParapet);
-
-  const roofTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(11.6, 0.12, 9.3)), darkTeakMat);
-  roofTrim.position.set(0, 4.08, -0.55);
-  enableShadow(roofTrim, true, true);
-  root.add(roofTrim);
-
-  // Exterior warm plaster plinth & side service awning so walking around all 4 sides looks finished
-  const extPlinthLeft = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.55, 8.7)), terracottaMat);
-  extPlinthLeft.position.set(-5.58, 0.2, -0.55);
-  const extPlinthRight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.55, 8.7)), terracottaMat);
-  extPlinthRight.position.set(5.58, 0.2, -0.55);
-  const extPlinthBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(11.2, 0.55, 0.12)), terracottaMat);
-  extPlinthBack.position.set(0, 0.2, -4.98);
-  root.add(extPlinthLeft, extPlinthRight, extPlinthBack);
-
-  const canopy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(11.6, 0.14, 2.7)), terracottaMat);
+  // Grand veranda overhang spanning the flagship facade (x: -10..10)
+  const canopy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(20.0, 0.14, 2.7)), terracottaMat);
   canopy.position.set(0, 3.55, 4.95);
   canopy.rotation.x = 0.22;
   enableShadow(canopy, true, true);
   root.add(canopy);
 
-  for (const px of [-4.9, 4.9]) {
+  for (const px of [-9.4, -5.0, 5.0, 9.4]) {
     const pillarGroup = new THREE.Group();
     pillarGroup.position.set(px, -0.02, 5.9);
     const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.22, 0.32)), marbleMat);
@@ -2194,10 +2178,10 @@ export function buildChaiShopWorld(
     new THREE.MeshStandardMaterial({ color: 0xbda588, roughness: 0.9 }),
   );
   const rearCompoundWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(58, 2.2, 0.28)), rearCompoundMat);
-  rearCompoundWall.position.set(0, 0.95, -11.2);
+  rearCompoundWall.position.set(0, 0.95, -13.2);
   root.add(rearCompoundWall);
   const rearCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(58.2, 0.14, 0.36)), terracottaMat);
-  rearCap.position.set(0, 2.1, -11.2);
+  rearCap.position.set(0, 2.1, -13.2);
   root.add(rearCap);
 
   const trunkMat = trackMat(
@@ -2213,14 +2197,14 @@ export function buildChaiShopWorld(
   const frondBrightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x458044, roughness: 0.62, side: THREE.DoubleSide }));
   const coconutMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x4e7b31, roughness: 0.56 }));
   const palmPositions: [number, number, number][] = [
-    [-6.65, 6.2, 1.0],
-    [16.8, 6.0, 0.96],
-    [-16.8, 6.0, 1.04],
-    [22.5, 6.0, 0.98],
-    [-15.8, 14.9, 1.06],
+    [-10.6, 6.2, 1.0],
+    [10.6, 6.2, 0.98],
+    [21.6, 6.0, 0.96],
+    [-21.6, 6.0, 1.04],
+    [-16.2, 14.9, 1.06],
     [9.4, 14.9, 1.02],
-    [-7.2, -8.8, 1.05],
-    [7.2, -8.8, 0.95],
+    [-8.2, -10.2, 1.05],
+    [8.2, -10.2, 0.95],
   ];
   const palmBaseSegGeo = trackGeo(new THREE.CylinderGeometry(0.19, 0.25, 1.8, 10));
   const palmMidSegGeo = trackGeo(new THREE.CylinderGeometry(0.15, 0.19, 1.8, 10));
@@ -2287,7 +2271,7 @@ export function buildChaiShopWorld(
   }
 
   const streetLamp = new THREE.Group();
-  streetLamp.position.set(7.1, -0.04, 6.45);
+  streetLamp.position.set(10.5, -0.04, 6.45);
   const slPole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.09, 4.4, 8)), castIronMat);
   slPole.position.y = 2.2;
   const slArm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.06, 0.06)), castIronMat);
@@ -2305,7 +2289,7 @@ export function buildChaiShopWorld(
   slHead.position.set(-0.84, 4.24, 0);
   streetLamp.add(slPole, slArm, slHead);
   root.add(streetLamp);
-  colliders.push({ minX: 6.95, maxX: 7.25, minZ: 6.3, maxZ: 6.6 });
+  colliders.push({ minX: 10.35, maxX: 10.65, minZ: 6.3, maxZ: 6.6 });
 
   // =========================================================================
   // 9. COMPOSITE 3D COIMBATORE GOODS DELIVERY AUTO-RICKSHAW (PHASE 5)
@@ -2449,9 +2433,35 @@ export function buildChaiShopWorld(
     wheels: deliveryWheels,
   };
 
+  // Build Expanded Multi-Wing & 2nd-Floor Flagship Architecture (East Dining, West Patio & Stairs, Rear Pantry, Rooftop Terrace)
+  const expansion = buildFlagshipExpansion({
+    root,
+    textures,
+    hingedDoors,
+    pendantBulbs,
+    floorMat,
+    plasterMat,
+    teakMat,
+    darkTeakMat,
+    marbleMat,
+    brassMat,
+    steelMat,
+    castIronMat,
+    terracottaMat,
+    glassMat: jarGlassMat,
+    proxyMat,
+    trackGeo,
+    trackMat,
+    cloneForHighlight,
+    registerInteractable,
+  });
+  colliders.push(...expansion.groundColliders);
+
   return {
     root,
     colliders,
+    upperColliders: expansion.upperColliders,
+    dynamicDoors: expansion.dynamicDoors,
     interactables,
     holdableProps,
     placementSlots,
@@ -2474,7 +2484,9 @@ export function buildChaiShopWorld(
     palmCrowns,
     vilakkuFlame,
     ceilingFanPivot,
+    secondCeilingFanPivot: expansion.secondCeilingFanPivot,
     dispose: () => {
+      expansion.dispose();
       for (const unsub of assetListeners) unsub();
       noticeTex.dispose();
       for (const g of disposableGeos) g.dispose();
