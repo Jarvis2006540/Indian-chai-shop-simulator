@@ -5,6 +5,13 @@ import {
   type EmployeeSnapshot,
   type ReadyTrayDrink,
 } from '../core/employees';
+import { resolveQualityProfile, type QualityProfile } from '../core/qualitySettings';
+import {
+  animateArticulatedHuman,
+  createArticulatedHuman,
+  type ArticulatedAccessory,
+  type ArticulatedHumanInstance,
+} from './articulatedHumanRig';
 import {
   animateRealCharacter,
   EMPLOYEE_CHARACTER_MODELS,
@@ -17,12 +24,9 @@ interface EmployeeVisualRig {
   id: string;
   modelKey: CharacterModelKey;
   root: THREE.Group;
-  bodyGroup: THREE.Group;
+  articulatedChar: ArticulatedHumanInstance;
   realChar: RealCharacterInstance | null;
-  leftLegPivot: THREE.Group;
-  rightLegPivot: THREE.Group;
-  leftArmPivot: THREE.Group;
-  rightArmPivot: THREE.Group;
+  mixamoRequested: boolean;
   cupGroup: THREE.Group;
   cupLiquidMat: THREE.MeshStandardMaterial;
   broomGroup: THREE.Group;
@@ -50,6 +54,10 @@ interface TrayCupVisual {
  * and actual 3D Dirty Messes (tipped clay cups + tea puddles) that Cleaners sweep up.
  */
 export class EmployeeVisualPool {
+  private static readonly FALLBACK_QUALITY = resolveQualityProfile('balanced', {
+    isSoftwareGl: false,
+  });
+
   private readonly parent: THREE.Group;
   private readonly shadowTex: THREE.CanvasTexture;
   private readonly assets: RealAssetLibrary | null;
@@ -60,25 +68,20 @@ export class EmployeeVisualPool {
   private readonly activeMessScratch = new Set<string>();
   private readonly activeTrayScratch = new Set<string>();
 
-  // Shared geometries & materials for crisp draw-call discipline
   private readonly sharedGeos: THREE.BufferGeometry[] = [];
   private readonly sharedMats: THREE.Material[] = [];
 
   private readonly shadowGeo: THREE.PlaneGeometry;
-  private readonly headGeo: THREE.SphereGeometry;
-  private readonly hairGeo: THREE.SphereGeometry;
-  private readonly capGeo: THREE.CylinderGeometry;
-  private readonly torsoGeo: THREE.CapsuleGeometry;
-  private readonly apronGeo: THREE.BoxGeometry;
-  private readonly limbGeo: THREE.CapsuleGeometry;
-  private readonly shoeGeo: THREE.BoxGeometry;
   private readonly cupGeo: THREE.CylinderGeometry;
   private readonly liquidGeo: THREE.CircleGeometry;
   private readonly puddleGeo: THREE.CircleGeometry;
+  private readonly broomHandleGeo: THREE.CylinderGeometry;
+  private readonly broomBristlesGeo: THREE.ConeGeometry;
+  private readonly ladleStickGeo: THREE.CylinderGeometry;
+  private readonly ladleBowlGeo: THREE.SphereGeometry;
+  private readonly parcelBoxGeo: THREE.BoxGeometry;
+  private readonly clipboardGeo: THREE.BoxGeometry;
 
-  private readonly hairMat: THREE.MeshStandardMaterial;
-  private readonly shoeMat: THREE.MeshStandardMaterial;
-  private readonly trouserMat: THREE.MeshStandardMaterial;
   private readonly kulhadMat: THREE.MeshStandardMaterial;
   private readonly woodMat: THREE.MeshStandardMaterial;
   private readonly brassMat: THREE.MeshStandardMaterial;
@@ -97,36 +100,31 @@ export class EmployeeVisualPool {
     this.assets = assets ?? null;
 
     this.shadowGeo = new THREE.PlaneGeometry(0.68, 0.68);
-    this.headGeo = new THREE.SphereGeometry(0.125, 14, 12);
-    this.hairGeo = new THREE.SphereGeometry(0.132, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
-    this.capGeo = new THREE.CylinderGeometry(0.12, 0.135, 0.08, 12);
-    this.torsoGeo = new THREE.CapsuleGeometry(0.155, 0.32, 6, 12);
-    this.apronGeo = new THREE.BoxGeometry(0.27, 0.42, 0.05);
-    this.limbGeo = new THREE.CapsuleGeometry(0.052, 0.34, 4, 8);
-    this.shoeGeo = new THREE.BoxGeometry(0.095, 0.06, 0.18);
-    this.cupGeo = new THREE.CylinderGeometry(0.044, 0.032, 0.095, 12);
-    this.liquidGeo = new THREE.CircleGeometry(0.039, 10);
-    this.puddleGeo = new THREE.CircleGeometry(0.24, 16);
+    this.cupGeo = new THREE.CylinderGeometry(0.044, 0.032, 0.088, 10);
+    this.liquidGeo = new THREE.CircleGeometry(0.038, 10);
+    this.puddleGeo = new THREE.CircleGeometry(0.32, 12);
+    this.broomHandleGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.92, 6);
+    this.broomBristlesGeo = new THREE.ConeGeometry(0.095, 0.24, 8);
+    this.ladleStickGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.36, 6);
+    this.ladleBowlGeo = new THREE.SphereGeometry(0.055, 8, 6);
+    this.parcelBoxGeo = new THREE.BoxGeometry(0.2, 0.16, 0.16);
+    this.clipboardGeo = new THREE.BoxGeometry(0.18, 0.24, 0.02);
     this.sharedGeos.push(
       this.shadowGeo,
-      this.headGeo,
-      this.hairGeo,
-      this.capGeo,
-      this.torsoGeo,
-      this.apronGeo,
-      this.limbGeo,
-      this.shoeGeo,
       this.cupGeo,
       this.liquidGeo,
       this.puddleGeo,
+      this.broomHandleGeo,
+      this.broomBristlesGeo,
+      this.ladleStickGeo,
+      this.ladleBowlGeo,
+      this.parcelBoxGeo,
+      this.clipboardGeo,
     );
 
-    this.hairMat = new THREE.MeshStandardMaterial({ color: 0x1d1613, roughness: 0.9 });
-    this.shoeMat = new THREE.MeshStandardMaterial({ color: 0x2a1d14, roughness: 0.85 });
-    this.trouserMat = new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.88 });
-    this.kulhadMat = new THREE.MeshStandardMaterial({ color: 0xb85e38, roughness: 0.86 });
-    this.woodMat = new THREE.MeshStandardMaterial({ color: 0x6e4727, roughness: 0.78 });
-    this.brassMat = new THREE.MeshStandardMaterial({ color: 0xd9a143, roughness: 0.32, metalness: 0.82 });
+    this.kulhadMat = new THREE.MeshStandardMaterial({ color: 0xb45e36, roughness: 0.88 });
+    this.woodMat = new THREE.MeshStandardMaterial({ color: 0x614026, roughness: 0.78 });
+    this.brassMat = new THREE.MeshStandardMaterial({ color: 0xd9a13b, roughness: 0.28, metalness: 0.85 });
     this.strawMat = new THREE.MeshStandardMaterial({ color: 0xc29e5a, roughness: 0.94 });
     this.parcelMat = new THREE.MeshStandardMaterial({ color: 0xc99c62, roughness: 0.9 });
     this.puddleMat = new THREE.MeshStandardMaterial({
@@ -144,9 +142,6 @@ export class EmployeeVisualPool {
       depthWrite: false,
     });
     this.sharedMats.push(
-      this.hairMat,
-      this.shoeMat,
-      this.trouserMat,
       this.kulhadMat,
       this.woodMat,
       this.brassMat,
@@ -162,8 +157,8 @@ export class EmployeeVisualPool {
     messes: readonly DirtyMessSpot[],
     trayDrinks: readonly ReadyTrayDrink[],
     tSec: number,
+    qualityProfile: QualityProfile = EmployeeVisualPool.FALLBACK_QUALITY,
   ): void {
-    // 1. Sync articulated 3D employees
     const activeEmpIds = this.activeEmpScratch;
     activeEmpIds.clear();
     for (const emp of employees) {
@@ -174,17 +169,17 @@ export class EmployeeVisualPool {
         this.rigs.set(emp.id, rig);
         this.parent.add(rig.root);
       }
-      this.updateEmployeeRig(rig, emp, tSec);
+      this.updateEmployeeRig(rig, emp, tSec, qualityProfile);
     }
     for (const [id, rig] of this.rigs.entries()) {
       if (!activeEmpIds.has(id)) {
         this.parent.remove(rig.root);
         rig.plateTexture.dispose();
+        rig.cupLiquidMat.dispose();
         this.rigs.delete(id);
       }
     }
 
-    // 2. Sync actual 3D Dirty Messes (tipped kulhads + tea spills)
     const activeMessIds = this.activeMessScratch;
     activeMessIds.clear();
     for (const mess of messes) {
@@ -204,7 +199,6 @@ export class EmployeeVisualPool {
       }
     }
 
-    // 3. Sync physical cups on the Counter Ready Tray brewed by Tea Masters
     const activeTrayIds = this.activeTrayScratch;
     activeTrayIds.clear();
     const trayCount = Math.min(5, trayDrinks.length);
@@ -217,7 +211,6 @@ export class EmployeeVisualPool {
         this.trayCups.set(item.trayId, vis);
         this.parent.add(vis.group);
       }
-      // Countertop height y = 0.96, positioned neatly near serving tray x = -0.35..0.55, z = -1.32
       vis.group.position.set(-0.22 + idx * 0.16, 0.96, -1.28);
     }
     for (const [id, vis] of this.trayCups.entries()) {
@@ -230,82 +223,28 @@ export class EmployeeVisualPool {
 
   private createEmployeeRig(emp: EmployeeSnapshot): EmployeeVisualRig {
     const root = new THREE.Group();
-    const bodyGroup = new THREE.Group();
-    root.add(bodyGroup);
+    const shirtHex = new THREE.Color(emp.shirtColor).getHex();
+    const apronHex = new THREE.Color(emp.apronColor).getHex();
+    const accessory: ArticulatedAccessory =
+      emp.role === 'TeaMaster' || emp.role === 'DeliveryRider' || emp.role === 'Cashier'
+        ? 'cap'
+        : 'apron';
 
-    // Contact shadow
+    const articulatedChar = createArticulatedHuman({
+      targetHeight: 1.72,
+      shirtColor: shirtHex,
+      accessory,
+      accessoryColor: apronHex,
+      seed: emp.name.length * 13,
+    });
+    root.add(articulatedChar.root);
+
     const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
     shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.012;
+    shadow.position.y = 0.015;
     root.add(shadow);
 
-    const skinMat = new THREE.MeshStandardMaterial({ color: emp.skinTone, roughness: 0.72 });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: emp.shirtColor, roughness: 0.85 });
-    const apronMat = new THREE.MeshStandardMaterial({ color: emp.apronColor, roughness: 0.82 });
-
-    // Legs
-    const leftLegPivot = new THREE.Group();
-    leftLegPivot.position.set(-0.09, 0.72, 0);
-    const leftLeg = new THREE.Mesh(this.limbGeo, this.trouserMat);
-    leftLeg.position.y = -0.34;
-    const leftShoe = new THREE.Mesh(this.shoeGeo, this.shoeMat);
-    leftShoe.position.set(0, -0.68, 0.03);
-    leftLegPivot.add(leftLeg, leftShoe);
-    bodyGroup.add(leftLegPivot);
-
-    const rightLegPivot = new THREE.Group();
-    rightLegPivot.position.set(0.09, 0.72, 0);
-    const rightLeg = new THREE.Mesh(this.limbGeo, this.trouserMat);
-    rightLeg.position.y = -0.34;
-    const rightShoe = new THREE.Mesh(this.shoeGeo, this.shoeMat);
-    rightShoe.position.set(0, -0.68, 0.03);
-    rightLegPivot.add(rightLeg, rightShoe);
-    bodyGroup.add(rightLegPivot);
-
-    // Torso + Role Apron
-    const torso = new THREE.Mesh(this.torsoGeo, shirtMat);
-    torso.position.y = 1.06;
-    bodyGroup.add(torso);
-
-    const apron = new THREE.Mesh(this.apronGeo, apronMat);
-    apron.position.set(0, 0.96, 0.14);
-    bodyGroup.add(apron);
-
-    // Head + Hair / Role Cap
-    const head = new THREE.Mesh(this.headGeo, skinMat);
-    head.position.y = 1.48;
-    bodyGroup.add(head);
-
-    const hair = new THREE.Mesh(this.hairGeo, this.hairMat);
-    hair.position.set(0, 1.505, -0.01);
-    bodyGroup.add(hair);
-
-    if (emp.role === 'TeaMaster' || emp.role === 'DeliveryRider' || emp.role === 'Cashier') {
-      const cap = new THREE.Mesh(this.capGeo, apronMat);
-      cap.position.set(0, 1.59, 0.01);
-      bodyGroup.add(cap);
-    }
-
-    // Arms
-    const leftArmPivot = new THREE.Group();
-    leftArmPivot.position.set(-0.22, 1.26, 0);
-    const leftArm = new THREE.Mesh(this.limbGeo, shirtMat);
-    leftArm.position.y = -0.22;
-    leftArm.scale.set(0.86, 0.85, 0.86);
-    leftArmPivot.add(leftArm);
-    bodyGroup.add(leftArmPivot);
-
-    const rightArmPivot = new THREE.Group();
-    rightArmPivot.position.set(0.22, 1.26, 0);
-    const rightArm = new THREE.Mesh(this.limbGeo, shirtMat);
-    rightArm.position.y = -0.22;
-    rightArm.scale.set(0.86, 0.85, 0.86);
-    rightArmPivot.add(rightArm);
-    bodyGroup.add(rightArmPivot);
-
-    // Held Prop 1: Hot Chai Cup (Server)
     const cupGroup = new THREE.Group();
-    cupGroup.position.set(0, -0.44, 0.12);
     const cupMesh = new THREE.Mesh(this.cupGeo, this.kulhadMat);
     const cupLiquidMat = new THREE.MeshStandardMaterial({ color: 0xb97b45, roughness: 0.3 });
     const cupLiquid = new THREE.Mesh(this.liquidGeo, cupLiquidMat);
@@ -313,48 +252,39 @@ export class EmployeeVisualPool {
     cupLiquid.position.y = 0.042;
     cupGroup.add(cupMesh, cupLiquid);
     cupGroup.visible = false;
-    rightArmPivot.add(cupGroup);
 
-    // Held Prop 2: Coconut Broom (Cleaner)
     const broomGroup = new THREE.Group();
-    broomGroup.position.set(0, -0.42, 0.12);
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.92, 6), this.woodMat);
+    const handle = new THREE.Mesh(this.broomHandleGeo, this.woodMat);
     handle.position.y = -0.1;
-    const bristles = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.24, 8), this.strawMat);
+    const bristles = new THREE.Mesh(this.broomBristlesGeo, this.strawMat);
     bristles.position.y = -0.58;
     broomGroup.add(handle, bristles);
     broomGroup.visible = false;
-    rightArmPivot.add(broomGroup);
 
-    // Held Prop 3: Brass Chai Ladle (Tea Master / Assistant)
     const ladleGroup = new THREE.Group();
-    ladleGroup.position.set(0, -0.42, 0.14);
-    const ladleStick = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.36, 6), this.brassMat);
+    const ladleStick = new THREE.Mesh(this.ladleStickGeo, this.brassMat);
     ladleStick.rotation.x = Math.PI * 0.42;
-    const ladleBowl = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), this.brassMat);
+    const ladleBowl = new THREE.Mesh(this.ladleBowlGeo, this.brassMat);
     ladleBowl.position.set(0, -0.05, 0.18);
     ladleGroup.add(ladleStick, ladleBowl);
     ladleGroup.visible = false;
-    rightArmPivot.add(ladleGroup);
 
-    // Held Prop 4: Kraft Delivery Parcel (Delivery Rider)
     const parcelGroup = new THREE.Group();
-    parcelGroup.position.set(0, -0.42, 0.15);
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.16), this.parcelMat);
+    const box = new THREE.Mesh(this.parcelBoxGeo, this.parcelMat);
     parcelGroup.add(box);
     parcelGroup.visible = false;
-    rightArmPivot.add(parcelGroup);
 
-    // Held Prop 5: Manager Clipboard (Store Manager)
     const clipboardGroup = new THREE.Group();
-    clipboardGroup.position.set(0, -0.4, 0.14);
-    const board = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.02), this.woodMat);
+    const board = new THREE.Mesh(this.clipboardGeo, this.woodMat);
     board.rotation.x = -0.45;
     clipboardGroup.add(board);
     clipboardGroup.visible = false;
-    rightArmPivot.add(clipboardGroup);
 
-    // Overhead Role & Live Job Nameplate Sprite
+    for (const prop of [cupGroup, broomGroup, ladleGroup, parcelGroup, clipboardGroup]) {
+      prop.position.set(0, -0.02, 0.04);
+      articulatedChar.rightHandCupMount.add(prop);
+    }
+
     const plateCanvas = document.createElement('canvas');
     plateCanvas.width = 256;
     plateCanvas.height = 72;
@@ -368,18 +298,14 @@ export class EmployeeVisualPool {
     root.add(sprite);
 
     const modelKey: CharacterModelKey = EMPLOYEE_CHARACTER_MODELS[emp.role] ?? 'man_kurta';
-    this.assets?.loadModel(modelKey);
 
     return {
       id: emp.id,
       modelKey,
       root,
-      bodyGroup,
+      articulatedChar,
       realChar: null,
-      leftLegPivot,
-      rightLegPivot,
-      leftArmPivot,
-      rightArmPivot,
+      mixamoRequested: false,
       cupGroup,
       cupLiquidMat,
       broomGroup,
@@ -393,17 +319,40 @@ export class EmployeeVisualPool {
     };
   }
 
-  private updateEmployeeRig(rig: EmployeeVisualRig, emp: EmployeeSnapshot, tSec: number): void {
-    if (!rig.realChar && this.assets && this.assets.isLoaded(rig.modelKey)) {
-      const real = this.assets.instantiateCharacter(rig.modelKey, 1.72, true);
-      if (real) {
-        rig.realChar = real;
-        rig.bodyGroup.visible = false;
-        rig.root.add(real.root);
-        for (const prop of [rig.cupGroup, rig.broomGroup, rig.ladleGroup, rig.parcelGroup, rig.clipboardGroup]) {
-          prop.position.set(0, 0.02, 0.04);
-          real.rightHandCupMount.add(prop);
+  private updateEmployeeRig(
+    rig: EmployeeVisualRig,
+    emp: EmployeeSnapshot,
+    tSec: number,
+    qualityProfile: QualityProfile,
+  ): void {
+    if (qualityProfile.useMixamoCharacterGlbs && this.assets && !rig.realChar) {
+      if (!rig.mixamoRequested) {
+        rig.mixamoRequested = true;
+        this.assets.loadModel(rig.modelKey);
+      }
+      if (this.assets.isLoaded(rig.modelKey)) {
+        const real = this.assets.instantiateCharacter(rig.modelKey, 1.72, qualityProfile.shadowsEnabled);
+        if (real) {
+          rig.realChar = real;
+          rig.root.add(real.root);
         }
+      }
+    }
+
+    const useReal = qualityProfile.useMixamoCharacterGlbs && rig.realChar !== null;
+    if (rig.realChar) {
+      rig.realChar.root.visible = useReal;
+    }
+    rig.articulatedChar.root.visible = !useReal;
+    rig.articulatedChar.castShadow(qualityProfile.shadowsEnabled);
+
+    const propMount = useReal && rig.realChar
+      ? rig.realChar.rightHandCupMount
+      : rig.articulatedChar.rightHandCupMount;
+    for (const prop of [rig.cupGroup, rig.broomGroup, rig.ladleGroup, rig.parcelGroup, rig.clipboardGroup]) {
+      if (prop.parent !== propMount) {
+        prop.position.set(0, useReal ? 0.02 : -0.02, 0.04);
+        propMount.add(prop);
       }
     }
 
@@ -411,24 +360,22 @@ export class EmployeeVisualPool {
     rig.root.rotation.y = emp.yaw;
 
     const moving = emp.speed > 0.08;
-    const stride = moving ? Math.sin(emp.walkCycle) : 0;
-    const bob = moving ? Math.abs(Math.sin(emp.walkCycle)) * 0.032 : Math.sin(tSec * 2 + emp.x) * 0.008;
-
     const working =
       emp.state === 'BrewingTea' ||
       emp.state === 'PreppingIngredients' ||
       emp.state === 'CleaningMess' ||
       emp.state === 'ProcessingOrder';
 
-    if (rig.realChar) {
-      const workingAction =
-        emp.state === 'CleaningMess'
-          ? 'sweep'
-          : emp.state === 'BrewingTea' || emp.state === 'PreppingIngredients'
-            ? 'brew'
-            : working
-              ? 'serve'
-              : 'idle';
+    const workingAction =
+      emp.state === 'CleaningMess'
+        ? 'sweep'
+        : emp.state === 'BrewingTea' || emp.state === 'PreppingIngredients'
+          ? 'brew'
+          : working
+            ? 'serve'
+            : 'idle';
+
+    if (useReal && rig.realChar) {
       animateRealCharacter(rig.realChar, {
         isMoving: moving,
         walkCycle: emp.walkCycle,
@@ -439,36 +386,16 @@ export class EmployeeVisualPool {
         seed: emp.x + emp.z,
       });
     } else {
-      rig.bodyGroup.position.y = emp.state === 'Resting' || emp.state === 'OffShift' ? -0.18 : bob;
-      rig.leftLegPivot.rotation.x = stride * 0.55;
-      rig.rightLegPivot.rotation.x = -stride * 0.55;
-
-      if (emp.state === 'CleaningMess') {
-        const sweep = Math.sin(emp.workAnimPhase) * 0.55;
-        rig.rightArmPivot.rotation.x = -0.65 + Math.cos(emp.workAnimPhase) * 0.2;
-        rig.rightArmPivot.rotation.z = sweep * 0.45;
-        rig.leftArmPivot.rotation.x = -0.35;
-      } else if (emp.state === 'BrewingTea' || emp.state === 'PreppingIngredients') {
-        const stir = Math.sin(emp.workAnimPhase) * 0.32;
-        rig.rightArmPivot.rotation.x = -0.85 + stir;
-        rig.rightArmPivot.rotation.z = Math.cos(emp.workAnimPhase) * 0.18;
-        rig.leftArmPivot.rotation.x = -0.45;
-      } else if (emp.carryingProp === 'cup' || emp.carryingProp === 'parcel') {
-        rig.rightArmPivot.rotation.x = -0.95;
-        rig.rightArmPivot.rotation.z = 0;
-        rig.leftArmPivot.rotation.x = -stride * 0.35;
-      } else if (working) {
-        rig.rightArmPivot.rotation.x = -0.65 + Math.sin(emp.workAnimPhase) * 0.18;
-        rig.rightArmPivot.rotation.z = 0;
-        rig.leftArmPivot.rotation.x = -0.35;
-      } else {
-        rig.rightArmPivot.rotation.x = -stride * 0.45;
-        rig.rightArmPivot.rotation.z = 0;
-        rig.leftArmPivot.rotation.x = stride * 0.45;
-      }
+      animateArticulatedHuman(rig.articulatedChar, {
+        isMoving: moving,
+        walkCycle: emp.walkCycle,
+        tSec,
+        holdingCup: emp.carryingProp === 'cup' || emp.carryingProp === 'parcel',
+        workingAction,
+        seed: emp.x + emp.z,
+      });
     }
 
-    // Prop visibility
     rig.cupGroup.visible = emp.carryingProp === 'cup';
     if (rig.cupGroup.visible && emp.cupLiquidColor) {
       rig.cupLiquidMat.color.set(emp.cupLiquidColor);
@@ -478,7 +405,6 @@ export class EmployeeVisualPool {
     rig.parcelGroup.visible = emp.carryingProp === 'parcel';
     rig.clipboardGroup.visible = emp.carryingProp === 'clipboard';
 
-    // Update Nameplate Canvas only when text changes
     const meta = EMPLOYEE_ROLES[emp.role];
     const shortStatus =
       emp.state === 'BrewingTea'
@@ -555,6 +481,7 @@ export class EmployeeVisualPool {
     for (const rig of this.rigs.values()) {
       this.parent.remove(rig.root);
       rig.plateTexture.dispose();
+      rig.cupLiquidMat.dispose();
     }
     this.rigs.clear();
     for (const m of this.messes.values()) this.parent.remove(m.group);

@@ -122,6 +122,7 @@ export interface RealCharacterInstance {
   bones: CharacterBonesMap;
   restQuats: Map<THREE.Bone, THREE.Quaternion>;
   restLocalDirs: Map<THREE.Bone, THREE.Vector3>;
+  restModelPosY: number;
   materials: THREE.MeshStandardMaterial[];
   rightHandCupMount: THREE.Group;
 }
@@ -132,16 +133,16 @@ const _center = new THREE.Vector3();
 const _wpA = new THREE.Vector3();
 const _wpB = new THREE.Vector3();
 const _dirNow = new THREE.Vector3();
-const _dirTarget = new THREE.Vector3();
 const _curWorldDir = new THREE.Vector3();
 const _desWorldDir = new THREE.Vector3();
 const _pWorld = new THREE.Quaternion();
 const _pWorldInv = new THREE.Quaternion();
-const _rWorld = new THREE.Quaternion();
+const _boneRestRoot = new THREE.Quaternion();
 const _unitDelta = new THREE.Quaternion();
 const _localDelta = new THREE.Quaternion();
 const _hEuler = new THREE.Euler();
 const _hQuat = new THREE.Quaternion();
+const _chainNodes: THREE.Object3D[] = [];
 
 function findBone(root: THREE.Object3D, candidates: string[]): THREE.Bone | null {
   for (const name of candidates) {
@@ -431,6 +432,7 @@ export class RealAssetLibrary {
     const restQuats = new Map<THREE.Bone, THREE.Quaternion>();
     const restLocalDirs = new Map<THREE.Bone, THREE.Vector3>();
     const pairs: [THREE.Bone | null, THREE.Bone | null][] = [
+      [bones.spine, bones.head],
       [bones.leftArm, bones.leftForeArm],
       [bones.leftForeArm, bones.leftHand],
       [bones.rightArm, bones.rightForeArm],
@@ -448,8 +450,10 @@ export class RealAssetLibrary {
       if (parentB && childB) {
         parentB.getWorldPosition(_wpA);
         childB.getWorldPosition(_wpB);
-        // Store direction in character root local space at rest
-        _dirNow.subVectors(_wpB, _wpA).normalize();
+        parentB.getWorldQuaternion(_pWorld);
+        _pWorldInv.copy(_pWorld).invert();
+        // Store bone->child axis direction inside parentB's own local frame (invariant across animations)
+        _dirNow.subVectors(_wpB, _wpA).normalize().applyQuaternion(_pWorldInv).normalize();
         restLocalDirs.set(parentB, _dirNow.clone());
       }
     }
@@ -470,6 +474,7 @@ export class RealAssetLibrary {
       bones,
       restQuats,
       restLocalDirs,
+      restModelPosY: model.position.y,
       materials,
       rightHandCupMount,
     };
@@ -486,37 +491,46 @@ export class RealAssetLibrary {
   }
 }
 
+function computeQuatInRoot(
+  node: THREE.Object3D | null,
+  stopAt: THREE.Object3D,
+  out: THREE.Quaternion,
+): void {
+  _chainNodes.length = 0;
+  let cur: THREE.Object3D | null = node;
+  while (cur && cur !== stopAt) {
+    _chainNodes.push(cur);
+    cur = cur.parent;
+  }
+  out.identity();
+  for (let i = _chainNodes.length - 1; i >= 0; i--) {
+    out.multiply(_chainNodes[i].quaternion);
+  }
+}
+
 /**
  * Aims a limb bone along a target direction expressed in character-root space (+Z = forward, +Y = up, +X = char-left).
- * Works uniformly across T-pose, A-pose, and rotated FBX skeletons with zero axis guesswork.
+ * Uses precomputed local bone axes + parent quaternion chaining with zero `updateMatrixWorld(true)` calls.
  */
 function aimBoneInRootSpace(
   inst: RealCharacterInstance,
   bone: THREE.Bone | null,
-  childBone: THREE.Bone | null,
+  _childBone: THREE.Bone | null,
   tx: number,
   ty: number,
   tz: number,
 ): void {
-  if (!bone || !childBone || !bone.parent) return;
+  if (!bone || !bone.parent) return;
   const restQ = inst.restQuats.get(bone);
-  if (!restQ) return;
+  const localAxis = inst.restLocalDirs.get(bone);
+  if (!restQ || !localAxis) return;
 
-  bone.quaternion.copy(restQ);
-  inst.root.updateMatrixWorld(true);
+  computeQuatInRoot(bone.parent, inst.root, _pWorld);
+  _boneRestRoot.copy(_pWorld).multiply(restQ);
+  _curWorldDir.copy(localAxis).applyQuaternion(_boneRestRoot).normalize();
+  _desWorldDir.set(tx, ty, tz).normalize();
 
-  bone.getWorldPosition(_wpA);
-  childBone.getWorldPosition(_wpB);
-  _curWorldDir.subVectors(_wpB, _wpA);
-  if (_curWorldDir.lengthSq() < 1e-8) return;
-  _curWorldDir.normalize();
-
-  inst.root.getWorldQuaternion(_rWorld);
-  bone.parent.getWorldQuaternion(_pWorld);
   _pWorldInv.copy(_pWorld).invert();
-
-  _desWorldDir.copy(_dirTarget.set(tx, ty, tz).normalize()).applyQuaternion(_rWorld).normalize();
-
   _unitDelta.setFromUnitVectors(_curWorldDir, _desWorldDir);
   _localDelta.copy(_pWorldInv).multiply(_unitDelta).multiply(_pWorld);
   bone.quaternion.copy(_localDelta).multiply(restQ);
@@ -540,24 +554,56 @@ export function animateRealCharacter(
 ): void {
   const { bones } = inst;
 
+  if (bones.hips) {
+    const restHips = inst.restQuats.get(bones.hips);
+    if (restHips) {
+      const twist = opts.isMoving ? Math.sin(opts.walkCycle) * 0.065 : 0;
+      _hEuler.set(0, twist, 0, 'YXZ');
+      _hQuat.setFromEuler(_hEuler);
+      bones.hips.quaternion.copy(restHips).multiply(_hQuat);
+    }
+  }
+  if (bones.spine) {
+    const restSpine = inst.restQuats.get(bones.spine);
+    if (restSpine) {
+      const counter = opts.isMoving ? -Math.sin(opts.walkCycle) * 0.08 : 0;
+      const lean = opts.isMoving ? 0.04 : 0.02 + Math.sin(opts.tSec * 2 + (opts.seed ?? 0)) * 0.01;
+      _hEuler.set(lean, counter, 0, 'YXZ');
+      _hQuat.setFromEuler(_hEuler);
+      bones.spine.quaternion.copy(restSpine).multiply(_hQuat);
+    }
+  }
+
   if (opts.isMoving) {
-    const stride = Math.sin(opts.walkCycle) * 0.42;
+    const stride = Math.sin(opts.walkCycle) * 0.44;
+    const cosPh = Math.cos(opts.walkCycle);
+    inst.model.position.y = inst.restModelPosY + Math.abs(cosPh) * 0.024;
+
     aimBoneInRootSpace(inst, bones.leftUpLeg, bones.leftLeg, 0.04, -1.0, stride);
     aimBoneInRootSpace(inst, bones.rightUpLeg, bones.rightLeg, -0.04, -1.0, -stride);
 
-    aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.14, -0.96, -stride * 0.55);
-    aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, 0.08, -0.9, -stride * 0.45 + 0.28);
+    // Bend knee cleanly during forward swing phase (positive rotation pushes shin slightly back/below thigh)
+    const leftKneeBack = Math.max(0.06, cosPh * 0.35 + (stride < 0 ? -stride * 0.55 : 0.05));
+    const rightKneeBack = Math.max(0.06, -cosPh * 0.35 + (stride > 0 ? stride * 0.55 : 0.05));
+    aimBoneInRootSpace(inst, bones.leftLeg, bones.leftFoot, 0.03, -1.0, stride - leftKneeBack);
+    aimBoneInRootSpace(inst, bones.rightLeg, bones.rightFoot, -0.03, -1.0, -stride - rightKneeBack);
+
+    aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.14, -0.96, -stride * 0.58);
+    aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, 0.08, -0.9, -stride * 0.45 + 0.3);
 
     if (opts.holdingCup) {
       aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14, -0.82, 0.42);
       aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, -0.04, 0.18, 0.96);
     } else {
-      aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14, -0.96, stride * 0.55);
-      aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, -0.08, -0.9, stride * 0.45 + 0.28);
+      aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14, -0.96, stride * 0.58);
+      aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, -0.08, -0.9, stride * 0.45 + 0.3);
     }
   } else {
+    inst.model.position.y = inst.restModelPosY;
     aimBoneInRootSpace(inst, bones.leftUpLeg, bones.leftLeg, 0.03, -1.0, 0);
     aimBoneInRootSpace(inst, bones.rightUpLeg, bones.rightLeg, -0.03, -1.0, 0);
+    aimBoneInRootSpace(inst, bones.leftLeg, bones.leftFoot, 0.02, -1.0, -0.03);
+    aimBoneInRootSpace(inst, bones.rightLeg, bones.rightFoot, -0.02, -1.0, -0.03);
 
     if (opts.workingAction === 'brew') {
       const stir = Math.sin(opts.tSec * 4.5) * 0.24;
