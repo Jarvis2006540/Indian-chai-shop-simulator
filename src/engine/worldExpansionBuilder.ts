@@ -60,7 +60,6 @@ export class WorldExpansionVisuals {
   private readonly textures: ProceduralTextureSet;
   private readonly assets: RealAssetLibrary | null;
   private readonly assetListeners: (() => void)[] = [];
-  private roadMat!: THREE.MeshStandardMaterial;
   private readonly duskWindowMats: THREE.MeshStandardMaterial[] = [];
   private readonly cloudSprites: { sprite: THREE.Sprite; speed: number }[] = [];
 
@@ -168,63 +167,8 @@ export class WorldExpansionVisuals {
   }
 
   private buildCompactKovaiNagarStreet(): void {
-    this.roadMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        map: this.textures.asphaltColor,
-        bumpMap: this.textures.asphaltBump,
-        bumpScale: 0.028,
-        roughness: 0.88,
-        metalness: 0.05,
-      }),
-    );
-    const curbMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        map: this.textures.paverColor,
-        bumpMap: this.textures.paverBump,
-        bumpScale: 0.02,
-        roughness: 0.84,
-        metalness: 0.03,
-      }),
-    );
-    const stripeMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xebd085, roughness: 0.78, metalness: 0.02 }),
-    );
-    const zebraMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xe6e0d2, roughness: 0.82, metalness: 0.02 }),
-    );
-
-    // Unified Photorealistic Asphalt Roadway + Far Paved Sidewalk (connecting directly into city_map.glb avenue & bridge)
-    const road = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(88, 0.08, 6.5)), this.roadMat);
-    road.position.set(0, -0.055, 9.9);
-    road.receiveShadow = true;
-    this.cityGroup.add(road);
-
-    const farSidewalk = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(58, 0.18, 3.2)), curbMat);
-    farSidewalk.position.set(0, -0.05, 14.75);
-    farSidewalk.receiveShadow = true;
-    this.cityGroup.add(farSidewalk);
-
-    // Road dashed centerline & subtle crosswalk near bus stop
-    const dashGeo = this.trackGeo(new THREE.BoxGeometry(1.4, 0.015, 0.14));
-    for (let x = -38; x <= 38; x += 3.2) {
-      const dash = new THREE.Mesh(dashGeo, stripeMat);
-      dash.position.set(x, -0.008, 9.9);
-      this.cityGroup.add(dash);
-    }
-    const zebraGeo = this.trackGeo(new THREE.BoxGeometry(0.42, 0.014, 1.35));
-    for (let zx = -5.6; zx <= -3.6; zx += 0.65) {
-      for (const zz of [8.2, 11.6]) {
-        const bar = new THREE.Mesh(zebraGeo, zebraMat);
-        bar.position.set(zx, -0.008, zz);
-        this.cityGroup.add(bar);
-      }
-    }
-
-    // Clean neighborhood street props handled by OpenWorldCityVisuals (zero 753k-tri stone_atelier bloat)
-
-    // Kovai Municipal Bus Stop Shelter (x = -19.5, z = 14.1 — clear of across-the-street real open shops!)
+    // Roads, sidewalks, crosswalks, streetlights & utility poles are rendered by OpenWorldCityVisuals.
+    // Here we place the district-themed Kovai Municipal Bus Stop Shelter, distant Western Ghats horizon, and drifting clouds.
     const busGroup = new THREE.Group();
     const steelMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: 0x265249, roughness: 0.45, metalness: 0.55 }),
@@ -246,53 +190,9 @@ export class WorldExpansionVisuals {
     busSign.position.set(0, 2.55, -0.74);
     busSign.rotation.y = Math.PI;
     busGroup.add(roof, bench, busSign);
-    busGroup.position.set(-19.5, 0.04, 14.1);
+    busGroup.position.set(-23.5, 0.04, 14.3);
     this.cityGroup.add(busGroup);
-    this.streetColliders.push({ minX: -21.35, maxX: -17.65, minZ: 14.1, maxZ: 14.75 });
-
-    // Emissive Streetlights along Kovai Nagar road (0 extra PointLights — low-end PC friendly!)
-    const poleDarkMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x33383e, roughness: 0.55, metalness: 0.6 }),
-    );
-    const lampXs = [-24, -14, -3.5, 8.5, 19.5];
-    for (const lx of lampXs) {
-      const lamp = new THREE.Group();
-      const post = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.06, 0.08, 4.6, 8)), poleDarkMat);
-      post.position.y = 2.3;
-      const arm = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.08, 0.08, 1.1)), poleDarkMat);
-      arm.position.set(0, 4.55, -0.5);
-      const bulbMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xfff0c4,
-          emissive: 0xffb84d,
-          emissiveIntensity: 0.15,
-          roughness: 0.25,
-        }),
-      );
-      this.streetLampBulbs.push(bulbMat);
-      const housing = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.32, 0.14, 0.42)), bulbMat);
-      housing.position.set(0, 4.48, -0.95);
-      lamp.add(post, arm, housing);
-      lamp.position.set(lx, 0, 13.35);
-      this.cityGroup.add(lamp);
-      this.streetColliders.push({ minX: lx - 0.16, maxX: lx + 0.16, minZ: 13.19, maxZ: 13.51 });
-    }
-
-    // Authentic Coimbatore overhead utility power cables draped in soft catenary curves between streetlight poles
-    const cableMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0x1b1e22 }));
-    for (let i = 0; i < lampXs.length - 1; i++) {
-      const x1 = lampXs[i];
-      const x2 = lampXs[i + 1];
-      for (const yOff of [4.38, 4.12]) {
-        const curve = new THREE.QuadraticBezierCurve3(
-          new THREE.Vector3(x1, yOff, 13.32),
-          new THREE.Vector3((x1 + x2) / 2, yOff - 0.42, 13.32),
-          new THREE.Vector3(x2, yOff, 13.32),
-        );
-        const wire = new THREE.Mesh(this.trackGeo(new THREE.TubeGeometry(curve, 12, 0.014, 4, false)), cableMat);
-        this.cityGroup.add(wire);
-      }
-    }
+    this.streetColliders.push({ minX: -25.35, maxX: -21.65, minZ: 14.1, maxZ: 14.8 });
 
     // Distant Western Ghats / Nilgiri Foothill Horizon Ridge far outside city_map.glb (radius 520..620m)
     const buildMountainRing = (
@@ -887,9 +787,8 @@ export class WorldExpansionVisuals {
       if (c.sprite.position.x > 340) c.sprite.position.x = -140;
     }
 
-    // Wet reflective tarmac sheen during monsoon rain
+    // Wet reflective sheen & monsoon rain handled by OpenWorldCityVisuals + rain instanced mesh
     const raining = weather.rainIntensity > 0.2;
-    this.roadMat.roughness = raining ? 0.34 : 0.88;
 
     // Monsoon rain instanced streaks
     this.rainMesh.visible = raining;
