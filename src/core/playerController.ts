@@ -1,3 +1,8 @@
+import {
+  CITY_WORLD_BOUNDS,
+  sampleCityGroundElevation,
+} from './cityMapLayout';
+
 export interface AabbCollider {
   minX: number;
   maxX: number;
@@ -44,13 +49,8 @@ export const NEIGHBORHOOD_WALK_BOUNDS: WorldWalkBounds = {
   maxZ: 15.2,
 };
 
-// Full open-world city_map.glb perimeter (scaled 0.01 around offset (-100, -0.22, +145))
-export const OPEN_WORLD_BOUNDS: WorldWalkBounds = {
-  minX: -265,
-  maxX: 385,
-  minZ: -410,
-  maxZ: 145,
-};
+// Full open-world Kovai Nagar perimeter (custom parametric city)
+export const OPEN_WORLD_BOUNDS: WorldWalkBounds = CITY_WORLD_BOUNDS;
 
 // Shop doorway shutter gate blocker (only active while shutter is closed / still rolling up)
 export const SHUTTER_GATE_COLLIDER: AabbCollider = {
@@ -207,38 +207,20 @@ export function getOpenWorldElevationAt(
   x: number,
   z: number,
   sampleCityY?: (wx: number, wz: number) => number | null,
+  currentGroundY = 0,
 ): number {
-  // Inside main Chai Shop floor
-  if (x >= -5.4 && x <= 5.4 && z >= -4.8 && z <= 3.72) {
-    return 0.0;
+  const layoutY = sampleCityGroundElevation(x, z, currentGroundY);
+  if (sampleCityY) {
+    // Allow external height samplers on off-road lots while keeping flagship, bridges, roads & shops exact
+    const isOffRoadLot =
+      layoutY === -0.04 &&
+      !(x >= -9.4 && x <= 9.4 && z >= -8.2 && z <= 6.65);
+    if (isOffRoadLot) {
+      const custom = sampleCityY(x, z);
+      if (custom !== null && custom !== undefined && Number.isFinite(custom)) {
+        return custom;
+      }
+    }
   }
-  // Left & Right real neighbor shop interiors + across-the-street real open shops
-  if (z >= -4.8 && z <= 3.72 && ((x >= -15.6 && x <= -7.4) || (x >= 7.4 && x <= 15.6))) {
-    return 0.0;
-  }
-  if (z >= 15.6 && z <= 23.6 && x >= -15.2 && x <= 7.0) {
-    return 0.04;
-  }
-  // Continuous front sidewalk apron in front of neighboring shops
-  if (x >= -26 && x <= 26 && z > 3.72 && z <= 6.65) {
-    return -0.015;
-  }
-  // Far Kovai Nagar pedestrian sidewalk
-  if (z >= 13.1 && z <= 16.0 && x >= -26 && x <= 26) {
-    return 0.04;
-  }
-  // Kovai Canal Bridge deck spanning x = 44..124, z = 6.2..13.8
-  if (x >= 44 && x <= 124 && z >= 6.2 && z <= 13.8) {
-    return 0.08;
-  }
-  // Coimbatore street roadway
-  if (z >= 6.65 && z < 13.1 && x >= -32 && x <= 44) {
-    return -0.02;
-  }
-  const cityY = sampleCityY?.(x, z);
-  if (cityY !== null && cityY !== undefined && Number.isFinite(cityY)) {
-    return cityY;
-  }
-  if (z >= 6.65 && z < 13.1) return -0.02;
-  return -0.04;
+  return layoutY;
 }

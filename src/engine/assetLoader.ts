@@ -7,14 +7,11 @@ export type PropModelKey =
   | 'tea_boiler'
   | 'lpg_cylinder'
   | 'fridge'
-  | 'pluta_table'
   | 'rupees'
   | 'sugar_bowl'
   | 'wafers';
 
 export type VehicleModelKey = 'autorikshaw' | 'scooter_vespa' | 'cycle_bike';
-
-export type EnvironmentModelKey = 'city_map' | 'stone_atelier';
 
 export type CharacterModelKey =
   | 'man_kurta'
@@ -28,7 +25,7 @@ export type CharacterModelKey =
   | 'teenager'
   | 'woman_hoodie';
 
-export type ModelKey = PropModelKey | VehicleModelKey | EnvironmentModelKey | CharacterModelKey;
+export type ModelKey = PropModelKey | VehicleModelKey | CharacterModelKey;
 
 export const CUSTOMER_CHARACTER_MODELS: readonly CharacterModelKey[] = [
   'woman_saree',
@@ -57,15 +54,12 @@ const MODEL_PATHS: Record<ModelKey, string> = {
   tea_boiler: '/models/props/tea_boiler.glb',
   lpg_cylinder: '/models/props/lpg_cylinder.glb',
   fridge: '/models/props/fridge.glb',
-  pluta_table: '/models/props/pluta_table.glb',
   rupees: '/models/props/rupees.glb',
   sugar_bowl: '/models/props/sugar_bowl.glb',
   wafers: '/models/props/wafers.glb',
   autorikshaw: '/models/vehicles/autorikshaw.glb',
   scooter_vespa: '/models/vehicles/scooter_vespa.glb',
   cycle_bike: '/models/vehicles/cycle_bike.glb',
-  city_map: '/models/environment/city_map.glb',
-  stone_atelier: '/models/environment/stone_atelier.glb',
   man_kurta: '/models/characters/man_kurta.glb',
   man_kurta_2: '/models/characters/man_kurta_2.glb',
   man_dhoti: '/models/characters/man_dhoti.glb',

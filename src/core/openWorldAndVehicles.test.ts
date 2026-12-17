@@ -58,9 +58,11 @@ test('Other real shops have real NPC owners running them, roaming shoppers, and 
   assert.equal(residents.length, 8);
 });
 
-test('Open world elevation covers enlarged Chai Shop, neighbor shops, canal bridge, and city_map sampler', () => {
+test('Open world elevation covers expanded Chai Empire, relocated neighbor shops, and arched canal bridge', () => {
   assert.equal(getOpenWorldElevationAt(-4.8, 0), 0);
-  assert.equal(getOpenWorldElevationAt(-11.5, 0), 0);
-  assert.equal(getOpenWorldElevationAt(80, 10), 0.08);
-  assert.equal(getOpenWorldElevationAt(180, -80, () => 0.12), 0.12);
+  assert.equal(getOpenWorldElevationAt(-16.5, 0), 0);
+  assert.equal(getOpenWorldElevationAt(16.5, 0), 0);
+  assert.ok(Math.abs(getOpenWorldElevationAt(62, 10) - 1.1) < 0.05);
+  assert.equal(getOpenWorldElevationAt(106, 19.8), 0.04);
+  assert.equal(getOpenWorldElevationAt(106, -24, () => 0.12), 0.12);
 });

@@ -2142,23 +2142,32 @@ export function buildChaiShopWorld(
     // Exact footprint of pluta_table (1.8m x 1.3m) so chairs never clip walls/fridges
     colliders.push({ minX: x - 0.88, maxX: x + 0.88, minZ: z - 0.65, maxZ: z + 0.65 });
 
-    // Upgrade seating area with real 3D Indian roadside plastic table & chair set
-    whenModelReady('pluta_table', () => {
-      const tableSet = assets!.instantiateStaticModel('pluta_table', {
-        targetHeight: 0.76,
-        rotationY: x < 0 ? 0.2 : -0.2,
-        castShadow: true,
-        receiveShadow: true,
-      });
-      if (tableSet) {
-        pedestal.visible = false;
-        foot.visible = false;
-        top.visible = false;
-        davara.visible = false;
-        tumbler.visible = false;
-        g.add(tableSet);
+    // Low-poly teak & brass chairs flanking the cafe table (replaces heavy 149k-tri pluta_table GLB)
+    const chairSeatGeo = trackGeo(new THREE.BoxGeometry(0.38, 0.04, 0.38));
+    const chairBackGeo = trackGeo(new THREE.BoxGeometry(0.38, 0.36, 0.04));
+    const chairLegGeo = trackGeo(new THREE.CylinderGeometry(0.018, 0.016, 0.44, 6));
+    for (const side of [-1, 1]) {
+      const chair = new THREE.Group();
+      chair.position.set(side * 0.62, 0, 0);
+      chair.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      const cSeat = new THREE.Mesh(chairSeatGeo, teakMat);
+      cSeat.position.y = 0.44;
+      const cBack = new THREE.Mesh(chairBackGeo, teakMat);
+      cBack.position.set(0, 0.64, -0.17);
+      for (const [lx, lz] of [
+        [-0.15, -0.15],
+        [0.15, -0.15],
+        [-0.15, 0.15],
+        [0.15, 0.15],
+      ]) {
+        const leg = new THREE.Mesh(chairLegGeo, castIronMat);
+        leg.position.set(lx, 0.22, lz);
+        chair.add(leg);
       }
-    });
+      chair.add(cSeat, cBack);
+      enableShadow(chair, true, true);
+      g.add(chair);
+    }
   };
   buildCafeTable(-3.35, 2.05);
   buildCafeTable(3.35, 2.05);

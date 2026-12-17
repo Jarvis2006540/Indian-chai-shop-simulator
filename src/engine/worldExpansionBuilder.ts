@@ -222,24 +222,7 @@ export class WorldExpansionVisuals {
       }
     }
 
-    // Distant flanking Stone Atelier commercial landmarks framing the avenue (real 3D building)
-    this.whenModelReady('stone_atelier', () => {
-      for (const [sx, sz, ry] of [
-        [-27.5, 20.5, Math.PI],
-        [25.5, 20.5, Math.PI],
-      ] as [number, number, number][]) {
-        const atelier = this.assets!.instantiateStaticModel('stone_atelier', {
-          targetHeight: 8.8,
-          rotationY: ry,
-          castShadow: true,
-          receiveShadow: true,
-        });
-        if (atelier) {
-          atelier.position.set(sx, -0.04, sz);
-          this.cityGroup.add(atelier);
-        }
-      }
-    });
+    // Clean neighborhood street props handled by OpenWorldCityVisuals (zero 753k-tri stone_atelier bloat)
 
     // Kovai Municipal Bus Stop Shelter (x = -19.5, z = 14.1 — clear of across-the-street real open shops!)
     const busGroup = new THREE.Group();
@@ -623,13 +606,6 @@ export class WorldExpansionVisuals {
         g.add(b);
       }
       g.add(top);
-      this.whenModelReady('pluta_table', () => {
-        const realTable = this.assets!.instantiateStaticModel('pluta_table', { targetHeight: 0.76 });
-        if (realTable) {
-          for (const child of [...g.children]) child.visible = false;
-          g.add(realTable);
-        }
-      });
     } else if (bpId === 'eq_tea_boiler' || bpId === 'eq_milk_boiler') {
       const stand = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.62, 0.72, 0.62)), steelMat);
       stand.position.y = 0.36;

@@ -316,15 +316,26 @@ export class OtherShopsVisuals {
       });
     }
 
-    // Outdoor sidewalk seating set outside rival/tiffin/dairy shops
+    // Low-poly outdoor sidewalk seating table & stools outside rival/tiffin shops
     if (def.id === 'shop_rival' || def.id === 'shop_tiffin') {
-      this.whenReady('pluta_table', () => {
-        const tbl = this.assets.instantiateStaticModel('pluta_table', { targetHeight: 0.76 });
-        if (tbl) {
-          tbl.position.set(hw - 1.5, 0.01, hd + 1.25);
-          shopGroup.add(tbl);
-        }
-      });
+      const tbl = new THREE.Group();
+      tbl.position.set(hw - 1.5, 0.01, hd + 1.25);
+      const tTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.95, 0.05, 0.65)), woodMat);
+      tTop.position.y = 0.74;
+      const tLegGeo = this.tg(new THREE.BoxGeometry(0.06, 0.72, 0.06));
+      for (const [lx, lz] of [[-0.4, -0.24], [0.4, -0.24], [-0.4, 0.24], [0.4, 0.24]]) {
+        const leg = new THREE.Mesh(tLegGeo, trimMat);
+        leg.position.set(lx, 0.36, lz);
+        tbl.add(leg);
+      }
+      const stoolGeo = this.tg(new THREE.BoxGeometry(0.32, 0.42, 0.32));
+      for (const sz of [-0.55, 0.55]) {
+        const stool = new THREE.Mesh(stoolGeo, woodMat);
+        stool.position.set(0, 0.21, sz);
+        tbl.add(stool);
+      }
+      tbl.add(tTop);
+      shopGroup.add(tbl);
     }
 
     // World-space Colliders (walls + counter, leaving 3.6m center doorway open so player can walk inside!)
