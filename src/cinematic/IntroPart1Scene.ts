@@ -798,8 +798,6 @@ export class ChaiEmpireIntroPart1 {
 
   private initAsyncAssets(): void {
     const required: ModelKey[] = [
-      'city_map',
-      'stone_atelier',
       'autorikshaw',
       'scooter_vespa',
       'man_kurta',
@@ -811,7 +809,6 @@ export class ChaiEmpireIntroPart1 {
       'lpg_cylinder',
       'sugar_bowl',
       'fridge',
-      'pluta_table',
       'wafers',
       'rupees',
     ];

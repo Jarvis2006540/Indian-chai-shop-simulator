@@ -228,12 +228,13 @@ export class RealAssetLibrary {
     return tex;
   }
 
-  public preloadAll(): void {
+  public preloadAll(tier: 'potato' | 'balanced' | 'high' = 'balanced'): void {
+    this.preloadForQuality(tier);
+  }
+
+  public preloadForQuality(tier: 'potato' | 'balanced' | 'high'): void {
     const priorityBatch: ModelKey[] = [
       'tea_boiler',
-      'lpg_cylinder',
-      'fridge',
-      'pluta_table',
       'rupees',
       'sugar_bowl',
       'wafers',
@@ -241,6 +242,10 @@ export class RealAssetLibrary {
       'scooter_vespa',
       'cycle_bike',
     ];
+    if (tier !== 'potato') {
+      priorityBatch.push('lpg_cylinder', 'fridge');
+    }
+
     const characterBatch: ModelKey[] = [
       'woman_saree',
       'man_kurta',
@@ -253,17 +258,14 @@ export class RealAssetLibrary {
       'man_kurta_2',
       'man_shaven',
     ];
-    const envBatch: ModelKey[] = ['stone_atelier', 'city_map'];
-
-    // Start city_map loading immediately in parallel so open-world streams in ASAP
-    this.loadModel('city_map');
 
     Promise.all(priorityBatch.map((k) => this.loadModel(k))).then(() => {
+      if (tier === 'potato') {
+        // Potato preset uses the lightweight ~600-tri articulated full-joint procedural rig (0 heavy Mixamo downloads)
+        return;
+      }
       for (const ck of characterBatch) {
         this.loadModel(ck);
-      }
-      for (const ek of envBatch) {
-        this.loadModel(ek);
       }
     });
   }
