@@ -86,7 +86,7 @@ export const VEHICLE_MODEL_FORWARD_YAW: Record<VehicleModelKey, number> = {
   cycle_bike: 0,
 };
 
-export type SeatedVehicleKind = 'auto' | 'scooter' | 'cycle';
+export type SeatedVehicleKind = 'auto' | 'scooter' | 'cycle' | 'mini_truck' | 'city_bus';
 
 export interface PropFitOptions {
   targetHeight?: number;
@@ -662,16 +662,17 @@ export function poseSeatedDriverCharacter(
 ): void {
   const { bones } = inst;
 
-  if (vehicleKind === 'auto') {
+  if (vehicleKind === 'auto' || vehicleKind === 'mini_truck' || vehicleKind === 'city_bus') {
     aimBoneInRootSpace(inst, bones.spine, bones.head, 0, 0.99, 0.12);
     aimBoneInRootSpace(inst, bones.leftUpLeg, bones.leftLeg, 0.06, 0.02, 0.99);
     aimBoneInRootSpace(inst, bones.rightUpLeg, bones.rightLeg, -0.06, 0.02, 0.99);
     aimBoneInRootSpace(inst, bones.leftLeg, bones.leftFoot, 0.02, -0.97, 0.22);
     aimBoneInRootSpace(inst, bones.rightLeg, bones.rightFoot, -0.02, -0.97, 0.22);
 
-    aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.14, -0.44, 0.89);
+    const steerZ = vehicleKind === 'auto' ? 0.89 : 0.84;
+    aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.14, -0.44, steerZ);
     aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, -0.06, 0.1, 0.99);
-    aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14, -0.44, 0.89);
+    aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14, -0.44, steerZ);
     aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, 0.06, 0.1, 0.99);
   } else if (vehicleKind === 'scooter') {
     aimBoneInRootSpace(inst, bones.spine, bones.head, 0, 0.98, 0.2);

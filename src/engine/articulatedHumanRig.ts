@@ -469,11 +469,11 @@ export function animateArticulatedHuman(
 
 export function poseArticulatedDriver(
   inst: ArticulatedHumanInstance,
-  vehicleType: 'scooter' | 'autorickshaw' | 'bicycle' | 'mini_truck' | 'city_bus',
+  vehicleType: 'auto' | 'cycle' | 'scooter' | 'autorickshaw' | 'bicycle' | 'mini_truck' | 'city_bus',
   steerAngle = 0,
 ): void {
   const isTruckOrBus = vehicleType === 'mini_truck' || vehicleType === 'city_bus';
-  const isRickshaw = vehicleType === 'autorickshaw';
+  const isRickshaw = vehicleType === 'autorickshaw' || vehicleType === 'auto';
 
   inst.hips.position.y = isTruckOrBus ? 0.54 : 0.48;
   inst.hips.rotation.set(0, 0, 0);

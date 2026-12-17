@@ -1,11 +1,15 @@
 import {
+  CITY_INTERSECTIONS,
+  getTrafficSignalPhase,
+} from './cityMapLayout';
+import {
   OPEN_WORLD_BOUNDS,
   resolveCircleVsAabb,
   type AabbCollider,
   type WorldWalkBounds,
 } from './playerController';
 
-export type VehicleKind = 'auto' | 'scooter' | 'cycle';
+export type VehicleKind = 'auto' | 'scooter' | 'cycle' | 'mini_truck' | 'city_bus';
 
 export interface VehiclePhysicsSpec {
   kind: VehicleKind;
@@ -65,7 +69,58 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehiclePhysicsSpec> = {
     chaseDistance: 3.7,
     chaseHeight: 1.9,
   },
+  mini_truck: {
+    kind: 'mini_truck',
+    displayName: 'Kovai Ace Mini-Truck',
+    maxForwardSpeed: 15.2,
+    maxReverseSpeed: 5.0,
+    accel: 9.2,
+    brakeDecel: 18.0,
+    coastDrag: 2.3,
+    turnRate: 1.85,
+    collisionRadius: 1.38,
+    eyeOffset: { x: -0.42, y: 1.58, z: 0.96 },
+    chaseDistance: 6.4,
+    chaseHeight: 3.1,
+  },
+  city_bus: {
+    kind: 'city_bus',
+    displayName: 'Kovai Town Bus',
+    maxForwardSpeed: 13.6,
+    maxReverseSpeed: 4.2,
+    accel: 6.8,
+    brakeDecel: 16.0,
+    coastDrag: 2.0,
+    turnRate: 1.35,
+    collisionRadius: 2.15,
+    eyeOffset: { x: -0.68, y: 2.05, z: 2.15 },
+    chaseDistance: 9.2,
+    chaseHeight: 4.1,
+  },
 };
+
+export interface TrafficPoint {
+  x: number;
+  z: number;
+}
+
+// Connected closed traffic loops matching CITY_ROADS lanes and both Kovai Canal Bridges
+const TRAFFIC_LOOPS: readonly (readonly TrafficPoint[])[] = [
+  // Loop 0 (Inner/Eastbound Grand Ave z=8.45 -> Transport East Ave x=129.55 -> South College Rd z=55.55 -> RS Puram West x=-44.45)
+  [
+    { x: -44.45, z: 8.45 },
+    { x: 129.55, z: 8.45 },
+    { x: 129.55, z: 55.55 },
+    { x: -44.45, z: 55.55 },
+  ],
+  // Loop 1 (Clockwise ring: RS Puram Southbound x=-47.55 -> South College Rd z=52.45 -> Downtown Northbound x=95.55 -> Grand Ave Westbound z=11.45)
+  [
+    { x: -47.55, z: 11.45 },
+    { x: -47.55, z: 52.45 },
+    { x: 95.55, z: 52.45 },
+    { x: 95.55, z: 11.45 },
+  ],
+];
 
 export interface DrivableVehicleState {
   id: string;
@@ -80,10 +135,13 @@ export interface DrivableVehicleState {
   leanAngle: number; // roll for 2-wheelers
   wheelSpin: number;
   pedalPhase: number;
+  brakeLightOn: boolean;
   occupiedByPlayer: boolean;
   hasNpcDriver: boolean;
   npcDriverModel: string;
   isTraffic: boolean;
+  trafficRouteIdx: number;
+  trafficTargetWaypointIdx: number;
   trafficLaneZ: number;
   trafficDir: 1 | -1;
   trafficCruiseSpeed: number;
@@ -93,7 +151,7 @@ export interface DrivableVehicleState {
 
 export interface VehicleControlInput {
   throttle: number; // -1..1 (W/S)
-  steer: number; // -1..1 (A right? Note: A=-1 left, D=+1 right)
+  steer: number; // -1..1 (A=-1 left, D=+1 right)
   brake: boolean;
   boost: boolean;
   dt: number;
@@ -104,11 +162,21 @@ export interface VehicleCollisionQuery {
   colliders: readonly AabbCollider[];
   isBlockedAt?: (x: number, z: number, radius: number) => boolean;
   sampleGroundY?: (x: number, z: number) => number;
+  simTimeSec?: number;
+  pedestrians?: readonly { x: number; z: number }[];
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  let diff = b - a;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * Math.min(1, Math.max(0, t));
 }
 
 export class DrivableVehicleSystem {
   private readonly vehicles = new Map<string, DrivableVehicleState>();
   private activeVehicleId: string | null = null;
+  private simTimeSec = 0;
 
   constructor() {
     this.reset();
@@ -117,6 +185,7 @@ export class DrivableVehicleSystem {
   public reset(): void {
     this.vehicles.clear();
     this.activeVehicleId = null;
+    this.simTimeSec = 0;
 
     // 1. Parked Player & Neighborhood Vehicles around the Chai Shop & Open World
     const parkedConfigs: Array<{
@@ -133,7 +202,7 @@ export class DrivableVehicleSystem {
         label: 'Chai Shop Auto-Rickshaw',
         kind: 'auto',
         x: -11.5,
-        z: 7.45,
+        z: 6.15,
         yaw: Math.PI / 2,
         colorHex: 0xefb422,
       },
@@ -160,7 +229,7 @@ export class DrivableVehicleSystem {
         label: 'Kovai Mandi Cargo Auto',
         kind: 'auto',
         x: -18.8,
-        z: 7.45,
+        z: 6.15,
         yaw: Math.PI / 2,
         colorHex: 0xdca11d,
       },
@@ -183,11 +252,29 @@ export class DrivableVehicleSystem {
         colorHex: 0x3b6c8c,
       },
       {
+        id: 'veh_depot_truck',
+        label: 'Wholesale Supply Mini-Truck',
+        kind: 'mini_truck',
+        x: 103.5,
+        z: 13.6,
+        yaw: -Math.PI / 2,
+        colorHex: 0x396b88,
+      },
+      {
+        id: 'veh_bus_bay',
+        label: 'RS Puram Express Town Bus',
+        kind: 'city_bus',
+        x: -57.5,
+        z: 13.5,
+        yaw: Math.PI / 2,
+        colorHex: 0x25725a,
+      },
+      {
         id: 'veh_downtown_auto',
         label: 'Downtown Plaza Auto-Rickshaw',
         kind: 'auto',
         x: 99.5,
-        z: 7.75,
+        z: 6.15,
         yaw: -Math.PI / 2,
         colorHex: 0xefb422,
       },
@@ -216,10 +303,13 @@ export class DrivableVehicleSystem {
         leanAngle: 0,
         wheelSpin: 0,
         pedalPhase: 0,
+        brakeLightOn: false,
         occupiedByPlayer: false,
         hasNpcDriver: false,
         npcDriverModel: 'man_casual',
         isTraffic: false,
+        trafficRouteIdx: 0,
+        trafficTargetWaypointIdx: 0,
         trafficLaneZ: p.z,
         trafficDir: 1,
         trafficCruiseSpeed: 0,
@@ -228,15 +318,16 @@ export class DrivableVehicleSystem {
       });
     }
 
-    // 2. Live Street Traffic Vehicles (Player can hail, board, and drive ALL of these too!)
+    // 2. Connected-Route City Traffic (Autos, Scooters, Bicycles, Mini-Trucks, Town Bus)
     const trafficConfigs: Array<{
       id: string;
       label: string;
       kind: VehicleKind;
-      laneZ: number;
-      dir: 1 | -1;
-      speed: number;
+      routeIdx: number;
+      targetWp: number;
       x: number;
+      z: number;
+      speed: number;
       driver: string;
       colorHex: number;
     }> = [
@@ -244,10 +335,11 @@ export class DrivableVehicleSystem {
         id: 'traffic_auto_1',
         label: 'Street Auto-Rickshaw #1',
         kind: 'auto',
-        laneZ: 8.45,
-        dir: 1,
-        speed: 4.8,
+        routeIdx: 0,
+        targetWp: 1,
         x: -22,
+        z: 8.45,
+        speed: 5.0,
         driver: 'man_kurta',
         colorHex: 0xefb422,
       },
@@ -255,21 +347,47 @@ export class DrivableVehicleSystem {
         id: 'traffic_scooter_1',
         label: 'Street Vespa Scooter #1',
         kind: 'scooter',
-        laneZ: 8.45,
-        dir: 1,
-        speed: 6.2,
+        routeIdx: 0,
+        targetWp: 1,
         x: 12,
+        z: 8.45,
+        speed: 6.2,
         driver: 'man_sunglasses',
         colorHex: 0x2d698f,
+      },
+      {
+        id: 'traffic_truck_1',
+        label: 'Market Cargo Mini-Truck',
+        kind: 'mini_truck',
+        routeIdx: 0,
+        targetWp: 1,
+        x: -36,
+        z: 8.45,
+        speed: 4.8,
+        driver: 'man_shaven',
+        colorHex: 0xd17e2a,
+      },
+      {
+        id: 'traffic_bus_1',
+        label: 'Kovai Town Bus #42',
+        kind: 'city_bus',
+        routeIdx: 1,
+        targetWp: 0,
+        x: 56,
+        z: 11.45,
+        speed: 4.6,
+        driver: 'man_kurta_2',
+        colorHex: 0x1e6b54,
       },
       {
         id: 'traffic_auto_2',
         label: 'Street Auto-Rickshaw #2',
         kind: 'auto',
-        laneZ: 11.45,
-        dir: -1,
+        routeIdx: 1,
+        targetWp: 0,
+        x: 20,
+        z: 11.45,
         speed: 5.1,
-        x: 24,
         driver: 'man_casual',
         colorHex: 0xefb422,
       },
@@ -277,10 +395,11 @@ export class DrivableVehicleSystem {
         id: 'traffic_scooter_2',
         label: 'Street Vespa Scooter #2',
         kind: 'scooter',
-        laneZ: 11.45,
-        dir: -1,
-        speed: 6.6,
-        x: -10,
+        routeIdx: 1,
+        targetWp: 2,
+        x: 10,
+        z: 52.45,
+        speed: 6.4,
         driver: 'office_woman',
         colorHex: 0x7b3f61,
       },
@@ -288,40 +407,101 @@ export class DrivableVehicleSystem {
         id: 'traffic_cycle_1',
         label: 'Street Roadster Bicycle',
         kind: 'cycle',
-        laneZ: 7.85,
-        dir: 1,
-        speed: 3.1,
+        routeIdx: 0,
+        targetWp: 1,
         x: -4,
+        z: 8.45,
+        speed: 3.1,
         driver: 'teenager',
         colorHex: 0x2f6b4e,
       },
     ];
 
     for (const t of trafficConfigs) {
+      const route = TRAFFIC_LOOPS[t.routeIdx];
+      const wp = route[t.targetWp % route.length];
+      const yaw = Math.atan2(wp.x - t.x, wp.z - t.z);
       this.vehicles.set(t.id, {
         id: t.id,
         label: t.label,
         kind: t.kind,
         x: t.x,
         y: -0.02,
-        z: t.laneZ,
-        yaw: t.dir === 1 ? Math.PI / 2 : -Math.PI / 2,
+        z: t.z,
+        yaw,
         speed: t.speed,
         steerInput: 0,
         leanAngle: 0,
         wheelSpin: 0,
         pedalPhase: Math.abs(t.x) * 0.6,
+        brakeLightOn: false,
         occupiedByPlayer: false,
         hasNpcDriver: true,
         npcDriverModel: t.driver,
         isTraffic: true,
-        trafficLaneZ: t.laneZ,
-        trafficDir: t.dir,
+        trafficRouteIdx: t.routeIdx,
+        trafficTargetWaypointIdx: t.targetWp,
+        trafficLaneZ: t.z,
+        trafficDir: Math.sin(yaw) >= 0 ? 1 : -1,
         trafficCruiseSpeed: t.speed,
         bodyColorHex: t.colorHex,
         radius: VEHICLE_SPECS[t.kind].collisionRadius,
       });
     }
+  }
+
+  public spawnTrafficAtRoutePoint(
+    id: string,
+    x: number,
+    z: number,
+    routeIdx: number,
+    kind: VehicleKind,
+    cruiseSpeed: number,
+  ): DrivableVehicleState {
+    const safeRouteIdx = ((routeIdx % TRAFFIC_LOOPS.length) + TRAFFIC_LOOPS.length) % TRAFFIC_LOOPS.length;
+    const route = TRAFFIC_LOOPS[safeRouteIdx];
+    const targetWp = 1 % route.length;
+    const wp = route[targetWp];
+    const yaw = Math.atan2(wp.x - x, wp.z - z);
+    const v: DrivableVehicleState = {
+      id,
+      label: VEHICLE_SPECS[kind].displayName,
+      kind,
+      x,
+      y: -0.02,
+      z,
+      yaw,
+      speed: cruiseSpeed,
+      steerInput: 0,
+      leanAngle: 0,
+      wheelSpin: 0,
+      pedalPhase: 0,
+      brakeLightOn: false,
+      occupiedByPlayer: false,
+      hasNpcDriver: true,
+      npcDriverModel: 'man_kurta',
+      isTraffic: true,
+      trafficRouteIdx: safeRouteIdx,
+      trafficTargetWaypointIdx: targetWp,
+      trafficLaneZ: z,
+      trafficDir: 1,
+      trafficCruiseSpeed: cruiseSpeed,
+      bodyColorHex: 0x2f6b54,
+      radius: VEHICLE_SPECS[kind].collisionRadius,
+    };
+    this.vehicles.set(id, v);
+    return v;
+  }
+
+  public triggerHorn(
+    fallbackX?: number,
+    fallbackZ?: number,
+  ): { active: boolean; x: number; z: number; radius: number } {
+    const active = this.getActiveVehicle();
+    if (!active) {
+      return { active: false, x: fallbackX ?? 0, z: fallbackZ ?? 0, radius: 0 };
+    }
+    return { active: true, x: active.x, z: active.z, radius: 18 };
   }
 
   public getAllVehicles(): DrivableVehicleState[] {
@@ -353,11 +533,12 @@ export class DrivableVehicleSystem {
     v.hasNpcDriver = false;
     v.isTraffic = false;
     v.speed = 0;
+    v.brakeLightOn = false;
     this.activeVehicleId = v.id;
     return {
       ok: true,
       vehicle: v,
-      message: `Driving ${v.label} — W/S Drive · A/D Steer · Space Brake · F Horn · Z Camera · E Exit`,
+      message: `Driving ${v.label} — W/S Drive · A/D Steer · Space Brake · X Horn · Z Camera · E Exit`,
     };
   }
 
@@ -377,10 +558,10 @@ export class DrivableVehicleSystem {
     const fwdZ = Math.cos(v.yaw);
 
     const candidates: [number, number][] = [
-      [v.x - rightX * sideDist, v.z - rightZ * sideDist], // left side
-      [v.x + rightX * sideDist, v.z + rightZ * sideDist], // right side
-      [v.x - fwdX * (sideDist + 0.4), v.z - fwdZ * (sideDist + 0.4)], // rear
-      [v.x + fwdX * (sideDist + 0.4), v.z + fwdZ * (sideDist + 0.4)], // front
+      [v.x - rightX * sideDist, v.z - rightZ * sideDist],
+      [v.x + rightX * sideDist, v.z + rightZ * sideDist],
+      [v.x - fwdX * (sideDist + 0.4), v.z - fwdZ * (sideDist + 0.4)],
+      [v.x + fwdX * (sideDist + 0.4), v.z + fwdZ * (sideDist + 0.4)],
     ];
 
     let exitX = candidates[0][0];
@@ -398,6 +579,7 @@ export class DrivableVehicleSystem {
     v.occupiedByPlayer = false;
     v.speed = 0;
     v.leanAngle = 0;
+    v.brakeLightOn = false;
     const label = v.label;
     this.activeVehicleId = null;
 
@@ -427,12 +609,85 @@ export class DrivableVehicleSystem {
     return false;
   }
 
+  private computeTrafficDesiredSpeed(
+    v: DrivableVehicleState,
+    fwdX: number,
+    fwdZ: number,
+    signalTimeSec: number,
+    pedestrians: readonly { x: number; z: number }[] | undefined,
+  ): number {
+    let desired = v.trafficCruiseSpeed;
+    const isEw = Math.abs(fwdX) >= Math.abs(fwdZ);
+    const phase = getTrafficSignalPhase(signalTimeSec);
+    const signalState = isEw ? phase.ew : phase.ns;
+
+    // 1. Intersection Traffic Light Check
+    if (signalState !== 'green') {
+      const stopMin = 2.6;
+      const stopMax = 9.5 + v.radius;
+      for (const inter of CITY_INTERSECTIONS) {
+        if (!inter.hasSignal) continue;
+        const dx = inter.x - v.x;
+        const dz = inter.z - v.z;
+        const along = dx * fwdX + dz * fwdZ;
+        if (along > stopMin && along < stopMax) {
+          const lateral = Math.abs(dx * -fwdZ + dz * fwdX);
+          if (lateral < 4.4) {
+            desired = 0;
+            break;
+          }
+        }
+      }
+    }
+
+    // 2. Yield to Crosswalk / Street Pedestrians Ahead
+    if (desired > 0 && pedestrians && pedestrians.length > 0) {
+      const lookAhead = 7.5 + v.radius;
+      for (const p of pedestrians) {
+        const dx = p.x - v.x;
+        const dz = p.z - v.z;
+        const along = dx * fwdX + dz * fwdZ;
+        if (along > 0.4 && along < lookAhead) {
+          const lateral = Math.abs(dx * -fwdZ + dz * fwdX);
+          if (lateral < v.radius + 1.35) {
+            desired = 0;
+            break;
+          }
+        }
+      }
+    }
+
+    // 3. Lead-Vehicle Following / Safe Braking Gap (only yield to vehicles blocking this driving lane)
+    if (desired > 0) {
+      for (const other of this.vehicles.values()) {
+        if (other.id === v.id) continue;
+        const dx = other.x - v.x;
+        const dz = other.z - v.z;
+        const along = dx * fwdX + dz * fwdZ;
+        const minGap = v.radius + other.radius + 4.8;
+        if (along > 0.2 && along < minGap) {
+          const lateral = Math.abs(dx * -fwdZ + dz * fwdX);
+          const laneTol = other.isTraffic || other.occupiedByPlayer
+            ? Math.min(2.05, (v.radius + other.radius) * 0.72)
+            : 1.35;
+          if (lateral < laneTol) {
+            desired = 0;
+            break;
+          }
+        }
+      }
+    }
+
+    return desired;
+  }
+
   public update(
     dt: number,
     playerInput: VehicleControlInput | null,
     collision: VehicleCollisionQuery,
   ): void {
     const stepDt = Math.max(0.001, Math.min(dt, 0.08));
+    this.simTimeSec = collision.simTimeSec ?? (this.simTimeSec + stepDt);
     const bounds = collision.bounds ?? OPEN_WORLD_BOUNDS;
 
     for (const v of this.vehicles.values()) {
@@ -447,7 +702,9 @@ export class DrivableVehicleSystem {
           const decel = spec.brakeDecel * stepDt;
           if (Math.abs(v.speed) <= decel) v.speed = 0;
           else v.speed -= Math.sign(v.speed) * decel;
+          v.brakeLightOn = true;
         } else if (Math.abs(throttle) > 0.02) {
+          v.brakeLightOn = throttle < 0;
           if (throttle > 0) {
             if (v.speed < 0) v.speed += spec.brakeDecel * stepDt;
             else v.speed = Math.min(topSpeed, v.speed + throttle * spec.accel * stepDt);
@@ -456,21 +713,18 @@ export class DrivableVehicleSystem {
             else v.speed = Math.max(-spec.maxReverseSpeed, v.speed + throttle * spec.accel * 0.72 * stepDt);
           }
         } else {
-          // Smooth rolling drag
+          v.brakeLightOn = false;
           v.speed *= Math.exp(-spec.coastDrag * stepDt);
           if (Math.abs(v.speed) < 0.05) v.speed = 0;
         }
 
-        // Steering only turns vehicle when rolling (or subtle pivot for cycles/scooters)
         const speedNorm = Math.min(1, Math.abs(v.speed) / 3.5);
         const turnSign = v.speed >= -0.1 ? 1 : -1;
-        // Negative steer input (A = left) increases yaw (+CCW around Y); D (+1 right) decreases yaw
         v.yaw -= v.steerInput * spec.turnRate * speedNorm * turnSign * stepDt;
 
-        // Subtle motorcycle/scooter/bicycle lean into turns
         const targetLean =
-          v.kind === 'auto'
-            ? -v.steerInput * speedNorm * 0.05
+          v.kind === 'auto' || v.kind === 'mini_truck' || v.kind === 'city_bus'
+            ? -v.steerInput * speedNorm * 0.04
             : -v.steerInput * speedNorm * 0.18;
         v.leanAngle += (targetLean - v.leanAngle) * Math.min(1, 9 * stepDt);
 
@@ -496,7 +750,6 @@ export class DrivableVehicleSystem {
         }
 
         if (collision.isBlockedAt?.(nx, nz, v.radius)) {
-          // Slide cleanly along X or Z independently if open-world city grid blocks diagonal
           const canX = !collision.isBlockedAt(nx, v.z, v.radius);
           const canZ = !collision.isBlockedAt(v.x, nz, v.radius);
           if (canX) nz = v.z;
@@ -523,15 +776,47 @@ export class DrivableVehicleSystem {
           v.y += (gy - v.y) * Math.min(1, 14 * stepDt);
         }
       } else if (v.isTraffic) {
-        // Cruise smoothly along Coimbatore avenue + canal boulevard (-32 .. +138)
-        v.x += v.trafficDir * v.trafficCruiseSpeed * stepDt;
-        if (v.trafficDir === 1 && v.x > 136) v.x = -34;
-        if (v.trafficDir === -1 && v.x < -34) v.x = 136;
-        v.z = v.trafficLaneZ;
-        v.yaw = v.trafficDir === 1 ? Math.PI / 2 : -Math.PI / 2;
-        v.wheelSpin += (v.trafficCruiseSpeed * stepDt) / 0.24;
+        const route = TRAFFIC_LOOPS[v.trafficRouteIdx % TRAFFIC_LOOPS.length];
+        const targetPt = route[v.trafficTargetWaypointIdx % route.length];
+        const dx = targetPt.x - v.x;
+        const dz = targetPt.z - v.z;
+        const distToPt = Math.hypot(dx, dz);
+
+        if (distToPt < 2.2) {
+          v.trafficTargetWaypointIdx = (v.trafficTargetWaypointIdx + 1) % route.length;
+        }
+
+        const nextPt = route[v.trafficTargetWaypointIdx % route.length];
+        const tdx = nextPt.x - v.x;
+        const tdz = nextPt.z - v.z;
+        const targetYaw = Math.atan2(tdx, tdz);
+        v.yaw = lerpAngle(v.yaw, targetYaw, 5.5 * stepDt);
+
+        const fwdX = Math.sin(v.yaw);
+        const fwdZ = Math.cos(v.yaw);
+        const desiredSpeed = this.computeTrafficDesiredSpeed(
+          v,
+          fwdX,
+          fwdZ,
+          this.simTimeSec,
+          collision.pedestrians,
+        );
+
+        const rate = desiredSpeed < v.speed ? 14.0 : 5.5;
+        if (desiredSpeed < v.speed - 0.1) {
+          v.speed = Math.max(desiredSpeed, v.speed - rate * stepDt);
+          v.brakeLightOn = true;
+        } else {
+          v.speed = Math.min(desiredSpeed, v.speed + rate * stepDt);
+          v.brakeLightOn = desiredSpeed < 0.2;
+        }
+
+        const stepDist = v.speed * stepDt;
+        v.x += fwdX * stepDist;
+        v.z += fwdZ * stepDist;
+        v.wheelSpin += stepDist / 0.24;
         if (v.kind === 'cycle') {
-          v.pedalPhase += stepDt * v.trafficCruiseSpeed * 2.6;
+          v.pedalPhase += stepDist * 2.6;
         }
         if (collision.sampleGroundY) {
           v.y = collision.sampleGroundY(v.x, v.z);
