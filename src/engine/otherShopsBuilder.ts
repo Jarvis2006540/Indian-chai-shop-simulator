@@ -1,10 +1,17 @@
 import * as THREE from 'three';
+import { isInProximityRange, sampleCityGroundElevation } from '../core/cityMapLayout';
 import {
   OTHER_SHOP_DEFINITIONS,
   type OtherShopDefinition,
   type OtherShopId,
   type OtherShopsSystem,
 } from '../core/otherShops';
+import { resolveQualityProfile, type QualityProfile } from '../core/qualitySettings';
+import {
+  animateArticulatedHuman,
+  createArticulatedHuman,
+  type ArticulatedHumanInstance,
+} from './articulatedHumanRig';
 import {
   animateRealCharacter,
   type CharacterModelKey,
@@ -16,9 +23,14 @@ import type { ProceduralTextureSet } from './textures';
 
 interface OwnerVisual {
   shopDef: OtherShopDefinition;
+  shopGroup: THREE.Group;
+  interiorGroup: THREE.Group;
+  hingedDoorPivot: THREE.Group | null;
+  roofMesh: THREE.Mesh;
   root: THREE.Group;
-  fallbackBody: THREE.Group;
+  articulatedChar: ArticulatedHumanInstance;
   realChar: RealCharacterInstance | null;
+  mixamoRequested: boolean;
   proxyMesh: THREE.Mesh;
   ringMesh: THREE.Mesh;
   signTex: THREE.CanvasTexture;
@@ -28,7 +40,7 @@ interface ResidentVisual {
   id: string;
   modelKey: CharacterModelKey;
   root: THREE.Group;
-  fallbackBody: THREE.Group;
+  articulatedChar: ArticulatedHumanInstance;
   realChar: RealCharacterInstance | null;
   parcelMesh: THREE.Mesh;
 }
@@ -192,9 +204,39 @@ export class OtherShopsVisuals {
     rightWall.receiveShadow = true;
     shopGroup.add(backWall, leftWall, rightWall);
 
-    // Wide open front doorway (3.6m wide entrance in center so player walks right in!)
-    const jambW = (w - 3.6) / 2;
-    if (jambW > 0.2) {
+    // Glazed Display Front (wide 3.6m center doorway + glazed showcase windows when jambs permit)
+    const doorHalf = 1.8;
+    const jambW = (w - doorHalf * 2) / 2;
+    const glassMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xd9eef8,
+        roughness: 0.12,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.3,
+        depthWrite: false,
+      }),
+    );
+    if (jambW > 0.9) {
+      for (const side of [-1, 1] as const) {
+        const cx = side * (hw - jambW / 2);
+        const sill = new THREE.Mesh(this.tg(new THREE.BoxGeometry(jambW, 1.05, 0.24)), wallMat);
+        sill.position.set(cx, 0.525, hd - 0.12);
+        sill.castShadow = true;
+        sill.receiveShadow = true;
+        const innerPost = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.18, h - 1.05, 0.24)), woodMat);
+        innerPost.position.set(side * (doorHalf + 0.09), 1.05 + (h - 1.05) / 2, hd - 0.12);
+        const outerPost = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.22, h - 1.05, 0.24)), wallMat);
+        outerPost.position.set(side * (hw - 0.11), 1.05 + (h - 1.05) / 2, hd - 0.12);
+        const paneW = Math.max(0.3, jambW - 0.42);
+        const paneH = h - 2.15;
+        const pane = new THREE.Mesh(this.tg(new THREE.BoxGeometry(paneW, paneH, 0.04)), glassMat);
+        pane.position.set(cx, 1.05 + paneH / 2, hd - 0.12);
+        const mullion = new THREE.Mesh(this.tg(new THREE.BoxGeometry(paneW, 0.05, 0.08)), trimMat);
+        mullion.position.set(cx, 1.05 + paneH * 0.52, hd - 0.12);
+        shopGroup.add(sill, innerPost, outerPost, pane, mullion);
+      }
+    } else if (jambW > 0.2) {
       const leftJamb = new THREE.Mesh(this.tg(new THREE.BoxGeometry(jambW, h, 0.24)), wallMat);
       leftJamb.position.set(-hw + jambW / 2, h / 2, hd - 0.12);
       leftJamb.castShadow = true;
@@ -203,6 +245,20 @@ export class OtherShopsVisuals {
       rightJamb.castShadow = true;
       shopGroup.add(leftJamb, rightJamb);
     }
+
+    // Hinged Wooden & Glass Entrance Door held welcomingly open along left jamb
+    const hingedDoorPivot = new THREE.Group();
+    hingedDoorPivot.position.set(-doorHalf + 0.04, 0, hd - 0.12);
+    hingedDoorPivot.rotation.y = -Math.PI * 0.46;
+    const doorFrame = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.02, 2.35, 0.06)), woodMat);
+    doorFrame.position.set(0.51, 1.18, 0);
+    const doorPane = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.74, 1.25, 0.03)), glassMat);
+    doorPane.position.set(0.51, 1.48, 0);
+    const doorHandle = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.05, 0.26, 0.12)), brassMat);
+    doorHandle.position.set(0.9, 1.08, 0);
+    hingedDoorPivot.add(doorFrame, doorPane, doorHandle);
+    shopGroup.add(hingedDoorPivot);
+
     const frontHeader = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w, 1.05, 0.24)), wallMat);
     frontHeader.position.set(0, h - 0.525, hd - 0.12);
     frontHeader.castShadow = true;
@@ -219,6 +275,26 @@ export class OtherShopsVisuals {
     signFace.position.set(0, 3.45, hd + 0.04);
     shopGroup.add(signFace);
 
+    // Proximity-streamed detailed interior group
+    const interiorGroup = new THREE.Group();
+    interiorGroup.name = `${def.id}_Interior`;
+    shopGroup.add(interiorGroup);
+
+    // Interior Warm Ceiling Tube Fixture (emissive glow without spawning extra dynamic point lights)
+    const ceilingTube = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(Math.min(w - 1.8, 2.8), 0.07, 0.12)),
+      this.tm(
+        new THREE.MeshStandardMaterial({
+          color: 0xfff5dc,
+          emissive: 0xffe4ad,
+          emissiveIntensity: 0.72,
+          roughness: 0.3,
+        }),
+      ),
+    );
+    ceilingTube.position.set(0, h - 0.16, 0);
+    interiorGroup.add(ceilingTube);
+
     // Shopkeeper Counter (inside shop, facing front entrance)
     const counterW = Math.min(w - 2.2, 3.6);
     const counterBody = new THREE.Mesh(this.tg(new THREE.BoxGeometry(counterW, 0.9, 0.85)), woodMat);
@@ -231,12 +307,12 @@ export class OtherShopsVisuals {
     counterTop.receiveShadow = true;
     const cashBox = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.36, 0.14, 0.4)), brassMat);
     cashBox.position.set(counterW * 0.3, 1.03, -0.35);
-    shopGroup.add(counterBody, counterTop, cashBox);
+    interiorGroup.add(counterBody, counterTop, cashBox);
 
     // Back wall storage shelves stocked with real product packs
     const shelfUnit = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w - 1.6, 2.1, 0.48)), woodMat);
     shelfUnit.position.set(0, 1.05, -hd + 0.55);
-    shopGroup.add(shelfUnit);
+    interiorGroup.add(shelfUnit);
 
     const productFiles = [
       '/models/textures/products/parle_g.jpg',
@@ -252,7 +328,39 @@ export class OtherShopsVisuals {
         this.tm(new THREE.MeshStandardMaterial({ color: 0xffffff, map: tex, roughness: 0.45 })),
       );
       box.position.set(-1.35 + i * 0.9, 1.65, -hd + 0.62);
-      shopGroup.add(box);
+      interiorGroup.add(box);
+    }
+
+    // Shop-specific custom interior props (weighing scale, glass snack case, idli steamer, milk crates)
+    if (def.id === 'shop_kirana' || def.id === 'shop_depot') {
+      const scaleBase = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.28, 0.08, 0.24)), brassMat);
+      scaleBase.position.set(0.18, 1.0, -0.2);
+      const scaleTray = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.14, 0.11, 0.04, 10)), counterTopMat);
+      scaleTray.position.set(0.18, 1.09, -0.2);
+      const sackMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xc29e69, roughness: 0.92 }));
+      const sack = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.26, 0.3, 0.56, 8)), sackMat);
+      sack.position.set(hw - 0.8, 0.28, -hd + 1.0);
+      interiorGroup.add(scaleBase, scaleTray, sack);
+    }
+
+    if (def.id === 'shop_tiffin' || def.id === 'shop_rival') {
+      const steamer = new THREE.Mesh(
+        this.tg(new THREE.CylinderGeometry(0.22, 0.22, 0.38, 12)),
+        this.tm(new THREE.MeshStandardMaterial({ color: 0xcfd6dc, metalness: 0.72, roughness: 0.26 })),
+      );
+      steamer.position.set(0.35, 1.15, -0.35);
+      const snackCase = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.9, 0.44, 0.42)), glassMat);
+      snackCase.position.set(-counterW * 0.26, 1.18, -0.18);
+      interiorGroup.add(steamer, snackCase);
+    }
+
+    if (def.id === 'shop_dairy') {
+      const crateMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x2c6eb5, roughness: 0.7 }));
+      for (let cy = 0; cy < 2; cy++) {
+        const crate = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.46, 0.28, 0.36)), crateMat);
+        crate.position.set(hw - 0.75, 0.14 + cy * 0.29, -hd + 1.1);
+        interiorGroup.add(crate);
+      }
     }
 
     // Real 3D GLB Props inside each other shop depending on shop type
@@ -260,7 +368,7 @@ export class OtherShopsVisuals {
       const cash = this.assets.instantiateStaticModel('rupees', { targetMaxDim: 0.22 });
       if (cash) {
         cash.position.set(counterW * 0.12, 0.96, -0.25);
-        shopGroup.add(cash);
+        interiorGroup.add(cash);
       }
     });
 
@@ -277,7 +385,7 @@ export class OtherShopsVisuals {
               m.depthWrite = false;
             }
           });
-          shopGroup.add(fridge);
+          interiorGroup.add(fridge);
         }
       });
     }
@@ -287,14 +395,14 @@ export class OtherShopsVisuals {
         const boiler = this.assets.instantiateStaticModel('tea_boiler', { targetHeight: 0.9 });
         if (boiler) {
           boiler.position.set(-0.65, 0.96, -0.35);
-          shopGroup.add(boiler);
+          interiorGroup.add(boiler);
         }
       });
       this.whenReady('lpg_cylinder', () => {
         const cyl = this.assets.instantiateStaticModel('lpg_cylinder', { targetHeight: 0.66 });
         if (cyl) {
           cyl.position.set(1.2, 0.01, -1.6);
-          shopGroup.add(cyl);
+          interiorGroup.add(cyl);
         }
       });
     }
@@ -304,14 +412,14 @@ export class OtherShopsVisuals {
         const sugar = this.assets.instantiateStaticModel('sugar_bowl', { targetHeight: 0.2 });
         if (sugar) {
           sugar.position.set(-0.55, 0.96, -0.3);
-          shopGroup.add(sugar);
+          interiorGroup.add(sugar);
         }
       });
       this.whenReady('wafers', () => {
         const bags = this.assets.instantiateNormalizedParts('wafers', 3, 0.26);
         bags.forEach((bag, idx) => {
           bag.position.set(-0.1 + idx * 0.22, 0.96, -0.2);
-          shopGroup.add(bag);
+          interiorGroup.add(bag);
         });
       });
     }
@@ -366,8 +474,14 @@ export class OtherShopsVisuals {
     ownerRoot.rotation.y = def.facingYaw;
     this.group.add(ownerRoot);
 
-    const fallback = this.createSimpleNpcMesh(def.themeColorHex);
-    ownerRoot.add(fallback);
+    const articulatedChar = createArticulatedHuman({
+      targetHeight: 1.72,
+      shirtColor: new THREE.Color(def.themeColorHex).getHex(),
+      accessory: def.id === 'shop_rival' || def.id === 'shop_tiffin' ? 'apron' : 'none',
+      accessoryColor: 0xf4ead6,
+      seed: def.centerX + def.centerZ,
+    });
+    ownerRoot.add(articulatedChar.root);
 
     const proxy = new THREE.Mesh(
       this.tg(new THREE.CylinderGeometry(0.65, 0.65, 1.9, 10)),
@@ -406,40 +520,22 @@ export class OtherShopsVisuals {
 
     const ownerVis: OwnerVisual = {
       shopDef: def,
+      shopGroup,
+      interiorGroup,
+      hingedDoorPivot,
+      roofMesh: roof,
       root: ownerRoot,
-      fallbackBody: fallback,
+      articulatedChar,
       realChar: null,
+      mixamoRequested: false,
       proxyMesh: proxy,
       ringMesh: ring,
       signTex,
     };
     this.owners.set(def.id, ownerVis);
-
-    this.whenReady(def.ownerModel, () => {
-      const charInst = this.assets.instantiateCharacter(def.ownerModel, 1.72, true);
-      if (charInst) {
-        ownerVis.realChar = charInst;
-        fallback.visible = false;
-        ownerRoot.add(charInst.root);
-      }
-    });
   }
 
-  private createSimpleNpcMesh(colorHex: string | number): THREE.Group {
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(
-      this.tg(new THREE.CapsuleGeometry(0.18, 0.55, 4, 8)),
-      this.tm(new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.8 })),
-    );
-    body.position.y = 0.92;
-    const head = new THREE.Mesh(
-      this.tg(new THREE.SphereGeometry(0.13, 10, 8)),
-      this.tm(new THREE.MeshStandardMaterial({ color: 0xb3764d, roughness: 0.72 })),
-    );
-    head.position.y = 1.56;
-    g.add(body, head);
-    return g;
-  }
+  private static readonly FALLBACK_QUALITY = resolveQualityProfile('balanced', { isSoftwareGl: false });
 
   public sync(
     sys: OtherShopsSystem,
@@ -447,12 +543,66 @@ export class OtherShopsVisuals {
     playerX: number,
     playerZ: number,
     tSec: number,
+    qualityProfile: QualityProfile = OtherShopsVisuals.FALLBACK_QUALITY,
   ): void {
-    // 1. Update Shop Owner animations & focus rings
+    // 1. Update Shop visibility, proximity interior streaming, doors & Owner animations
     for (const [shopId, vis] of this.owners.entries()) {
       const st = sys.getShopState(shopId);
+      const nearView = isInProximityRange(
+        playerX,
+        playerZ,
+        vis.shopDef.centerX,
+        vis.shopDef.centerZ,
+        qualityProfile.viewDistance + 12,
+      );
+      vis.shopGroup.visible = nearView;
+      vis.root.visible = nearView;
+      vis.ringMesh.visible = nearView;
+      if (!nearView) continue;
+
+      const nearInterior = isInProximityRange(
+        playerX,
+        playerZ,
+        vis.shopDef.centerX,
+        vis.shopDef.centerZ,
+        qualityProfile.interiorStreamDistance,
+      );
+      vis.interiorGroup.visible = nearInterior;
+      vis.roofMesh.castShadow = qualityProfile.shadowsEnabled;
+
+      if (vis.hingedDoorPivot) {
+        const doorTargetYaw = isInProximityRange(
+          playerX,
+          playerZ,
+          vis.shopDef.centerX,
+          vis.shopDef.centerZ,
+          6.0,
+        )
+          ? -Math.PI * 0.56
+          : -Math.PI * 0.44;
+        vis.hingedDoorPivot.rotation.y += (doorTargetYaw - vis.hingedDoorPivot.rotation.y) * 0.1;
+      }
+
       const isFocused = focusedShopId === shopId;
       (vis.ringMesh.material as THREE.MeshBasicMaterial).opacity = isFocused ? 0.75 : 0;
+
+      // Lazy Mixamo upgrade only when enabled by quality preset and player is within view
+      if (qualityProfile.useMixamoCharacterGlbs && !vis.mixamoRequested && nearInterior) {
+        vis.mixamoRequested = true;
+        this.whenReady(vis.shopDef.ownerModel, () => {
+          const charInst = this.assets.instantiateCharacter(vis.shopDef.ownerModel, 1.72, true);
+          if (charInst) {
+            vis.realChar = charInst;
+            vis.root.add(charInst.root);
+          }
+        });
+      }
+
+      const useReal = qualityProfile.useMixamoCharacterGlbs && vis.realChar !== null;
+      if (vis.realChar) {
+        vis.realChar.root.visible = useReal;
+      }
+      vis.articulatedChar.root.visible = !useReal;
 
       // Owner turns politely toward nearby player or visitor
       const distPlayer = Math.hypot(playerX - vis.shopDef.ownerX, playerZ - vis.shopDef.ownerZ);
@@ -462,7 +612,7 @@ export class OtherShopsVisuals {
       }
       vis.root.rotation.y += (targetYaw - vis.root.rotation.y) * 0.08;
 
-      if (vis.realChar) {
+      if (useReal && vis.realChar) {
         animateRealCharacter(vis.realChar, {
           isMoving: false,
           walkCycle: 0,
@@ -472,47 +622,80 @@ export class OtherShopsVisuals {
           workingAction: st?.ownerAction ?? 'idle',
           seed: vis.shopDef.centerX,
         });
+      } else {
+        animateArticulatedHuman(vis.articulatedChar, {
+          isMoving: false,
+          walkCycle: 0,
+          tSec,
+          workingAction: st?.ownerAction ?? 'idle',
+          talking: distPlayer < 4.5,
+          seed: vis.shopDef.centerX,
+        });
       }
     }
 
-    // 2. Sync Roaming Neighborhood Pedestrian NPCs visiting the other shops
-    for (const res of sys.getResidents()) {
+    // 2. Sync Roaming Neighborhood Pedestrian NPCs visiting the other shops (capped by quality preset)
+    const residents = sys.getResidents();
+    const residentCap = qualityProfile.tier === 'potato' ? Math.min(3, qualityProfile.maxPedestrians) : residents.length;
+    for (let i = 0; i < residents.length; i++) {
+      const res = residents[i];
       let rv = this.residents.get(res.id);
       if (!rv) {
         const root = new THREE.Group();
-        const fallback = this.createSimpleNpcMesh(0x4f738a);
+        const articulatedChar = createArticulatedHuman({
+          targetHeight: 1.68,
+          accessory: i % 2 === 0 ? 'bag' : 'none',
+          seed: (i + 1) * 19,
+        });
         const parcel = new THREE.Mesh(
           this.tg(new THREE.BoxGeometry(0.18, 0.16, 0.14)),
           this.tm(new THREE.MeshStandardMaterial({ color: 0xc99c62, roughness: 0.85 })),
         );
         parcel.position.set(0.22, 0.92, 0.18);
-        root.add(fallback, parcel);
+        root.add(articulatedChar.root, parcel);
         this.group.add(root);
         rv = {
           id: res.id,
           modelKey: res.modelKey,
           root,
-          fallbackBody: fallback,
+          articulatedChar,
           realChar: null,
           parcelMesh: parcel,
         };
         this.residents.set(res.id, rv);
       }
 
-      if (!rv.realChar && this.assets.isLoaded(rv.modelKey)) {
+      const dist = Math.hypot(res.x - playerX, res.z - playerZ);
+      const visible = i < residentCap && dist <= qualityProfile.viewDistance;
+      rv.root.visible = visible;
+      if (!visible) continue;
+
+      if (
+        qualityProfile.useMixamoCharacterGlbs &&
+        !rv.realChar &&
+        dist < 36 &&
+        this.assets.isLoaded(rv.modelKey)
+      ) {
         const inst = this.assets.instantiateCharacter(rv.modelKey, 1.7, true);
         if (inst) {
           rv.realChar = inst;
-          rv.fallbackBody.visible = false;
           rv.root.add(inst.root);
         }
       }
 
-      rv.root.position.set(res.x, res.z > 13.0 ? 0.04 : -0.01, res.z);
+      const useReal = qualityProfile.useMixamoCharacterGlbs && rv.realChar !== null && dist < 38;
+      if (rv.realChar) {
+        rv.realChar.root.visible = useReal;
+      }
+      rv.articulatedChar.root.visible = !useReal;
+      rv.articulatedChar.castShadow(qualityProfile.shadowsEnabled);
+
+      const groundY = sampleCityGroundElevation(res.x, res.z);
+      rv.root.position.set(res.x, groundY, res.z);
       rv.root.rotation.y = res.yaw;
       rv.parcelMesh.visible = res.holdingParcel;
 
-      if (rv.realChar) {
+      if (useReal && rv.realChar) {
         animateRealCharacter(rv.realChar, {
           isMoving: res.state === 'Walking',
           walkCycle: res.walkCycle,
@@ -521,6 +704,16 @@ export class OtherShopsVisuals {
           sipping: false,
           workingAction: res.state === 'Shopping' ? 'serve' : 'idle',
           seed: res.x,
+        });
+      } else {
+        animateArticulatedHuman(rv.articulatedChar, {
+          isMoving: res.state === 'Walking',
+          walkCycle: res.walkCycle,
+          tSec,
+          workingAction: res.state === 'Shopping' ? 'serve' : 'idle',
+          talking: res.state === 'Shopping',
+          carryingBag: res.holdingParcel,
+          seed: i * 17,
         });
       }
     }
