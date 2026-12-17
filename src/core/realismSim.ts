@@ -5,11 +5,15 @@ export type SurfaceMaterial = 'tile' | 'veranda' | 'asphalt' | 'alley';
 export interface AtmosphericSkyParams {
   sunElevationDeg: number;
   sunAzimuthDeg: number;
+  moonElevationDeg: number;
+  moonAzimuthDeg: number;
+  starIntensity: number;
   turbidity: number;
   rayleigh: number;
   mieCoefficient: number;
   mieDirectionalG: number;
   exposure: number;
+  skyColorHex: number;
   fogColorHex: number;
   sunColorHex: number;
   sunIntensity: number;
@@ -99,58 +103,100 @@ export function computeAtmosphericSkyParams(
   minuteOfDay: number,
   weatherCondition: WeatherConditionId = 'clear_sun',
 ): AtmosphericSkyParams {
+  const m = ((minuteOfDay % 1440) + 1440) % 1440;
   // Day arc runs 6:00 AM (360) -> 7:00 PM (1140)
-  const dayT = clamp((minuteOfDay - 360) / 780, 0, 1);
-  const sunArc = Math.sin(dayT * Math.PI); // 0 at dawn/dusk, 1 at solar noon
+  const isDaytimeWindow = m >= 360 && m <= 1140;
+  const dayT = isDaytimeWindow ? clamp((m - 360) / 780, 0, 1) : m < 360 ? 0 : 1;
+  const sunArc = isDaytimeWindow ? Math.sin(dayT * Math.PI) : 0;
+
+  // Continuous night factor: 0 during sunlit day, ramps across dusk/dawn, 1 through night (19:30..05:30)
+  let nightFactor = 0;
+  if (m >= 1110) {
+    nightFactor = clamp((m - 1110) / 60, 0, 1); // 18:30 -> 19:30 fade to night
+  } else if (m < 330) {
+    nightFactor = 1; // Midnight -> 05:30 AM full night
+  } else if (m < 390) {
+    nightFactor = 1 - clamp((m - 330) / 60, 0, 1); // 05:30 -> 06:30 dawn fade
+  }
+
+  // Night arc progresses smoothly from 19:00 (1140) across midnight to 06:00 (360)
+  const minsSinceSunset = m >= 1140 ? m - 1140 : m + (1440 - 1140);
+  const nightT = clamp(minsSinceSunset / 660, 0, 1);
+  const moonArc = Math.sin(nightT * Math.PI);
+  const moonElevationDeg = lerp(8, 46, moonArc);
+  const moonAzimuthDeg = lerp(95, 265, nightT);
+
   const sunElevationDeg = lerp(3.5, 58, Math.pow(sunArc, 0.85));
-  // East -> South -> West across the Coimbatore street front (z > 0)
   const sunAzimuthDeg = lerp(115, 245, dayT);
 
   const isRain = weatherCondition === 'monsoon_drizzle';
   const isMist = weatherCondition === 'nilgiri_mist';
   const overcast = isRain ? 0.65 : isMist ? 0.35 : 0;
 
+  const starIntensity = clamp((nightFactor - 0.1) / 0.65, 0, 1) * (1 - overcast * 0.72);
+
   // Dawn/dusk golden warmth vs crisp midday blue
-  const goldenFactor = clamp(1 - sunArc * 1.9, 0, 1);
+  const goldenFactor = isDaytimeWindow ? clamp(1 - sunArc * 1.9, 0, 1) : 0.4;
 
   const turbidity = lerp(3.2, 8.8, Math.max(goldenFactor * 0.75, overcast));
   const rayleigh = lerp(1.65, 2.85, goldenFactor) * (1 - overcast * 0.45);
   const mieCoefficient = lerp(0.0045, 0.016, Math.max(goldenFactor * 0.8, overcast));
   const mieDirectionalG = lerp(0.76, 0.9, goldenFactor);
 
-  // Horizon fog blends seamlessly with physical Sky lower hemisphere
+  // Horizon fog & sky dome tints transition cleanly across 24 hours
   const dawnFog = 0xe7b98c;
   const noonFog = 0xc5daf0;
   const rainFog = 0x8d9aa6;
   const duskFog = 0x5c5b75;
+  const nightFog = 0x162138;
+
   let fogColorHex =
     dayT > 0.78
       ? lerpColorHex(dawnFog, duskFog, (dayT - 0.78) / 0.22)
       : lerpColorHex(dawnFog, noonFog, clamp(sunArc * 1.35, 0, 1));
+  if (nightFactor > 0) {
+    fogColorHex = lerpColorHex(fogColorHex, nightFog, nightFactor);
+  }
   if (overcast > 0) {
-    fogColorHex = lerpColorHex(fogColorHex, rainFog, overcast * 0.75);
+    fogColorHex = lerpColorHex(fogColorHex, isDaytimeWindow ? rainFog : 0x1b2432, overcast * 0.75);
   }
 
-  const sunColorHex = lerpColorHex(0xffc98b, 0xfff5e4, clamp(sunArc * 1.3, 0, 1));
-  const sunIntensity = lerp(0.68, 1.52, sunArc) * (1 - overcast * 0.45);
+  const daySkyHex = lerpColorHex(0x88b4dc, 0x62a8e8, clamp(sunArc * 1.3, 0, 1));
+  const skyColorHex = nightFactor > 0 ? lerpColorHex(daySkyHex, 0x0b1324, nightFactor) : daySkyHex;
 
-  const hemiSkyHex = lerpColorHex(0xdcb89a, 0xa8d0f5, clamp(sunArc * 1.25, 0, 1));
-  const hemiGroundHex = lerpColorHex(0x6e4a2f, 0x876749, sunArc);
-  const hemiIntensity = lerp(0.36, 0.58, sunArc) * (1 - overcast * 0.18);
+  const daySunColor = lerpColorHex(0xffc98b, 0xfff5e4, clamp(sunArc * 1.3, 0, 1));
+  const moonLightColor = 0x99b8ef;
+  const sunColorHex = lerpColorHex(daySunColor, moonLightColor, nightFactor);
 
-  const exposure = lerp(0.76, 0.88, sunArc) * (1 - overcast * 0.06);
-  const indoorWarmthFactor = clamp(1 - sunArc * 1.35 + overcast * 0.4, 0.2, 1.0);
-  const dayBirdMix = clamp(sunArc * 1.25, 0, 1) * (1 - overcast * 0.75);
-  const nightCricketMix = clamp(1 - sunArc * 2.2, 0, 1);
+  const daySunIntensity = lerp(0.68, 1.52, sunArc) * (1 - overcast * 0.45);
+  const moonIntensity = lerp(0.28, 0.44, moonArc) * (1 - overcast * 0.35);
+  const sunIntensity = lerp(daySunIntensity, moonIntensity, nightFactor);
+
+  const dayHemiSky = lerpColorHex(0xdcb89a, 0xa8d0f5, clamp(sunArc * 1.25, 0, 1));
+  const dayHemiGround = lerpColorHex(0x6e4a2f, 0x876749, sunArc);
+  const hemiSkyHex = lerpColorHex(dayHemiSky, 0x456299, nightFactor);
+  const hemiGroundHex = lerpColorHex(dayHemiGround, 0x262d3a, nightFactor);
+  const dayHemiInt = lerp(0.36, 0.58, sunArc) * (1 - overcast * 0.18);
+  const hemiIntensity = lerp(dayHemiInt, 0.28, nightFactor);
+
+  const dayExposure = lerp(0.76, 0.88, sunArc) * (1 - overcast * 0.06);
+  const exposure = lerp(dayExposure, 0.64, nightFactor);
+  const indoorWarmthFactor = clamp(1 - sunArc * 1.35 + overcast * 0.4 + nightFactor * 0.4, 0.2, 1.0);
+  const dayBirdMix = clamp(sunArc * 1.25, 0, 1) * (1 - overcast * 0.75) * (1 - nightFactor);
+  const nightCricketMix = clamp(nightFactor * 0.9 + (1 - sunArc * 2.2) * 0.5, 0, 1);
 
   return {
     sunElevationDeg,
     sunAzimuthDeg,
+    moonElevationDeg,
+    moonAzimuthDeg,
+    starIntensity,
     turbidity,
     rayleigh,
     mieCoefficient,
     mieDirectionalG,
     exposure,
+    skyColorHex,
     fogColorHex,
     sunColorHex,
     sunIntensity,

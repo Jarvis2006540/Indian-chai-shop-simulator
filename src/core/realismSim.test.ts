@@ -59,3 +59,16 @@ test('computeBoilingAudioParams silences burner at flame 0 and ramps boil & sizz
   assert.ok(highBoil.boilGain > 0.025);
   assert.ok(highBoil.sizzleGain > 0.015);
 });
+
+test('computeAtmosphericSkyParams supports full 24h moonlight, starfield, and readable night lighting', () => {
+  const noon = computeAtmosphericSkyParams(750, 'clear_sun');
+  const lateNight = computeAtmosphericSkyParams(23 * 60 + 30, 'clear_sun');
+  const midnightPreDawn = computeAtmosphericSkyParams(2 * 60, 'clear_sun');
+
+  assert.equal(noon.starIntensity, 0);
+  assert.ok(lateNight.starIntensity >= 0.7, 'Stars should shine brightly at 11:30 PM');
+  assert.ok(midnightPreDawn.starIntensity >= 0.7, 'Stars should shine brightly at 02:00 AM');
+  assert.ok(lateNight.moonElevationDeg > 10, 'Moon should rise above horizon at night');
+  assert.ok(lateNight.hemiIntensity >= 0.2, 'Night ambient hemisphere must stay readable');
+  assert.ok(lateNight.exposure >= 0.56, 'Night exposure must keep city navigable');
+});

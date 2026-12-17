@@ -1219,6 +1219,15 @@ export class GameManager {
     this.setState('MainMenu');
   }
 
+  public setAfterHoursMode(enabled: boolean): void {
+    this.time.setAfterHoursMode(enabled);
+    this.events.publish('timeTick', this.time.getSnapshot());
+  }
+
+  public isAfterHoursMode(): boolean {
+    return this.time.isAfterHoursMode();
+  }
+
   public update(realDtSeconds: number): void {
     if (this.state !== 'Playing') return;
     const result = this.time.advance(realDtSeconds);

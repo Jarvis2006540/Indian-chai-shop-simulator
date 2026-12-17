@@ -58,6 +58,14 @@ test('GameTimeManager formats 12h time, computes day phases, and stops at closin
   assert.equal(closed, true);
   assert.equal(tm.getSnapshot().formattedTime, '10:00 PM');
   assert.equal(tm.getSnapshot().isShopOpen, false);
+
+  // After-Hours Free Roam lets time roll seamlessly past 10:00 PM and across midnight
+  tm.setAfterHoursMode(true);
+  assert.equal(tm.isAfterHoursMode(), true);
+  const rolled = tm.skipMinutes(150); // 10:00 PM + 2.5h = 12:30 AM next morning
+  assert.equal(rolled, false);
+  assert.equal(tm.getSnapshot().formattedTime, '12:30 AM');
+  assert.equal(tm.getSnapshot().day, 2);
 });
 
 test('GameManager enforces MainMenu -> Playing -> Paused -> GameOver state transitions', () => {

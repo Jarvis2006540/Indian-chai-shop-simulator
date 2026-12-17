@@ -34,6 +34,7 @@ export class GameTimeManager {
   private day: number;
   private minuteOfDay: number;
   private timeScale: number;
+  private afterHoursMode = false;
   private readonly config: ShopConfig;
 
   constructor(config: ShopConfig, initialDay = 1, initialMinuteOfDay?: number) {
@@ -70,6 +71,14 @@ export class GameTimeManager {
     this.minuteOfDay = this.clampMinute(minuteOfDay);
   }
 
+  public setAfterHoursMode(enabled: boolean): void {
+    this.afterHoursMode = enabled;
+  }
+
+  public isAfterHoursMode(): boolean {
+    return this.afterHoursMode;
+  }
+
   /**
    * Advances game time by real-world delta seconds (clamped for safety).
    * Returns { minuteChanged, reachedClosingTime } so GameManager can trigger end-of-day cleanly.
@@ -84,6 +93,19 @@ export class GameTimeManager {
     const closingMinute = this.config.closingHour * 60;
     const gameMinutesDelta = (dt / this.config.realSecondsPerGameMinute) * this.timeScale;
 
+    if (this.afterHoursMode) {
+      this.minuteOfDay += gameMinutesDelta;
+      while (this.minuteOfDay >= MINUTES_PER_DAY) {
+        this.minuteOfDay -= MINUTES_PER_DAY;
+        this.day += 1;
+      }
+      const newWholeMinute = Math.floor(this.minuteOfDay);
+      return {
+        minuteChanged: newWholeMinute !== prevWholeMinute,
+        reachedClosingTime: false,
+      };
+    }
+
     this.minuteOfDay = Math.min(closingMinute, this.minuteOfDay + gameMinutesDelta);
     const newWholeMinute = Math.floor(this.minuteOfDay);
 
@@ -94,8 +116,17 @@ export class GameTimeManager {
   }
 
   public skipMinutes(minutes: number): boolean {
+    const delta = Math.max(0, minutes);
+    if (this.afterHoursMode) {
+      this.minuteOfDay += delta;
+      while (this.minuteOfDay >= MINUTES_PER_DAY) {
+        this.minuteOfDay -= MINUTES_PER_DAY;
+        this.day += 1;
+      }
+      return false;
+    }
     const closingMinute = this.config.closingHour * 60;
-    this.minuteOfDay = Math.min(closingMinute, this.minuteOfDay + Math.max(0, minutes));
+    this.minuteOfDay = Math.min(closingMinute, this.minuteOfDay + delta);
     return this.minuteOfDay >= closingMinute;
   }
 
@@ -103,12 +134,14 @@ export class GameTimeManager {
     this.day += 1;
     this.minuteOfDay = this.config.openingHour * 60;
     this.timeScale = 1;
+    this.afterHoursMode = false;
   }
 
   public resetToDayOne(): void {
     this.day = 1;
     this.minuteOfDay = this.config.openingHour * 60;
     this.timeScale = 1;
+    this.afterHoursMode = false;
   }
 
   public getSnapshot(): TimeSnapshot {
