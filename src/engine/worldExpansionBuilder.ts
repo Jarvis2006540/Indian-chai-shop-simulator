@@ -6,6 +6,7 @@ import type {
   ShopBrandingConfig,
 } from '../core/construction';
 import type { DeliveryRiderAgent } from '../core/onlineDelivery';
+import { createArticulatedHuman, poseArticulatedDriver } from './articulatedHumanRig';
 import {
   EMPLOYEE_CHARACTER_MODELS,
   poseSeatedDriverCharacter,
@@ -16,6 +17,7 @@ import {
   type RealCharacterInstance,
   type SeatedVehicleKind,
 } from './assetLoader';
+import { mergeStaticMeshesWithVertexColors } from './meshBatcher';
 import type { ProceduralTextureSet } from './textures';
 
 const _rainMatrix = new THREE.Matrix4();
@@ -59,6 +61,7 @@ export class WorldExpansionVisuals {
 
   private readonly textures: ProceduralTextureSet;
   private readonly assets: RealAssetLibrary | null;
+  private readonly isLowPower: boolean;
   private readonly assetListeners: (() => void)[] = [];
   private readonly duskWindowMats: THREE.MeshStandardMaterial[] = [];
   private readonly cloudSprites: { sprite: THREE.Sprite; speed: number }[] = [];
@@ -66,9 +69,15 @@ export class WorldExpansionVisuals {
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
   private readonly disposableMats: THREE.Material[] = [];
 
-  constructor(parent: THREE.Group, textures: ProceduralTextureSet, assets?: RealAssetLibrary) {
+  constructor(
+    parent: THREE.Group,
+    textures: ProceduralTextureSet,
+    assets?: RealAssetLibrary,
+    isLowPower = false,
+  ) {
     this.textures = textures;
     this.assets = assets ?? null;
+    this.isLowPower = isLowPower;
     this.root.name = 'ChaiEmpireExpansionLayer';
     this.root.add(this.placedGroup, this.riderGroup, this.cityGroup);
 
@@ -109,6 +118,7 @@ export class WorldExpansionVisuals {
     signFrame.position.set(0, 3.46, 6.18);
     const signFace = new THREE.Mesh(this.trackGeo(new THREE.PlaneGeometry(4.32, 0.72)), this.signboardMat);
     signFace.position.set(0, 3.46, 6.26);
+    signFace.userData.noMerge = true;
     this.root.add(signFrame, signFace);
 
     // 3. Compact KOVAI NAGAR Street Environment (additive outside z > 5.8)
@@ -119,6 +129,11 @@ export class WorldExpansionVisuals {
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.1 }),
     );
     this.buildCompactKovaiNagarStreet();
+    this.placedGroup.userData.noMerge = true;
+    this.riderGroup.userData.noMerge = true;
+    this.ghostGroup.userData.noMerge = true;
+    const batchedStreet = mergeStaticMeshesWithVertexColors(this.cityGroup, this.disposableMats);
+    this.disposableGeos.push(...batchedStreet.createdGeos);
 
     // 4. Pooled Monsoon Rain InstancedMesh (visible during rain/mist)
     const rainGeo = this.trackGeo(new THREE.BoxGeometry(0.015, 0.48, 0.015));
@@ -189,10 +204,12 @@ export class WorldExpansionVisuals {
     const busSign = new THREE.Mesh(this.trackGeo(new THREE.PlaneGeometry(3.2, 0.48)), this.busStopSignMat);
     busSign.position.set(0, 2.55, -0.74);
     busSign.rotation.y = Math.PI;
+    busSign.userData.noMerge = true;
     busGroup.add(roof, bench, busSign);
-    busGroup.position.set(-23.5, 0.04, 14.3);
+    // Cleanly sited along East Stadium promenade south curb (clear of Road #12 z=9..15 and Lake Rd z=21.2)
+    busGroup.position.set(22.0, 0.04, 16.0);
     this.cityGroup.add(busGroup);
-    this.streetColliders.push({ minX: -25.35, maxX: -21.65, minZ: 14.1, maxZ: 14.8 });
+    this.streetColliders.push({ minX: 20.1, maxX: 23.9, minZ: 15.6, maxZ: 16.7 });
 
     // Distant Western Ghats / Nilgiri Foothill Horizon Ridge far outside city_map.glb (radius 520..620m)
     const buildMountainRing = (
@@ -363,12 +380,25 @@ export class WorldExpansionVisuals {
           ? { height: 1.64, y: 0.08, z: -0.35 }
           : { height: 1.66, y: -0.07, z: -0.26 };
 
+    const artDriver = createArticulatedHuman({
+      targetHeight: seatSpec.height,
+      shirtColor: shirtHex,
+      accessory: 'cap',
+      seed: shirtHex,
+    });
+    artDriver.root.position.set(0, seatSpec.y, seatSpec.z);
+    poseArticulatedDriver(artDriver, kind, 0);
+    fallback.visible = false;
+    driverMount.add(artDriver.root);
+
+    if (this.isLowPower) return;
+
     this.whenModelReady(charKey, () => {
       const driverChar = this.assets!.instantiateCharacter(charKey, seatSpec.height, false);
       if (driverChar) {
         driverChar.root.position.set(0, seatSpec.y, seatSpec.z);
         poseSeatedDriverCharacter(driverChar, kind);
-        fallback.visible = false;
+        artDriver.root.visible = false;
         driverMount.add(driverChar.root);
         onReady?.(driverChar);
       }

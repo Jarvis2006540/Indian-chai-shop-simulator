@@ -4,9 +4,11 @@ import {
   poseSeatedDriverCharacter,
   VEHICLE_MODEL_FORWARD_YAW,
   type ModelKey,
+  type PropFitOptions,
   type RealAssetLibrary,
 } from './assetLoader';
 import { buildFlagshipExpansion } from './flagshipExpansionBuilder';
+import { mergeStaticMeshesWithVertexColors } from './meshBatcher';
 import type { ProceduralTextureSet } from './textures';
 
 export interface ColliderBox {
@@ -96,6 +98,7 @@ export interface BuiltShopScene {
   vilakkuFlame: THREE.Mesh;
   ceilingFanPivot: THREE.Object3D;
   secondCeilingFanPivot: THREE.Object3D;
+  setPlayerPositionForVisibility?: (playerZ: number, playerY?: number) => void;
   dispose: () => void;
 }
 
@@ -117,9 +120,47 @@ export function buildChaiShopWorld(
   const disposableGeos: THREE.BufferGeometry[] = [];
   const disposableMats: THREE.Material[] = [];
   const assetListeners: (() => void)[] = [];
+  let disposed = false;
+  const staticGlbMount = new THREE.Group();
+  staticGlbMount.name = 'ShopStaticPropsLayer';
+  root.add(staticGlbMount);
+  let staticRebatchReady = false;
+  let rebatchTimer: ReturnType<typeof setTimeout> | null = null;
+  let pantryGroupRef: THREE.Group | null = null;
+  let fridgeGroupRef: THREE.Group | null = null;
+  const scheduleRebatchStatic = () => {
+    if (disposed || !staticRebatchReady || rebatchTimer !== null) return;
+    rebatchTimer = setTimeout(() => {
+      rebatchTimer = null;
+      if (disposed) return;
+      const sr = mergeStaticMeshesWithVertexColors(staticGlbMount, disposableMats, 0, isSoftwareGl);
+      disposableGeos.push(...sr.createdGeos);
+      if (fridgeGroupRef) {
+        const fr = mergeStaticMeshesWithVertexColors(fridgeGroupRef, disposableMats, 0, isSoftwareGl);
+        disposableGeos.push(...fr.createdGeos);
+      }
+      if (pantryGroupRef) {
+        const prevNoMerge = pantryGroupRef.userData.noMerge;
+        pantryGroupRef.userData.noMerge = false;
+        const pr = mergeStaticMeshesWithVertexColors(pantryGroupRef, disposableMats, 0, isSoftwareGl);
+        pantryGroupRef.userData.noMerge = prevNoMerge;
+        disposableGeos.push(...pr.createdGeos);
+      }
+    }, 90);
+  };
 
   const whenModelReady = (key: ModelKey, cb: () => void) => {
     if (!assets) return;
+    if (
+      isSoftwareGl &&
+      (key === 'fridge' ||
+        key === 'lpg_cylinder' ||
+        key === 'wafers' ||
+        key === 'man_kurta_2' ||
+        key === 'man_shaven')
+    ) {
+      return;
+    }
     if (assets.isLoaded(key)) {
       cb();
       return;
@@ -132,6 +173,47 @@ export function buildChaiShopWorld(
     });
     assetListeners.push(unsub);
     assets.loadModel(key);
+  };
+
+  const mountReplacementGlb = (
+    key: ModelKey,
+    parentGroup: THREE.Object3D,
+    opts: PropFitOptions,
+    hideFallbacks: THREE.Object3D[] = [],
+    highlightMeshes?: THREE.Mesh[],
+    pos?: [number, number, number],
+    rotY = 0,
+    onMounted?: (inst: THREE.Group) => void,
+  ) => {
+    for (const fb of hideFallbacks) {
+      fb.userData.noMerge = true;
+    }
+    whenModelReady(key, () => {
+      if (disposed) return;
+      const inst = assets!.instantiateStaticModel(key, {
+        castShadow: false,
+        receiveShadow: true,
+        cloneMaterialsForHighlight: Boolean(highlightMeshes),
+        ...opts,
+      });
+      if (!inst) return;
+      if (pos) inst.position.set(pos[0], pos[1], pos[2]);
+      if (rotY !== 0) inst.rotation.y = rotY;
+      for (const fb of hideFallbacks) fb.visible = false;
+      if (highlightMeshes) {
+        inst.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh && m.material && !(m.material as THREE.Material).transparent) {
+            highlightMeshes.push(m);
+          }
+        });
+      }
+      parentGroup.add(inst);
+      onMounted?.(inst);
+      if (!highlightMeshes) {
+        scheduleRebatchStatic();
+      }
+    });
   };
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -205,39 +287,61 @@ export function buildChaiShopWorld(
   );
 
   const brassMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xd9a13b,
-      bumpMap: textures.brassBump,
-      bumpScale: 0.018,
-      roughness: 0.22,
-      metalness: 0.9,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.2,
-      anisotropy: 0.55,
-    }),
+    isSoftwareGl
+      ? new THREE.MeshStandardMaterial({
+          color: 0xd9a13b,
+          bumpMap: textures.brassBump,
+          bumpScale: 0.018,
+          roughness: 0.24,
+          metalness: 0.88,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xd9a13b,
+          bumpMap: textures.brassBump,
+          bumpScale: 0.018,
+          roughness: 0.22,
+          metalness: 0.9,
+          clearcoat: 0.35,
+          clearcoatRoughness: 0.2,
+          anisotropy: 0.55,
+        }),
   );
 
   const copperMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xb86239,
-      bumpMap: textures.brassBump,
-      bumpScale: 0.015,
-      roughness: 0.26,
-      metalness: 0.86,
-      clearcoat: 0.28,
-      clearcoatRoughness: 0.25,
-      anisotropy: 0.5,
-    }),
+    isSoftwareGl
+      ? new THREE.MeshStandardMaterial({
+          color: 0xb86239,
+          bumpMap: textures.brassBump,
+          bumpScale: 0.015,
+          roughness: 0.28,
+          metalness: 0.84,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xb86239,
+          bumpMap: textures.brassBump,
+          bumpScale: 0.015,
+          roughness: 0.26,
+          metalness: 0.86,
+          clearcoat: 0.28,
+          clearcoatRoughness: 0.25,
+          anisotropy: 0.5,
+        }),
   );
 
   const steelMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xd2d6da,
-      roughness: 0.22,
-      metalness: 0.92,
-      anisotropy: 0.65,
-      clearcoat: 0.2,
-    }),
+    isSoftwareGl
+      ? new THREE.MeshStandardMaterial({
+          color: 0xd2d6da,
+          roughness: 0.25,
+          metalness: 0.9,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xd2d6da,
+          roughness: 0.22,
+          metalness: 0.92,
+          anisotropy: 0.65,
+          clearcoat: 0.2,
+        }),
   );
 
   const castIronMat = trackMat(
@@ -286,15 +390,24 @@ export function buildChaiShopWorld(
   );
 
   const jarGlassMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xeef6f3,
-      roughness: 0.12,
-      metalness: 0.0,
-      transparent: true,
-      opacity: isSoftwareGl ? 0.34 : 0.4,
-      clearcoat: 0.8,
-      depthWrite: false,
-    }),
+    isSoftwareGl
+      ? new THREE.MeshStandardMaterial({
+          color: 0xeef6f3,
+          roughness: 0.14,
+          metalness: 0.05,
+          transparent: true,
+          opacity: 0.34,
+          depthWrite: false,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xeef6f3,
+          roughness: 0.12,
+          metalness: 0.0,
+          transparent: true,
+          opacity: 0.4,
+          clearcoat: 0.8,
+          depthWrite: false,
+        }),
   );
 
   const contactShadowMat = trackMat(
@@ -339,6 +452,7 @@ export function buildChaiShopWorld(
     highlightMeshes: THREE.Mesh[] = [],
   ) => {
     proxyMesh.userData.interactKey = key;
+    proxyMesh.userData.noMerge = true;
     const ringMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: 0xf4b956,
@@ -351,7 +465,17 @@ export function buildChaiShopWorld(
     const ring = new THREE.Mesh(trackGeo(new THREE.RingGeometry(ringRadius * 0.78, ringRadius, 28)), ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(ringPos[0], ringPos[1], ringPos[2]);
+    ring.visible = false;
+    ring.userData.noMerge = true;
     root.add(ring);
+
+    if (isSoftwareGl && highlightMeshes.length > 1) {
+      highlightMeshes[0].userData.noMerge = true;
+    } else {
+      for (const hm of highlightMeshes) {
+        hm.userData.noMerge = true;
+      }
+    }
 
     const worldCenter = new THREE.Vector3();
     proxyMesh.getWorldPosition(worldCenter);
@@ -391,13 +515,13 @@ export function buildChaiShopWorld(
   veranda.receiveShadow = true;
   root.add(veranda);
 
-  // Clean stone-paved rear service walkway around the expanded shop
+  // Clean stone-paved rear service walkway strictly inside Chai Empire plot (never overlaps surrounding roads)
   const alleyMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x8f8272, roughness: 0.9, metalness: 0.02 }),
   );
-  const rearLane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(46, 5.2)), alleyMat);
+  const rearLane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(21.2, 3.2)), alleyMat);
   rearLane.rotation.x = -Math.PI / 2;
-  rearLane.position.set(0, -0.048, -10.8);
+  rearLane.position.set(0, -0.048, -9.8);
   rearLane.receiveShadow = true;
   root.add(rearLane);
 
@@ -912,13 +1036,15 @@ export function buildChaiShopWorld(
   whenModelReady('tea_boiler', () => {
     const boiler = assets!.instantiateStaticModel('tea_boiler', {
       targetHeight: 0.92,
-      castShadow: true,
+      castShadow: !isSoftwareGl,
       receiveShadow: true,
     });
     if (boiler) {
       for (const child of [samovarBody, waistBand, upperBand, finial, spigotPipe, spigotNozzle, spigotHandle, dripTray, chimney]) {
         child.visible = false;
       }
+      const sub = mergeStaticMeshesWithVertexColors(boiler, disposableMats);
+      disposableGeos.push(...sub.createdGeos);
       samovarGroup.add(boiler);
     }
   });
@@ -1039,6 +1165,8 @@ export function buildChaiShopWorld(
   // 4. DAIRY REFRIGERATOR WITH HINGED SWINGING DOOR ('fridge_door')
   // =========================================================================
   const fridgeGroup = new THREE.Group();
+  fridgeGroup.name = 'ShopFridge';
+  fridgeGroupRef = fridgeGroup;
   fridgeGroup.position.set(-4.82, 0, 0.45);
   // Facing +X toward the center of the shop!
   const fridgeCabinet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 1.98, 0.96)), fridgeBodyMat);
@@ -1053,7 +1181,7 @@ export function buildChaiShopWorld(
   const fridgeCrown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.8, 0.14, 1.0)), brassMat);
   fridgeCrown.position.set(-0.06, 2.02, 0);
 
-  // Chilled Refrigerator Inventory Visuals (Amul Taaza milk pouch + ginger + lemons)
+  // Chilled Refrigerator Inventory Visuals (3D Glass Milk Bottles + Ginger + Lemons)
   const amulTex = assets?.loadTexture('/models/textures/products/amul_taaza.jpg', true) ?? null;
   const chilledMilkPack = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.22, 0.28, 0.24)),
@@ -1072,6 +1200,20 @@ export function buildChaiShopWorld(
     baseY: 1.46,
     halfHeight: 0.14,
   });
+
+  // Extra chilled 3D glass milk bottles on middle fridge shelf (Potato keeps hero item_milk_can inside fridge)
+  if (!isSoftwareGl) {
+    for (const bz of [-0.18, 0.02, 0.22]) {
+      mountReplacementGlb(
+        'milk_bottle',
+        fridgeGroup,
+        { targetHeight: 0.26 },
+        [],
+        undefined,
+        [0.16, 0.895, bz],
+      );
+    }
+  }
 
   const chilledGingerCrate = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.22, 0.16, 0.22)),
@@ -1142,7 +1284,7 @@ export function buildChaiShopWorld(
     fridgeDoorProxy,
     [-4.22, 0.025, 0.45],
     0.55,
-    [doorFrameTop, doorFrameBot, doorFrameL, doorFrameR],
+    isSoftwareGl ? [doorFrameTop] : [doorFrameTop, doorFrameBot, doorFrameL, doorFrameR],
   );
   hingedDoors.set('fridge_door', {
     doorId: 'fridge_door',
@@ -1189,6 +1331,15 @@ export function buildChaiShopWorld(
   const cabDoorProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.98, 1.04, 0.14)), proxyMat);
   cabDoorProxy.position.set(-0.48, 0.51, 0.03);
   cabPivot.add(cabDoorProxy);
+
+  // Authentic Whole Spice Display on Marble Top of Teak Spice Cabinet (Cinnamon, Cloves, Black Peppercorns)
+  const spiceTopGroup = new THREE.Group();
+  spiceTopGroup.name = 'ShopSpiceTop';
+  spiceTopGroup.position.set(2.95, 1.195, -4.1);
+  staticGlbMount.add(spiceTopGroup);
+  mountReplacementGlb('cinnamon_sticks', spiceTopGroup, { targetMaxDim: 0.17 }, [], undefined, [-0.36, 0, 0.06], 0.42);
+  mountReplacementGlb('cloves_pile', spiceTopGroup, { targetMaxDim: 0.12 }, [], undefined, [-0.08, 0, 0.12]);
+  mountReplacementGlb('black_pepper', spiceTopGroup, { targetMaxDim: 0.11 }, [], undefined, [0.22, 0, 0.08]);
   registerInteractable(
     'door:cabinet_door',
     { kind: 'storage_door', doorId: 'cabinet_door' },
@@ -1248,7 +1399,7 @@ export function buildChaiShopWorld(
   registerSlot('slot_cabinet_masala', [3.14, 0.59, -4.06], 0.18);
 
   // Build Multi-Part Pickupable Physical Objects (Phase 2 + Phase 3 Cooking Containers)
-  // (A) Assam Tea Canister ('item_tea_tin')
+  // (A) Assam Tea Canister ('item_tea_tin') -> Upgraded with `tea_jar.glb`
   {
     const g = new THREE.Group();
     const tinMat = cloneForHighlight(shutterGreenMat);
@@ -1268,10 +1419,12 @@ export function buildChaiShopWorld(
 
     const anchor = placementSlots.get('slot_counter_left')!.anchorPosition;
     g.position.copy(anchor);
-    enableShadow(g, true, true);
+    enableShadow(g, false, true);
     root.add(g);
 
-    registerInteractable('pickup:item_tea_tin', { kind: 'pickup', itemId: 'item_tea_tin' }, proxy, [anchor.x, anchor.y + 0.01, anchor.z], 0.16, [body]);
+    const teaHighlights: THREE.Mesh[] = [body];
+    mountReplacementGlb('tea_jar', g, { targetHeight: 0.24 }, [body, band, lid, knob], teaHighlights);
+    registerInteractable('pickup:item_tea_tin', { kind: 'pickup', itemId: 'item_tea_tin' }, proxy, [anchor.x, anchor.y + 0.01, anchor.z], 0.16, teaHighlights);
     holdableProps.set('item_tea_tin', {
       itemId: 'item_tea_tin',
       group: g,
@@ -1318,7 +1471,7 @@ export function buildChaiShopWorld(
     });
   }
 
-  // (A3) Country Cane Sugar Jar ('item_sugar_jar')
+  // (A3) Country Cane Sugar Jar ('item_sugar_jar') -> Upgraded with `sugar_jar.glb`
   {
     const g = new THREE.Group();
     const sugarFillMat = cloneForHighlight(
@@ -1338,10 +1491,11 @@ export function buildChaiShopWorld(
 
     const anchor = placementSlots.get('slot_counter_sugar')!.anchorPosition;
     g.position.copy(anchor);
-    enableShadow(g, true, true);
+    enableShadow(g, false, true);
     root.add(g);
 
-    registerInteractable('pickup:item_sugar_jar', { kind: 'pickup', itemId: 'item_sugar_jar' }, proxy, [anchor.x, anchor.y + 0.01, anchor.z], 0.15, [fill]);
+    const sugarHighlights: THREE.Mesh[] = [fill];
+    registerInteractable('pickup:item_sugar_jar', { kind: 'pickup', itemId: 'item_sugar_jar' }, proxy, [anchor.x, anchor.y + 0.01, anchor.z], 0.15, sugarHighlights);
     holdableProps.set('item_sugar_jar', {
       itemId: 'item_sugar_jar',
       group: g,
@@ -1350,22 +1504,10 @@ export function buildChaiShopWorld(
       holdLocalEuler: new THREE.Euler(0.08, -0.2, 0.04),
     });
 
-    whenModelReady('sugar_bowl', () => {
-      const realSugar = assets!.instantiateStaticModel('sugar_bowl', {
-        targetHeight: 0.17,
-        castShadow: true,
-        receiveShadow: true,
-      });
-      if (realSugar) {
-        fill.visible = false;
-        glass.visible = false;
-        lid.visible = false;
-        g.add(realSugar);
-      }
-    });
+    mountReplacementGlb('sugar_jar', g, { targetHeight: 0.22 }, [fill, glass, lid], sugarHighlights);
   }
 
-  // (A4) Crushed Ginger Bowl ('item_ginger_bowl')
+  // (A4) Crushed Ginger Bowl ('item_ginger_bowl') -> Real 3D `ginger_root.glb` inside brass bowl
   {
     const g = new THREE.Group();
     const bowlMat = cloneForHighlight(brassMat);
@@ -1384,10 +1526,12 @@ export function buildChaiShopWorld(
 
     const anchor = placementSlots.get('slot_counter_ginger')!.anchorPosition;
     g.position.copy(anchor);
-    enableShadow(g, true, true);
+    enableShadow(g, false, true);
     root.add(g);
 
-    registerInteractable('pickup:item_ginger_bowl', { kind: 'pickup', itemId: 'item_ginger_bowl' }, proxy, [anchor.x, anchor.y + 0.01, anchor.z], 0.14, [bowl]);
+    const gingerHighlights: THREE.Mesh[] = [bowl];
+    mountReplacementGlb('ginger_root', g, { targetMaxDim: 0.135 }, [gingerMound], gingerHighlights, [0, 0.036, 0], 0.4);
+    registerInteractable('pickup:item_ginger_bowl', { kind: 'pickup', itemId: 'item_ginger_bowl' }, proxy, [anchor.x, anchor.y + 0.01, anchor.z], 0.14, gingerHighlights);
     holdableProps.set('item_ginger_bowl', {
       itemId: 'item_ginger_bowl',
       group: g,
@@ -1679,7 +1823,7 @@ export function buildChaiShopWorld(
     registerInteractable('equip:rinse_basin', { kind: 'rinse_basin' }, rinseProxy, [-1.82, 0.985, -2.02], 0.22, [rim]);
   }
 
-  // (D) Chilled Farm Milk Can ('item_milk_can') inside Dairy Refrigerator
+  // (D) Chilled Farm Milk Bottle ('item_milk_can') inside Dairy Refrigerator -> `milk_bottle.glb`
   {
     const g = new THREE.Group();
     const canMat = cloneForHighlight(steelMat);
@@ -1697,10 +1841,12 @@ export function buildChaiShopWorld(
 
     const anchor = placementSlots.get('slot_fridge_shelf')!.anchorPosition;
     g.position.copy(anchor);
-    enableShadow(g, true, true);
+    enableShadow(g, false, true);
     root.add(g);
 
-    registerInteractable('pickup:item_milk_can', { kind: 'pickup', itemId: 'item_milk_can' }, proxy, [anchor.x, anchor.y + 0.01, anchor.z], 0.17, [body]);
+    const milkHighlights: THREE.Mesh[] = [body];
+    mountReplacementGlb('milk_bottle', g, { targetHeight: 0.34 }, [body, neck, cap], milkHighlights);
+    registerInteractable('pickup:item_milk_can', { kind: 'pickup', itemId: 'item_milk_can' }, proxy, [anchor.x, anchor.y + 0.01, anchor.z], 0.17, milkHighlights);
     holdableProps.set('item_milk_can', {
       itemId: 'item_milk_can',
       group: g,
@@ -1710,7 +1856,7 @@ export function buildChaiShopWorld(
     });
   }
 
-  // (E) Green Cardamom Jar ('item_spice_jar') inside Teak Spice Cabinet
+  // (E) Green Cardamom Jar ('item_spice_jar') inside Teak Spice Cabinet -> `cardamom_pods.glb` inside crystal jar
   {
     const g = new THREE.Group();
     const spiceMat = cloneForHighlight(
@@ -1730,10 +1876,12 @@ export function buildChaiShopWorld(
 
     const anchor = placementSlots.get('slot_cabinet_shelf')!.anchorPosition;
     g.position.copy(anchor);
-    enableShadow(g, true, true);
+    enableShadow(g, false, true);
     root.add(g);
 
-    registerInteractable('pickup:item_spice_jar', { kind: 'pickup', itemId: 'item_spice_jar' }, proxy, [anchor.x, anchor.y + 0.01, anchor.z], 0.15, [fill]);
+    const cardamomHighlights: THREE.Mesh[] = [fill];
+    mountReplacementGlb('cardamom_pods', g, { targetMaxDim: 0.135 }, [fill], cardamomHighlights, [0, 0.032, 0]);
+    registerInteractable('pickup:item_spice_jar', { kind: 'pickup', itemId: 'item_spice_jar' }, proxy, [anchor.x, anchor.y + 0.01, anchor.z], 0.15, cardamomHighlights);
     holdableProps.set('item_spice_jar', {
       itemId: 'item_spice_jar',
       group: g,
@@ -1743,7 +1891,7 @@ export function buildChaiShopWorld(
     });
   }
 
-  // (F) Whole Chai Masala Tin ('item_masala_box') inside Teak Spice Cabinet
+  // (F) Whole Chai Masala Bowl ('item_masala_box') inside Teak Spice Cabinet -> `masala_bowl.glb`
   {
     const g = new THREE.Group();
     const masalaMat = cloneForHighlight(
@@ -1763,10 +1911,12 @@ export function buildChaiShopWorld(
 
     const anchor = placementSlots.get('slot_cabinet_masala')!.anchorPosition;
     g.position.copy(anchor);
-    enableShadow(g, true, true);
+    enableShadow(g, false, true);
     root.add(g);
 
-    registerInteractable('pickup:item_masala_box', { kind: 'pickup', itemId: 'item_masala_box' }, proxy, [anchor.x, anchor.y + 0.01, anchor.z], 0.15, [fill]);
+    const masalaHighlights: THREE.Mesh[] = [fill];
+    mountReplacementGlb('masala_bowl', g, { targetMaxDim: 0.19 }, [fill, glass, lid], masalaHighlights);
+    registerInteractable('pickup:item_masala_box', { kind: 'pickup', itemId: 'item_masala_box' }, proxy, [anchor.x, anchor.y + 0.01, anchor.z], 0.15, masalaHighlights);
     holdableProps.set('item_masala_box', {
       itemId: 'item_masala_box',
       group: g,
@@ -1777,11 +1927,15 @@ export function buildChaiShopWorld(
   }
 
   // =========================================================================
-  // 7. PHASE 1 PRESERVED STATIONS (PANTRY, LEDGER DESK, CLOCK, MENU)
+  // 7. PHASE 1 PRESERVED STATIONS (PANTRY -> `wooden_shelf.glb` + packets/jars, LEDGER DESK, CLOCK, MENU)
   // =========================================================================
   const pantryGroup = new THREE.Group();
+  pantryGroup.name = 'ShopPantry';
+  pantryGroupRef = pantryGroup;
   pantryGroup.position.set(-4.88, 0, -2.2);
+  pantryGroup.userData.noMerge = true;
   const pantryTeakMat = cloneForHighlight(teakMat);
+  const pantryFallbackMeshes: THREE.Object3D[] = [];
   const pantryBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 2.25, 2.3)), darkTeakMat);
   pantryBack.position.set(-0.26, 1.125, 0);
   const pantryLeft = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 2.25, 0.08)), pantryTeakMat);
@@ -1791,11 +1945,13 @@ export function buildChaiShopWorld(
   const pantryCrown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.66, 0.1, 2.42)), darkTeakMat);
   pantryCrown.position.set(0.02, 2.28, 0);
   pantryGroup.add(pantryBack, pantryLeft, pantryRight, pantryCrown);
+  pantryFallbackMeshes.push(pantryBack, pantryLeft, pantryRight, pantryCrown);
 
   for (const sy of [0.12, 0.68, 1.24, 1.78]) {
     const shelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.54, 0.05, 2.22)), pantryTeakMat);
     shelf.position.set(0, sy, 0);
     pantryGroup.add(shelf);
+    pantryFallbackMeshes.push(shelf);
   }
 
   const jarColors = [0x5c3317, 0xc9a66b, 0x6f8f54, 0x3b2416, 0xb85d38, 0xe0b564];
@@ -1807,8 +1963,17 @@ export function buildChaiShopWorld(
     'chai_masala',
     'badam_mix',
   ];
+  const jarGlbKeys: ModelKey[] = [
+    'tea_jar',
+    'sugar_jar',
+    'cardamom_pods',
+    'tea_packet',
+    'masala_bowl',
+    'sugar_packet',
+  ];
   const jarGeo = trackGeo(new THREE.CylinderGeometry(0.092, 0.092, 0.23, 14));
   const lidGeo = trackGeo(new THREE.CylinderGeometry(0.098, 0.098, 0.034, 14));
+  const pantryHighlightMeshes: THREE.Mesh[] = [pantryLeft];
   for (let i = 0; i < 6; i++) {
     const row = i < 3 ? 1.24 : 1.78;
     const zOff = -0.72 + (i % 3) * 0.72;
@@ -1817,17 +1982,60 @@ export function buildChaiShopWorld(
       trackMat(new THREE.MeshStandardMaterial({ color: jarColors[i], roughness: 0.78 })),
     );
     content.position.set(0.04, row + 0.12, zOff);
-    shelfStockVisuals.push({
-      ingredientId: jarIngredientIds[i],
-      mesh: content,
-      baseY: row + 0.035,
-      halfHeight: 0.085,
-    });
     const jar = new THREE.Mesh(jarGeo, jarGlassMat);
     jar.position.set(0.04, row + 0.14, zOff);
     const lid = new THREE.Mesh(lidGeo, brassMat);
     lid.position.set(0.04, row + 0.27, zOff);
     pantryGroup.add(content, jar, lid);
+
+    const stockHolder = new THREE.Group();
+    stockHolder.position.set(0.06, row + 0.03, zOff);
+    pantryGroup.add(stockHolder);
+    const itemKey = jarGlbKeys[i];
+    if (!isSoftwareGl || itemKey === 'tea_packet' || itemKey === 'sugar_packet') {
+      const visualFallback: THREE.Mesh | null = null;
+      mountReplacementGlb(
+        itemKey,
+        stockHolder,
+        itemKey === 'tea_packet' || itemKey === 'sugar_packet' ? { targetHeight: 0.24 } : { targetMaxDim: 0.22 },
+        [content, jar, lid],
+        undefined,
+        [0, 0, 0],
+        Math.PI / 2,
+        (inst) => {
+          shelfStockVisuals.push({
+            ingredientId: jarIngredientIds[i],
+            mesh: inst,
+            baseY: 0,
+            halfHeight: 0,
+          });
+        },
+      );
+      void visualFallback;
+    } else {
+      shelfStockVisuals.push({
+        ingredientId: jarIngredientIds[i],
+        mesh: content,
+        baseY: row + 0.035,
+        halfHeight: 0.085,
+      });
+    }
+  }
+
+  // Upgrade wooden pantry shelves with prebuilt `wooden_shelf.glb` racks
+  for (const sz of isSoftwareGl ? [0] : [-0.62, 0.62]) {
+    mountReplacementGlb(
+      'wooden_shelf',
+      pantryGroup,
+      { targetHeight: 2.15 },
+      pantryFallbackMeshes,
+      pantryHighlightMeshes,
+      [-0.08, 0, sz],
+      Math.PI / 2,
+      (inst) => {
+        if (isSoftwareGl) inst.scale.x *= 1.48;
+      },
+    );
   }
 
   // Lower Shelf Bulk Water Drum & Terracotta Packaging Stack (scale with water & clay_kulhad stock)
@@ -1856,7 +2064,7 @@ export function buildChaiShopWorld(
   });
   pantryGroup.add(waterDrum, kulhadCarton);
 
-  enableShadow(pantryGroup, true, true);
+  enableShadow(pantryGroup, false, true);
   root.add(pantryGroup);
   addContactShadow(-4.88, -2.2, 0.55, 1.32);
   colliders.push({ minX: -5.38, maxX: -4.4, minZ: -3.45, maxZ: -0.95 });
@@ -1875,7 +2083,7 @@ export function buildChaiShopWorld(
     pantryProxy,
     [-4.3, 0.025, -2.2],
     0.58,
-    [pantryLeft],
+    pantryHighlightMeshes,
   );
 
   // Cash Ledger Desk
@@ -1919,12 +2127,13 @@ export function buildChaiShopWorld(
     const rupeeStack = assets!.instantiateStaticModel('rupees', {
       targetMaxDim: 0.24,
       rotationY: 0.32,
-      castShadow: true,
+      castShadow: !isSoftwareGl,
       receiveShadow: true,
     });
     if (rupeeStack) {
-      rupeeStack.position.set(0.18, 1.0, 0.02);
-      ledgerGroup.add(rupeeStack);
+      rupeeStack.position.set(4.83, 1.0, -1.18);
+      staticGlbMount.add(rupeeStack);
+      scheduleRebatchStatic();
     }
   });
 
@@ -1932,6 +2141,7 @@ export function buildChaiShopWorld(
   {
     const coldFridgeMount = new THREE.Group();
     coldFridgeMount.position.set(4.78, 0, 0.65);
+    coldFridgeMount.userData.noMerge = true;
     root.add(coldFridgeMount);
     addContactShadow(4.78, 0.65, 0.55, 0.55);
     colliders.push({ minX: 4.18, maxX: 5.35, minZ: 0.12, maxZ: 1.18 });
@@ -1956,8 +2166,9 @@ export function buildChaiShopWorld(
       }
     });
 
-    // Hanging Indian Tapri Snack Strip & Counter Display (Parle-G, Dark Fantasy, Maggi, Wafers)
+    // Prebuilt 3D Tapri Bakery & Snack Display on Countertop (`biscuit_jar`, `rusk_jar`, `bread_loaf`, `parle_g_pack`)
     const snackStand = new THREE.Group();
+    snackStand.name = 'ShopSnackStand';
     snackStand.position.set(1.86, 0.97, -1.26);
     const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.68, 8)), steelMat);
     pole.position.y = 0.34;
@@ -1965,12 +2176,13 @@ export function buildChaiShopWorld(
     basePlate.position.y = 0.01;
     snackStand.add(pole, basePlate);
 
-    const productSpecs: { file: string; y: number; rotY: number; w: number; h: number }[] = [
+    const pouchSpecs: { file: string; y: number; rotY: number; w: number; h: number }[] = [
       { file: '/models/textures/products/parle_g.jpg', y: 0.56, rotY: 0.12, w: 0.14, h: 0.18 },
       { file: '/models/textures/products/dark_fantasy.jpg', y: 0.36, rotY: -0.08, w: 0.15, h: 0.14 },
       { file: '/models/textures/products/maggi.jpg', y: 0.17, rotY: 0.16, w: 0.15, h: 0.17 },
     ];
-    for (const ps of productSpecs) {
+    const fallbackPouches: THREE.Object3D[] = [pole, basePlate];
+    for (const ps of pouchSpecs) {
       const pTex = assets?.loadTexture(ps.file, true) ?? null;
       const pouch = new THREE.Mesh(
         trackGeo(new THREE.BoxGeometry(ps.w, ps.h, 0.042)),
@@ -1979,11 +2191,27 @@ export function buildChaiShopWorld(
       pouch.position.set(0, ps.y, 0.032);
       pouch.rotation.y = ps.rotY;
       snackStand.add(pouch);
+      fallbackPouches.push(pouch);
     }
-    enableShadow(snackStand, true, true);
-    root.add(snackStand);
+    enableShadow(snackStand, false, true);
+    staticGlbMount.add(snackStand);
 
-    // Real-World Sized Individual Packaged Wafers / Chips Bags on counter right edge (not tiny 2cm grid!)
+    const counterDisplay = new THREE.Group();
+    counterDisplay.name = 'ShopCounterDisplay';
+    counterDisplay.position.set(0, 0.97, 0);
+    staticGlbMount.add(counterDisplay);
+    mountReplacementGlb('parle_g_pack', snackStand, { targetMaxDim: 0.19 }, fallbackPouches, undefined, [-0.04, 0, -0.02], 0.25);
+    mountReplacementGlb('biscuit_jar', counterDisplay, { targetHeight: 0.24 }, [], undefined, [1.42, 0, -2.08], 0.15);
+    mountReplacementGlb('rusk_jar', counterDisplay, { targetHeight: 0.25 }, [], undefined, [1.68, 0, -2.08], -0.2);
+    mountReplacementGlb('bread_loaf', counterDisplay, { targetMaxDim: 0.24 }, [], undefined, [1.86, 0, -1.84], 0.35);
+
+    // Extra counter display `metal_rack.glb` against back-right wall (clear of cabinet & ledger desk)
+    mountReplacementGlb('metal_rack', staticGlbMount, { targetHeight: 1.55 }, [], undefined, [4.45, 0, -4.2], 0, (inst) => {
+      inst.name = 'ShopCounterMetalRack';
+    });
+    colliders.push({ minX: 3.7, maxX: 5.2, minZ: -4.55, maxZ: -3.85 });
+
+    // Real-World Sized Individual Packaged Wafers / Chips Bags on counter right edge
     whenModelReady('wafers', () => {
       const bagParts = assets!.instantiateNormalizedParts('wafers', 3, 0.26);
       bagParts.forEach((bag, idx) => {
@@ -2197,14 +2425,10 @@ export function buildChaiShopWorld(
   const frondBrightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x458044, roughness: 0.62, side: THREE.DoubleSide }));
   const coconutMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x4e7b31, roughness: 0.56 }));
   const palmPositions: [number, number, number][] = [
-    [-10.6, 6.2, 1.0],
-    [10.6, 6.2, 0.98],
-    [21.6, 6.0, 0.96],
-    [-21.6, 6.0, 1.04],
-    [-16.2, 14.9, 1.06],
-    [9.4, 14.9, 1.02],
-    [-8.2, -10.2, 1.05],
-    [8.2, -10.2, 0.95],
+    [-10.1, 6.2, 1.0],
+    [10.1, 6.2, 0.98],
+    [-8.2, -10.0, 1.04],
+    [8.2, -10.0, 0.96],
   ];
   const palmBaseSegGeo = trackGeo(new THREE.CylinderGeometry(0.19, 0.25, 1.8, 10));
   const palmMidSegGeo = trackGeo(new THREE.CylinderGeometry(0.15, 0.19, 1.8, 10));
@@ -2271,7 +2495,7 @@ export function buildChaiShopWorld(
   }
 
   const streetLamp = new THREE.Group();
-  streetLamp.position.set(10.5, -0.04, 6.45);
+  streetLamp.position.set(10.1, -0.04, 5.2);
   const slPole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.09, 4.4, 8)), castIronMat);
   slPole.position.y = 2.2;
   const slArm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.06, 0.06)), castIronMat);
@@ -2289,13 +2513,14 @@ export function buildChaiShopWorld(
   slHead.position.set(-0.84, 4.24, 0);
   streetLamp.add(slPole, slArm, slHead);
   root.add(streetLamp);
-  colliders.push({ minX: 10.35, maxX: 10.65, minZ: 6.3, maxZ: 6.6 });
+  colliders.push({ minX: 9.95, maxX: 10.25, minZ: 5.05, maxZ: 5.35 });
 
   // =========================================================================
   // 9. COMPOSITE 3D COIMBATORE GOODS DELIVERY AUTO-RICKSHAW (PHASE 5)
   // =========================================================================
   const deliveryGroup = new THREE.Group();
-  deliveryGroup.position.set(-16, -0.12, 8.05);
+  deliveryGroup.name = 'ShopDeliveryAuto';
+  deliveryGroup.position.set(-16, -0.02, 11.4);
   deliveryGroup.visible = false;
 
   const autoYellowMat = trackMat(
@@ -2406,7 +2631,7 @@ export function buildChaiShopWorld(
     const realAuto = assets!.instantiateStaticModel('autorikshaw', {
       targetHeight: 1.72,
       rotationY: VEHICLE_MODEL_FORWARD_YAW.autorikshaw,
-      castShadow: true,
+      castShadow: !isSoftwareGl,
       receiveShadow: true,
     });
     if (realAuto) {
@@ -2437,6 +2662,8 @@ export function buildChaiShopWorld(
   const expansion = buildFlagshipExpansion({
     root,
     textures,
+    assets,
+    isLowPower: isSoftwareGl,
     hingedDoors,
     pendantBulbs,
     floorMat,
@@ -2456,6 +2683,97 @@ export function buildChaiShopWorld(
     registerInteractable,
   });
   colliders.push(...expansion.groundColliders);
+
+  // Compact sub-batches on hinged doors, ceiling fans, shutter slats & small tabletop holdables
+  for (const dynGroup of [shutterCurtainPivot, shutterBottomBar, ceilingFanPivot, expansion.secondCeilingFanPivot, ...palmCrowns]) {
+    if (dynGroup instanceof THREE.Group) {
+      const sub = mergeStaticMeshesWithVertexColors(dynGroup, disposableMats);
+      disposableGeos.push(...sub.createdGeos);
+    }
+  }
+  for (const d of hingedDoors.values()) {
+    if (d.pivot instanceof THREE.Group) {
+      const sub = mergeStaticMeshesWithVertexColors(d.pivot, disposableMats);
+      disposableGeos.push(...sub.createdGeos);
+    }
+  }
+  for (const h of holdableProps.values()) {
+    h.group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) obj.castShadow = false;
+    });
+    const sub = mergeStaticMeshesWithVertexColors(h.group, disposableMats, 0, isSoftwareGl);
+    disposableGeos.push(...sub.createdGeos);
+  }
+  for (const fanPivot of [ceilingFanPivot, expansion.secondCeilingFanPivot]) {
+    const prevNoMerge = fanPivot.userData.noMerge;
+    fanPivot.userData.noMerge = false;
+    const fBatch = mergeStaticMeshesWithVertexColors(fanPivot, disposableMats, 0, isSoftwareGl);
+    fanPivot.userData.noMerge = prevNoMerge;
+    disposableGeos.push(...fBatch.createdGeos);
+  }
+  // Indoor shelves, bottles, shutter slats & floor stools do not need shadow-map passes
+  for (const obj of [shutterCurtainPivot, ceilingFanPivot, expansion.secondCeilingFanPivot]) {
+    obj.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) c.castShadow = false;
+    });
+  }
+
+  // Preserve dynamic, hinged, animated, holdable & interactive nodes; batch static architecture into 1 draw per material
+  const preserveDynamic: THREE.Object3D[] = [
+    shutterCurtainPivot,
+    shutterBottomBar,
+    ceilingFanPivot,
+    expansion.secondCeilingFanPivot,
+    stoveFlameGroup,
+    stoveKnobMesh,
+    patilaFrothMesh,
+    patilaVaporMesh,
+    steamMesh,
+    vilakkuFlame,
+    deliveryGroup,
+    clockHourHand,
+    clockMinuteHand,
+    ...palmCrowns,
+  ];
+  for (const d of hingedDoors.values()) preserveDynamic.push(d.pivot);
+  for (const h of holdableProps.values()) preserveDynamic.push(h.group);
+  for (const s of shelfStockVisuals) preserveDynamic.push(s.mesh);
+  for (const p of preserveDynamic) p.userData.noMerge = true;
+
+  for (const inter of interactables) {
+    if (isSoftwareGl && inter.ref.kind !== 'pickup' && inter.highlightMeshes.length > 1) {
+      inter.highlightMeshes[0].userData.noMerge = true;
+      continue;
+    }
+    for (const hm of inter.highlightMeshes) {
+      hm.userData.noMerge = true;
+    }
+  }
+
+  // On low-power/Potato GPUs, strip shadow casting from small/medium pre-merge furniture & props BEFORE batching
+  // so small props merge cleanly with interior geometry and skip redundant shadow-map passes.
+  if (isSoftwareGl) {
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.receiveShadow = true;
+      if (!mesh.castShadow) return;
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+      const bs = mesh.geometry.boundingSphere;
+      if (bs) {
+        const s = mesh.scale;
+        const maxScale = Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+        if (bs.radius * maxScale < 3.0) {
+          mesh.castShadow = false;
+        }
+      }
+    });
+  }
+
+  const batched = mergeStaticMeshesWithVertexColors(root, disposableMats, 0, isSoftwareGl);
+  disposableGeos.push(...batched.createdGeos);
+  staticRebatchReady = true;
+  scheduleRebatchStatic();
 
   return {
     root,
@@ -2485,7 +2803,13 @@ export function buildChaiShopWorld(
     vilakkuFlame,
     ceilingFanPivot,
     secondCeilingFanPivot: expansion.secondCeilingFanPivot,
+    setPlayerPositionForVisibility: expansion.setPotatoVisibility,
     dispose: () => {
+      disposed = true;
+      if (rebatchTimer !== null) {
+        clearTimeout(rebatchTimer);
+        rebatchTimer = null;
+      }
       expansion.dispose();
       for (const unsub of assetListeners) unsub();
       noticeTex.dispose();

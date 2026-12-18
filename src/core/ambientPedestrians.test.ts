@@ -2,27 +2,36 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GameManager } from './Services';
 import { AmbientPedestrianSystem, CITY_PEDESTRIAN_WAYPOINTS } from './ambientPedestrians';
-import { BRIDGE_BOUNDS, CANAL_BOUNDS, CitySpatialIndex } from './cityMapLayout';
+import { BRIDGE_BOUNDS, CitySpatialIndex, UKKADAM_LAKE_BOUNDS } from './cityMapLayout';
 
-test('AmbientPedestrianSystem spans city districts including canal bridges and south avenue', () => {
-  const hasWest = CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.x < 10);
-  const hasBridge = CITY_PEDESTRIAN_WAYPOINTS.some(
-    (w) => w.x > BRIDGE_BOUNDS.minX + 4 && w.x < BRIDGE_BOUNDS.maxX - 4,
+test('AmbientPedestrianSystem spans Coimbatore avenues including lakeside pier and heritage arcade', () => {
+  const hasWest = CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.x < -18);
+  const hasPier = CITY_PEDESTRIAN_WAYPOINTS.some(
+    (w) =>
+      w.x >= BRIDGE_BOUNDS.minX &&
+      w.x <= BRIDGE_BOUNDS.maxX &&
+      w.z >= BRIDGE_BOUNDS.minZ + 1,
   );
-  const hasEast = CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.x > 105);
-  const hasSouthRing = CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.z > 40);
+  const hasEast = CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.x >= 18);
+  const hasSouthRing = CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.z >= 25);
 
   assert.equal(hasWest, true);
-  assert.equal(hasBridge, true);
+  assert.equal(hasPier, true);
   assert.equal(hasEast, true);
   assert.equal(hasSouthRing, true);
 
-  // Every waypoint on canal longitudes must lie on one of the two bridges, never inside canal water
+  // Every waypoint on Ukkadam Lake southern latitude must remain on the causeway pier, never open water
   for (const wp of CITY_PEDESTRIAN_WAYPOINTS) {
-    if (wp.x > CANAL_BOUNDS.minX + 1 && wp.x < CANAL_BOUNDS.maxX - 1) {
-      const onNorthBridge = wp.z >= 5.5 && wp.z <= 14.5;
-      const onSouthBridge = wp.z >= 49.5 && wp.z <= 58.5;
-      assert.ok(onNorthBridge || onSouthBridge, `Waypoint (${wp.x}, ${wp.z}) sits in canal without bridge`);
+    if (
+      wp.z > UKKADAM_LAKE_BOUNDS.minZ &&
+      wp.x > UKKADAM_LAKE_BOUNDS.minX &&
+      wp.x < UKKADAM_LAKE_BOUNDS.maxX
+    ) {
+      const onCauseway =
+        wp.x >= UKKADAM_LAKE_BOUNDS.causewayMinX &&
+        wp.x <= UKKADAM_LAKE_BOUNDS.causewayMaxX &&
+        wp.z <= UKKADAM_LAKE_BOUNDS.causewayMaxZ;
+      assert.equal(onCauseway, true, `Waypoint (${wp.x}, ${wp.z}) sits in lake water`);
     }
   }
 });
@@ -72,7 +81,7 @@ test('Pedestrians face forward (+sin(yaw), +cos(yaw)), separate cleanly, and fle
   assert.ok(dotForward > 0.7, `Pedestrian must walk forward toward facing yaw, dot=${dotForward}`);
 
   // Horn triggers flee within radius and leaves distant pedestrians calm
-  const far = sys.spawnDebugAgentAtCoordinates(85, 5.5);
+  const far = sys.spawnDebugAgentAtCoordinates(32, 15.5);
   sys.triggerFleeAt(a.x, a.z, 12);
   assert.equal(a.state, 'fleeing');
   assert.notEqual(far.state, 'fleeing');

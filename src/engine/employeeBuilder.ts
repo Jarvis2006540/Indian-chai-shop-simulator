@@ -344,7 +344,7 @@ export class EmployeeVisualPool {
       rig.realChar.root.visible = useReal;
     }
     rig.articulatedChar.root.visible = !useReal;
-    rig.articulatedChar.castShadow(qualityProfile.shadowsEnabled);
+    rig.articulatedChar.castShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
 
     const propMount = useReal && rig.realChar
       ? rig.realChar.rightHandCupMount

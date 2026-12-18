@@ -58,13 +58,13 @@ test('Other real shops have real NPC owners running them, roaming shoppers, and 
   assert.equal(residents.length, 8);
 });
 
-test('Open world elevation covers expanded Chai Empire, relocated neighbor shops, and arched canal bridge', () => {
+test('Open world elevation covers expanded Chai Empire, neighbor bazaars, lake causeway, and GLB terrain', () => {
   assert.equal(getOpenWorldElevationAt(-4.8, 0), 0);
-  assert.equal(getOpenWorldElevationAt(-16.5, 0), 0);
-  assert.equal(getOpenWorldElevationAt(16.5, 0), 0);
-  assert.ok(Math.abs(getOpenWorldElevationAt(62, 10) - 1.1) < 0.05);
-  assert.equal(getOpenWorldElevationAt(106, 19.8), 0.04);
-  assert.equal(getOpenWorldElevationAt(106, -24, () => 0.12), 0.12);
+  assert.equal(getOpenWorldElevationAt(-24.35, 15.3), 0.04);
+  assert.equal(getOpenWorldElevationAt(22.0, 23.9), 0.02);
+  assert.ok(Math.abs(getOpenWorldElevationAt(-14, 35.15) - 0.48) < 0.05);
+  assert.equal(getOpenWorldElevationAt(0, 12), 0.02);
+  assert.equal(getOpenWorldElevationAt(-34, -18, () => 4.2), 4.2);
 });
 
 test('Multi-type vehicles include drivable mini_truck and city_bus in open-world fleet', () => {
@@ -88,9 +88,9 @@ test('Multi-type vehicles include drivable mini_truck and city_bus in open-world
 
 test('Traffic AI brakes on red intersection signals, yields for pedestrians, and navigates city turns', () => {
   const sys = new DrivableVehicleSystem();
-  const probe = sys.spawnTrafficAtRoutePoint('grand_loop_probe', 18, 8.45, 0, 'city_bus', 6.0);
+  const probe = sys.spawnTrafficAtRoutePoint('grand_loop_probe', 0, 10.65, 0, 'city_bus', 6.0);
 
-  // Advance with ew='red' (tSec = 14 -> ew is red) right before intersection x=31
+  // Advance with ew='red' (tSec = 14 -> ew is red) right before intersection x=14
   for (let i = 0; i < 30; i++) {
     sys.update(
       0.1,
@@ -102,7 +102,7 @@ test('Traffic AI brakes on red intersection signals, yields for pedestrians, and
       },
     );
   }
-  assert.ok(probe.x < 30.5, `Vehicle should stop before red signal at x=31 (was x=${probe.x.toFixed(2)})`);
+  assert.ok(probe.x < 13.5, `Vehicle should stop before red signal at x=14 (was x=${probe.x.toFixed(2)})`);
   assert.ok(probe.speed < 0.8, `Vehicle should brake on red light (speed=${probe.speed.toFixed(2)})`);
 
   // Turn signal green (ew='green' at tSec=2), place pedestrian directly ahead on road

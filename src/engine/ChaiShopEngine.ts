@@ -9,7 +9,7 @@ import {
   type InteractionActionType,
   type InteractionPromptView,
 } from '../core/interaction';
-import type { CityWorldSystem } from '../core/cityWorld';
+import type { CityWorldSystem, WeatherState } from '../core/cityWorld';
 import type { ConstructionSystem } from '../core/construction';
 import type { EmployeeAISystem } from '../core/employees';
 import type { OnlineDeliverySystem } from '../core/onlineDelivery';
@@ -50,6 +50,17 @@ import {
 import { createShopTextures, type ProceduralTextureSet } from './textures';
 import { DrivableVehicleVisuals } from './vehicleBuilder';
 import { WorldExpansionVisuals } from './worldExpansionBuilder';
+import { AmbientPedestrianSystem, type TrafficVehicleObstacle } from '../core/ambientPedestrians';
+import {
+  loadSavedQualityPreset,
+  resolveQualityProfile,
+  saveQualityPreset,
+  type GraphicsQualityPreset,
+  type QualityHardwareHint,
+  type QualityProfile,
+} from '../core/qualitySettings';
+import { AmbientPedestrianVisuals } from './ambientPedestrianBuilder';
+import { applyShadowCasterBudget } from './meshBatcher';
 
 export interface DrivingHudState {
   active: boolean;
@@ -67,6 +78,7 @@ export interface BuildPreviewHudState {
   reason: string;
   snappedX: number;
   snappedZ: number;
+  floorY?: number;
 }
 
 export interface EngineCallbacks {
@@ -118,19 +130,31 @@ const _localQuat = new THREE.Quaternion();
 const _propActionEuler = new THREE.Euler();
 const _propActionQuat = new THREE.Quaternion();
 
-function detectSoftwareWebGL(): boolean {
+function getWebGLHardwareHint(): QualityHardwareHint {
+  const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined;
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
   try {
     const gl = document.createElement('canvas').getContext('webgl2');
-    if (!gl) return true;
+    if (!gl) {
+      return { isSoftwareGl: true, hardwareConcurrency: cores, devicePixelRatio: dpr };
+    }
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param));
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    const isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    return {
+      isSoftwareGl,
+      rendererName: gpu,
+      hardwareConcurrency: cores,
+      devicePixelRatio: dpr,
+    };
   } catch {
-    return true;
+    return { isSoftwareGl: true, hardwareConcurrency: cores, devicePixelRatio: dpr };
   }
 }
+
+const _lightVec = new THREE.Vector3();
 
 export class ChaiShopEngine {
   private readonly container: HTMLElement;
@@ -144,14 +168,18 @@ export class ChaiShopEngine {
   private readonly cityWorld: CityWorldSystem | null;
   private readonly sound: SoundEngine;
   private readonly callbacks: EngineCallbacks;
+  private readonly hardwareHint: QualityHardwareHint;
+  private qualityProfile: QualityProfile;
   private readonly isSoftwareGl: boolean;
   private unsubInventoryVisuals: (() => void) | null = null;
+  private unsubAssetSync: (() => void) | null = null;
   private supplyUiCooldown = 0;
   private staffUiCooldown = 0;
   private expansionUiCooldown = 0;
   private lastBuildPreviewSig = '';
   private buildCursorX = -2.0;
   private buildCursorZ = 2.0;
+  private buildCursorFloorY = 0;
   private buildCursorValid = false;
 
   private readonly renderer: THREE.WebGLRenderer;
@@ -161,16 +189,22 @@ export class ChaiShopEngine {
   private readonly textures: ProceduralTextureSet;
   private readonly world: BuiltShopScene;
   private readonly sky: Sky;
+  private readonly starDome: THREE.Points;
+  private readonly starDomeMat: THREE.PointsMaterial;
   private readonly sunLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
+  private readonly pooledNightLights: THREE.PointLight[] = [];
   private readonly fog: THREE.FogExp2;
   private readonly raycaster = new THREE.Raycaster();
   private readonly proxyMeshes: THREE.Mesh[];
   private readonly raycastPool: THREE.Mesh[] = [];
   private activeCustomerProxies: THREE.Mesh[] = [];
   private readonly interactableByKey = new Map<string, SceneInteractableHandle>();
+  private readonly baseColliders: AabbCollider[] = [];
   private readonly staticColliders: AabbCollider[] = [];
   private readonly frameColliders: AabbCollider[] = [];
+  private readonly trafficObstacleScratch: TrafficVehicleObstacle[] = [];
+  private readonly pedObstacleScratch: { x: number; z: number }[] = [];
   private readonly customerVisuals: CustomerVisualPool;
   private readonly employeeVisuals: EmployeeVisualPool;
   private readonly expansionVisuals: WorldExpansionVisuals;
@@ -181,6 +215,8 @@ export class ChaiShopEngine {
   private readonly vehicleVisuals: DrivableVehicleVisuals;
   private readonly firstPersonRig: FirstPersonRig;
   private readonly assetLibrary: RealAssetLibrary;
+  private readonly ambientPedestrianSystem: AmbientPedestrianSystem;
+  private readonly ambientPedestrianVisuals: AmbientPedestrianVisuals;
 
   // Driving camera & focus tracking
   private focusedVehicleId: string | null = null;
@@ -281,18 +317,21 @@ export class ChaiShopEngine {
     this.vehicleSystem = expansion?.vehicles ?? new DrivableVehicleSystem();
     this.sound = sound;
     this.callbacks = callbacks;
-    this.isSoftwareGl = detectSoftwareWebGL();
+    this.hardwareHint = getWebGLHardwareHint();
+    this.isSoftwareGl = Boolean(this.hardwareHint.isSoftwareGl);
+    this.qualityProfile = resolveQualityProfile(loadSavedQualityPreset(), this.hardwareHint);
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: this.qualityProfile.antialias,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.84;
-    // Cap pixel ratio at 1.5 on HiDPI screens for crisp visuals & silky 60+ FPS camera turns
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, this.qualityProfile.maxPixelRatio),
+    );
+    this.renderer.shadowMap.enabled = this.qualityProfile.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -301,17 +340,49 @@ export class ChaiShopEngine {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xd8c3a5);
-    this.fog = new THREE.FogExp2(0xd8c3a5, 0.0022);
+    this.fog = new THREE.FogExp2(0xd8c3a5, 0.0022 * this.qualityProfile.fogDensityScale);
     this.scene.fog = this.fog;
 
-    // Physically-based Rayleigh/Mie Atmospheric Sky Dome spanning the open-world city
+    // Physically-based Rayleigh/Mie Atmospheric Sky Dome & Night Starfield
     this.sky = new Sky();
     this.sky.scale.setScalar(850);
     this.scene.add(this.sky);
 
+    const starCount = 360;
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const u = ((i * 73.137) % 100) / 100;
+      const v = ((i * 41.913) % 100) / 100;
+      const theta = u * Math.PI * 2;
+      const phi = Math.acos(0.12 + v * 0.88);
+      const r = 340;
+      starPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPositions[i * 3 + 1] = r * Math.cos(phi);
+      starPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    this.starDomeMat = new THREE.PointsMaterial({
+      color: 0xeaf2ff,
+      size: 2.2,
+      sizeAttenuation: false,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false,
+    });
+    this.starDome = new THREE.Points(starGeo, this.starDomeMat);
+    this.starDome.frustumCulled = false;
+    this.scene.add(this.starDome);
+
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.08, 900);
+    this.camera = new THREE.PerspectiveCamera(
+      62,
+      width / height,
+      0.08,
+      Math.max(260, this.qualityProfile.viewDistance + 220),
+    );
     this.camera.rotation.order = 'YXZ';
     this.renderer.setSize(width, height, false);
 
@@ -326,47 +397,102 @@ export class ChaiShopEngine {
     this.hemiLight = new THREE.HemisphereLight(0xbcd8f5, 0x7c5334, 0.52);
     this.scene.add(this.hemiLight);
 
+    const shadowSpan = this.qualityProfile.shadowFrustumSpan;
     this.sunLight = new THREE.DirectionalLight(0xffdfb0, 1.35);
-    this.sunLight.position.set(12.0, 18.0, 16.0);
-    this.sunLight.castShadow = !this.isSoftwareGl;
-    this.sunLight.shadow.mapSize.set(this.isSoftwareGl ? 512 : 2048, this.isSoftwareGl ? 512 : 2048);
+    this.sunLight.position.set(18.0, 26.0, 18.0);
+    this.sunLight.castShadow = this.qualityProfile.shadowsEnabled;
+    this.sunLight.shadow.mapSize.set(
+      this.qualityProfile.shadowMapSize,
+      this.qualityProfile.shadowMapSize,
+    );
     this.sunLight.shadow.camera.near = 1;
-    this.sunLight.shadow.camera.far = 90;
-    this.sunLight.shadow.camera.left = -24;
-    this.sunLight.shadow.camera.right = 24;
-    this.sunLight.shadow.camera.top = 24;
-    this.sunLight.shadow.camera.bottom = -24;
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.035;
+    this.sunLight.shadow.camera.far = 110;
+    this.sunLight.shadow.camera.left = -shadowSpan;
+    this.sunLight.shadow.camera.right = shadowSpan;
+    this.sunLight.shadow.camera.top = shadowSpan;
+    this.sunLight.shadow.camera.bottom = -shadowSpan;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.025;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Build real 3D GLB asset library, procedural textures, Chai Shop, Open-World city_map, Other Shops & Drivable Vehicles
+    for (let i = 0; i < 4; i++) {
+      const nl = new THREE.PointLight(0xffcf88, 0, 19, 1.6);
+      nl.castShadow = false;
+      this.scene.add(nl);
+      this.pooledNightLights.push(nl);
+    }
+
+    // Build quality-aware GLB asset library, procedural textures, Chai Shop, Open-World City, Water & Traffic
     this.assetLibrary = new RealAssetLibrary();
-    this.assetLibrary.preloadAll();
+    this.assetLibrary.preloadForQuality(this.qualityProfile.tier);
     this.textures = createShopTextures(this.renderer.capabilities.getMaxAnisotropy());
-    this.world = buildChaiShopWorld(this.textures, this.isSoftwareGl, this.assetLibrary);
+    const isLowPower = this.qualityProfile.tier === 'potato';
+    this.world = buildChaiShopWorld(this.textures, isLowPower, this.assetLibrary);
     this.scene.add(this.world.root);
+    const customersGroup = new THREE.Group();
+    customersGroup.name = 'CustomersLayer';
+    const employeesGroup = new THREE.Group();
+    employeesGroup.name = 'EmployeesLayer';
+    const pedestriansGroup = new THREE.Group();
+    pedestriansGroup.name = 'AmbientPedestriansLayer';
+    this.world.root.add(customersGroup, employeesGroup, pedestriansGroup);
+
     this.customerVisuals = new CustomerVisualPool(
-      this.world.root,
+      customersGroup,
       this.textures.contactShadowAlpha,
       this.assetLibrary,
     );
     this.employeeVisuals = new EmployeeVisualPool(
-      this.world.root,
+      employeesGroup,
       this.textures.contactShadowAlpha,
       this.assetLibrary,
     );
-    this.expansionVisuals = new WorldExpansionVisuals(this.world.root, this.textures, this.assetLibrary);
-    this.cityMapLayer = new CityMapLayer(this.world.root, this.textures, this.assetLibrary, () => {
-      this.gameManager.events.publish('notification', {
-        message: 'Kovai Nagar Open World City loaded — drive any vehicle across the canal bridge!',
-        tone: 'info',
-      });
-    });
-    this.otherShopsVisuals = new OtherShopsVisuals(this.world.root, this.textures, this.assetLibrary);
+    this.expansionVisuals = new WorldExpansionVisuals(
+      this.world.root,
+      this.textures,
+      this.assetLibrary,
+      isLowPower,
+    );
+    this.cityMapLayer = new CityMapLayer(
+      this.world.root,
+      this.textures,
+      this.assetLibrary,
+      isLowPower,
+      (mapColliders) => {
+        this.baseColliders.length = 0;
+        this.baseColliders.push(
+          ...this.expansionVisuals.getStreetColliders(),
+          ...this.otherShopsVisuals.colliders,
+          ...mapColliders,
+        );
+        this.staticColliders.length = 0;
+        this.staticColliders.push(...this.world.colliders, ...this.baseColliders);
+        applyShadowCasterBudget(this.scene, this.qualityProfile.tier === 'potato');
+        this.gameManager.events.publish('notification', {
+          message: 'Coimbatore 3D Open-World Map loaded — zero overlaps, explore Ukkadam Lake, Temple & Bazaar!',
+          tone: 'info',
+        });
+      },
+    );
+    this.otherShopsVisuals = new OtherShopsVisuals(
+      this.world.root,
+      this.textures,
+      this.assetLibrary,
+      isLowPower,
+    );
     this.vehicleVisuals = new DrivableVehicleVisuals(this.world.root, this.textures, this.assetLibrary);
     this.firstPersonRig = new FirstPersonRig(this.scene);
+    // Initialize city-wide intelligent ambient pedestrians with spatial obstacle & signal awareness
+    this.ambientPedestrianSystem = new AmbientPedestrianSystem(this.gameManager);
+    this.ambientPedestrianSystem.setSpatialIndex(this.cityMapLayer.spatialIndex);
+    this.ambientPedestrianSystem.setMaxPedestrians(this.qualityProfile.maxPedestrians);
+    this.ambientPedestrianSystem.initialize();
+    this.ambientPedestrianVisuals = new AmbientPedestrianVisuals(
+      pedestriansGroup,
+      this.textures.contactShadowAlpha,
+      this.assetLibrary,
+    );
     if (this.construction) {
       this.expansionVisuals.syncBranding(this.construction.getBranding());
     }
@@ -374,11 +500,15 @@ export class ChaiShopEngine {
       this.expansionVisuals.syncDistrict(this.cityWorld.getActiveDistrict());
     }
 
-    // Unified static colliders covering Chai Shop, Other Real Shops, & street furniture
-    this.staticColliders.push(
-      ...this.world.colliders,
+    // Unified static colliders (ground base vs Coimbatore city GLB colliders)
+    this.baseColliders.push(
       ...this.expansionVisuals.getStreetColliders(),
       ...this.otherShopsVisuals.colliders,
+      ...this.cityMapLayer.colliders,
+    );
+    this.staticColliders.push(
+      ...this.world.colliders,
+      ...this.baseColliders,
     );
 
     this.proxyMeshes = this.world.interactables.map((i) => i.proxyMesh);
@@ -397,7 +527,7 @@ export class ChaiShopEngine {
       this.patilaVaporOffsets[i] = i / 12;
     }
 
-    if (!this.isSoftwareGl) {
+    if (this.qualityProfile.tier !== 'potato') {
       this.renderer.compile(this.scene, this.camera);
     }
 
@@ -406,18 +536,97 @@ export class ChaiShopEngine {
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.container);
 
-    // Expose lightweight read-only telemetry hook for automated E2E control & movement verification
+    // Expose lightweight read-only telemetry hook for automated E2E control & performance verification
     (window as unknown as Record<string, unknown>).__chaiEngineState = () => ({
       x: Number(this.playerPos.x.toFixed(3)),
       y: Number(this.playerPos.y.toFixed(3)),
       z: Number(this.playerPos.z.toFixed(3)),
+      floorY: Number(this.playerGroundY.toFixed(2)),
       yaw: Number(this.playerYaw.toFixed(3)),
       pitch: Number(this.playerPitch.toFixed(3)),
       shutterOpen: this.interaction.isShopShutterOpen(),
       shutterProgress: Number(this.world.shopShutter.openProgress.toFixed(2)),
       pointerLocked: document.pointerLockElement === this.renderer.domElement,
+      qualityPreset: this.qualityProfile.preset,
+      qualityTier: this.qualityProfile.tier,
+      isAfterHours: this.gameManager.isAfterHoursMode(),
       drawCalls: this.renderer.info.render.calls,
       triangles: this.renderer.info.render.triangles,
+      visibleBreakdown: (() => {
+        const counts: Record<string, number> = {};
+        for (const child of this.world.root.children) {
+          if (!child.visible) continue;
+          let c = 0;
+          child.traverseVisible((o) => {
+            const m = o as THREE.Mesh;
+            if (m.isMesh && (m.material as THREE.Material)?.visible !== false) c++;
+          });
+          if (c > 0) {
+            const k = child.name || 'worldMesh';
+            counts[k] = (counts[k] ?? 0) + c;
+          }
+        }
+        return counts;
+      })(),
+      visibleTrisBreakdown: (() => {
+        const tris: Record<string, number> = {};
+        for (const child of this.world.root.children) {
+          if (!child.visible) continue;
+          let t = 0;
+          child.traverseVisible((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh || (m.material as THREE.Material)?.visible === false || !m.geometry) return;
+            const cnt = m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute('position')?.count ?? 0;
+            const mult = (m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1;
+            t += Math.round((cnt / 3) * mult);
+          });
+          if (t > 0) {
+            const k = child.name || 'worldMesh';
+            tris[k] = (tris[k] ?? 0) + t;
+          }
+        }
+        return tris;
+      })(),
+      worldMeshDetails: (() => {
+        const items: { label: string; meshes: number; tris: number }[] = [];
+        for (const child of this.world.root.children) {
+          if (!child.visible || child.name) continue;
+          let mCount = 0;
+          let tCount = 0;
+          let sampleName = '';
+          child.traverseVisible((o) => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh || (m.material as THREE.Material)?.visible === false) return;
+            mCount++;
+            if (!sampleName && m.name) sampleName = m.name;
+            if (m.geometry) {
+              const cnt = m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute('position')?.count ?? 0;
+              const mul = (m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1;
+              tCount += Math.round((cnt / 3) * mul);
+            }
+          });
+          if (mCount >= 2 || tCount >= 400) {
+            items.push({
+              label: `${sampleName || child.type}@(${Math.round(child.position.x)},${Math.round(child.position.z)})`,
+              meshes: mCount,
+              tris: tCount,
+            });
+          }
+        }
+        items.sort((a, b) => b.meshes - a.meshes);
+        return items.slice(0, 12);
+      })(),
+      shadowCasters: (() => {
+        let sc = 0;
+        this.scene.traverseVisible((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh && m.castShadow && (m.material as THREE.Material)?.visible !== false) sc++;
+        });
+        return sc;
+      })(),
+      coimbatoreMapLoaded: this.assetLibrary.isLoaded('coimbatore_full_map'),
+      woodenShelfLoaded: this.assetLibrary.isLoaded('wooden_shelf'),
+      metalRackLoaded: this.assetLibrary.isLoaded('metal_rack'),
       teaBoilerLoaded: this.assetLibrary.isLoaded('tea_boiler'),
       autoRickshawLoaded: this.assetLibrary.isLoaded('autorikshaw'),
       charactersLoaded: [
@@ -430,13 +639,21 @@ export class ChaiShopEngine {
       ].filter((k) => this.assetLibrary.isLoaded(k as Parameters<RealAssetLibrary['isLoaded']>[0])).length,
     });
 
+    applyShadowCasterBudget(this.scene, this.qualityProfile.tier === 'potato');
     this.applyLightingForTime();
     this.syncShelfStockVisuals();
     this.unsubInventoryVisuals = this.gameManager.events.subscribe('inventoryChanged', () => {
       this.syncShelfStockVisuals();
     });
+    this.unsubAssetSync = this.assetLibrary.onModelReady((k) => {
+      this.syncShelfStockVisuals();
+      if (k === 'wooden_shelf' || k === 'metal_rack' || k === 'autorikshaw') {
+        applyShadowCasterBudget(this.world.root, this.qualityProfile.tier === 'potato');
+      }
+    });
     this.updateTitleCamera(0);
     this.syncCustomerVisuals(0);
+    this.world.setPlayerPositionForVisibility?.(this.playerPos.z, this.playerPos.y);
     this.updateAmbientAnimations(0, 0.016);
     this.renderer.render(this.scene, this.camera);
 
@@ -567,6 +784,55 @@ export class ChaiShopEngine {
     }
   }
 
+  public getQualityProfile(): QualityProfile {
+    return this.qualityProfile;
+  }
+
+  public setQualityPreset(preset: GraphicsQualityPreset): QualityProfile {
+    saveQualityPreset(preset);
+    this.qualityProfile = resolveQualityProfile(preset, this.hardwareHint);
+
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, this.qualityProfile.maxPixelRatio),
+    );
+    this.renderer.shadowMap.enabled = this.qualityProfile.shadowsEnabled;
+    this.sunLight.castShadow = this.qualityProfile.shadowsEnabled;
+    this.sunLight.shadow.mapSize.set(
+      this.qualityProfile.shadowMapSize,
+      this.qualityProfile.shadowMapSize,
+    );
+    const span = this.qualityProfile.shadowFrustumSpan;
+    this.sunLight.shadow.camera.left = -span;
+    this.sunLight.shadow.camera.right = span;
+    this.sunLight.shadow.camera.top = span;
+    this.sunLight.shadow.camera.bottom = -span;
+    this.sunLight.shadow.camera.updateProjectionMatrix();
+    if (this.sunLight.shadow.map) {
+      this.sunLight.shadow.map.dispose();
+      this.sunLight.shadow.map = null;
+    }
+
+    this.camera.far = Math.max(260, this.qualityProfile.viewDistance + 220);
+    this.camera.updateProjectionMatrix();
+
+    this.assetLibrary.preloadForQuality(this.qualityProfile.tier);
+    this.ambientPedestrianSystem.setMaxPedestrians(this.qualityProfile.maxPedestrians);
+    applyShadowCasterBudget(this.scene, this.qualityProfile.tier === 'potato');
+    this.applyLightingForTime();
+    return this.qualityProfile;
+  }
+
+  public triggerVehicleHorn(): void {
+    const v = this.vehicleSystem.getActiveVehicle();
+    if (!v) return;
+    if (v.kind === 'cycle') this.sound.playBrassBell();
+    else this.sound.playDeliveryHorn();
+    const horn = this.vehicleSystem.triggerHorn(v.x, v.z);
+    if (horn.active) {
+      this.ambientPedestrianSystem.triggerFleeAt(horn.x, horn.z, horn.radius);
+    }
+  }
+
   private syncCustomerVisuals(tSec: number): void {
     const customers = this.interaction.getCustomerSystem();
     if (!customers) return;
@@ -575,6 +841,7 @@ export class ChaiShopEngine {
       this.focusedCustomerId,
       this.focusedCustomerAvailable,
       tSec,
+      this.qualityProfile,
     );
   }
 
@@ -658,14 +925,12 @@ export class ChaiShopEngine {
   public triggerFocusedAction(action: InteractionActionType): void {
     if (this.gameManager.getState() !== 'Playing' || this.modalBlocking) return;
 
-    // While driving: [E] exits vehicle cleanly, [F]/right-click honks horn
+    // While driving: [E] exits vehicle cleanly, [X]/right-click honks horn
     if (this.vehicleSystem.isDriving()) {
       if (action === 'primary') {
         this.exitCurrentVehicle();
       } else {
-        const v = this.vehicleSystem.getActiveVehicle();
-        if (v?.kind === 'cycle') this.sound.playBrassBell();
-        else this.sound.playDeliveryHorn();
+        this.triggerVehicleHorn();
       }
       return;
     }
@@ -679,11 +944,12 @@ export class ChaiShopEngine {
           this.buildCursorX,
           this.buildCursorZ,
           bm.rotationDeg,
+          this.buildCursorFloorY,
         );
         if (res.ok) {
           this.sound.playBrassBell();
           this.expansionVisuals.syncPlacedEquipment(this.construction, performance.now() * 0.001);
-          this.expansionVisuals.updateBuildGhost(false, 0, 0, 1, 1, 0, false);
+          this.expansionVisuals.updateBuildGhost(false, 0, 0, 1, 1, 0, false, 0);
           this.callbacks.onBuildPreviewChange?.(null);
           this.lastBuildPreviewSig = '';
         } else {
@@ -858,7 +1124,7 @@ export class ChaiShopEngine {
       return;
     }
 
-    if (e.code === 'Escape' || (e.code === 'KeyP' && !this.modalBlocking)) {
+    if (e.code === 'Escape' || (e.code === 'KeyP' && (state === 'Paused' || !this.modalBlocking))) {
       if (e.code === 'Escape' && this.construction?.getBuildModeState().active) {
         e.preventDefault();
         this.construction.exitBuildMode();
@@ -961,6 +1227,12 @@ export class ChaiShopEngine {
     if (e.code === 'KeyZ' && !e.repeat && state === 'Playing' && this.vehicleSystem.isDriving()) {
       e.preventDefault();
       this.toggleDrivingCamera();
+      return;
+    }
+
+    if (e.code === 'KeyX' && !e.repeat && state === 'Playing' && this.vehicleSystem.isDriving()) {
+      e.preventDefault();
+      this.triggerVehicleHorn();
       return;
     }
 
@@ -1378,6 +1650,7 @@ export class ChaiShopEngine {
           this.employees.getDirtyMesses(),
           this.employees.getReadyTrayDrinks(),
           now * 0.001,
+          this.qualityProfile,
         );
         this.staffUiCooldown -= dt;
         if (this.staffUiCooldown <= 0) {
@@ -1492,9 +1765,37 @@ export class ChaiShopEngine {
         this.playerPos.x,
         this.playerPos.z,
         now * 0.001,
+        this.qualityProfile,
       );
 
-      // Update ALL drivable vehicles (parked, street traffic, & player-driven)
+      // Update ambient pedestrians with live traffic obstacle & intersection signal awareness
+      const simTimeSec = now * 0.001;
+      const allVehicles = this.vehicleSystem.getAllVehicles();
+      this.trafficObstacleScratch.length = 0;
+      for (let i = 0; i < allVehicles.length; i++) {
+        const veh = allVehicles[i];
+        this.trafficObstacleScratch.push({ x: veh.x, z: veh.z, speed: veh.speed });
+      }
+      this.ambientPedestrianSystem.updateWithTraffic(
+        dt,
+        this.playerPos.x,
+        this.playerPos.z,
+        this.playerYaw,
+        {
+          simTimeSec,
+          vehicles: this.trafficObstacleScratch,
+        },
+      );
+      const pedSnapshots = this.ambientPedestrianSystem.getSnapshots();
+      this.ambientPedestrianVisuals.sync(
+        pedSnapshots,
+        simTimeSec,
+        this.playerPos.x,
+        this.playerPos.z,
+        this.qualityProfile,
+      );
+
+      // Update ALL drivable vehicles (parked, multi-route intersection traffic, & player-driven)
       const isDriving = this.vehicleSystem.isDriving();
       const throttle =
         (this.keysHeld.has('KeyW') || this.keysHeld.has('ArrowUp') ? 1 : 0) -
@@ -1504,6 +1805,12 @@ export class ChaiShopEngine {
         (this.keysHeld.has('KeyD') || this.keysHeld.has('ArrowRight') ? 1 : 0) -
         (this.keysHeld.has('KeyA') || this.keysHeld.has('ArrowLeft') ? 1 : 0) +
         this.virtualMoveX;
+
+      this.pedObstacleScratch.length = 0;
+      for (let i = 0; i < pedSnapshots.length; i++) {
+        const ps = pedSnapshots[i];
+        this.pedObstacleScratch.push({ x: ps.x, z: ps.z });
+      }
       this.vehicleSystem.update(
         moveDt,
         isDriving && !this.modalBlocking
@@ -1521,13 +1828,24 @@ export class ChaiShopEngine {
           isBlockedAt: (x, z, r) => this.cityMapLayer.spatialIndex.isBlockedCircle(x, z, r),
           sampleGroundY: (x, z) =>
             getOpenWorldElevationAt(x, z, (wx, wz) => this.cityMapLayer.spatialIndex.sampleGroundY(wx, wz)),
+          simTimeSec,
+          pedestrians: this.pedObstacleScratch,
         },
+      );
+      const timeSnapNow = this.gameManager.time.getSnapshot();
+      const skyNow = computeAtmosphericSkyParams(
+        timeSnapNow.minuteOfDay,
+        this.cityWorld?.getWeather().condition ?? 'clear_sun',
       );
       this.vehicleVisuals.sync(
         this.vehicleSystem,
         this.focusedVehicleId,
         this.drivingFirstPerson,
-        now * 0.001,
+        simTimeSec,
+        this.qualityProfile,
+        this.playerPos.x,
+        this.playerPos.z,
+        skyNow.sunElevationDeg,
       );
 
       if (isDriving) {
@@ -1551,13 +1869,24 @@ export class ChaiShopEngine {
       this.syncCustomerVisuals(now * 0.001);
     } else if (state === 'MainMenu') {
       this.updateTitleCamera(dt);
-      this.otherShopsVisuals.sync(this.otherShopsSystem, null, 0, 6.75, now * 0.001);
-      this.vehicleVisuals.sync(this.vehicleSystem, null, false, now * 0.001);
-      this.syncCustomerVisuals(now * 0.001);
+      const tSecMenu = now * 0.001;
+      this.otherShopsVisuals.sync(this.otherShopsSystem, null, 0, 6.75, tSecMenu, this.qualityProfile);
+      this.vehicleVisuals.sync(this.vehicleSystem, null, false, tSecMenu, this.qualityProfile, 0, 6.75, 40);
+      this.syncCustomerVisuals(tSecMenu);
+      // Update ambient pedestrians on title screen too
+      this.ambientPedestrianSystem.update(dt, 0, 6.75, 0);
+      this.ambientPedestrianVisuals.sync(
+        this.ambientPedestrianSystem.getSnapshots(),
+        tSecMenu,
+        0,
+        6.75,
+        this.qualityProfile,
+      );
       this.clearFocus();
     }
 
     this.applyLightingForTime();
+    this.world.setPlayerPositionForVisibility?.(this.playerPos.z, this.playerPos.y);
     this.updateAmbientAnimations(now * 0.001, dt, wallDt);
 
     this.renderer.render(this.scene, this.camera);
@@ -1576,21 +1905,30 @@ export class ChaiShopEngine {
       return;
     }
 
-    // Raycast from camera center onto ground plane y = 0 (fallback 2.5m forward if aiming upward)
+    // Raycast from camera center onto active floor plane (0m ground or 4.1m upper rooftop)
+    const activeFloorY = this.playerGroundY >= 2.1 ? 4.1 : 0;
     this.raycaster.setFromCamera(_rayCenter, this.camera);
     const origin = this.raycaster.ray.origin;
     const dir = this.raycaster.ray.direction;
     let targetX = this.playerPos.x - Math.sin(this.playerYaw) * 2.2;
     let targetZ = this.playerPos.z - Math.cos(this.playerYaw) * 2.2;
     if (dir.y < -0.08) {
-      const t = Math.min(6.5, Math.max(1.1, -origin.y / dir.y));
+      const t = Math.min(6.5, Math.max(1.1, (activeFloorY - origin.y) / dir.y));
       targetX = origin.x + dir.x * t;
       targetZ = origin.z + dir.z * t;
     }
 
-    const check = this.construction.validatePlacement(bm.blueprintId, targetX, targetZ, bm.rotationDeg);
+    const check = this.construction.validatePlacement(
+      bm.blueprintId,
+      targetX,
+      targetZ,
+      bm.rotationDeg,
+      undefined,
+      activeFloorY,
+    );
     this.buildCursorX = check.snappedX;
     this.buildCursorZ = check.snappedZ;
+    this.buildCursorFloorY = activeFloorY;
     this.buildCursorValid = check.valid;
 
     this.expansionVisuals.updateBuildGhost(
@@ -1601,9 +1939,10 @@ export class ChaiShopEngine {
       bm.blueprint.footprintD,
       bm.rotationDeg,
       check.valid,
+      activeFloorY,
     );
 
-    const sig = `${bm.blueprintId}|${bm.rotationDeg}|${check.snappedX}|${check.snappedZ}|${check.valid}`;
+    const sig = `${bm.blueprintId}|${bm.rotationDeg}|${check.snappedX}|${check.snappedZ}|${activeFloorY}|${check.valid}`;
     if (sig !== this.lastBuildPreviewSig) {
       this.lastBuildPreviewSig = sig;
       this.callbacks.onBuildPreviewChange?.({
@@ -1615,6 +1954,7 @@ export class ChaiShopEngine {
         reason: check.reason,
         snappedX: check.snappedX,
         snappedZ: check.snappedZ,
+        floorY: activeFloorY,
       });
     }
   }
@@ -1732,15 +2072,34 @@ export class ChaiShopEngine {
     const sprinting = this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight');
 
     if (Math.abs(forwardInput) > 0.001 || Math.abs(strafeInput) > 0.001) {
-      // Build active collider list (reused zero-GC scratch array including placed equipment)
+      const isUpperFloor = this.playerGroundY >= 2.1;
+      const activeFloorY = isUpperFloor ? 4.1 : 0;
+
+      // Build floor-specific active collider list (reused zero-GC scratch array + closed doors + placed props)
       this.frameColliders.length = 0;
-      for (let i = 0; i < this.staticColliders.length; i++) {
-        this.frameColliders.push(this.staticColliders[i]);
+      if (isUpperFloor) {
+        for (let i = 0; i < this.world.upperColliders.length; i++) {
+          this.frameColliders.push(this.world.upperColliders[i]);
+        }
+      } else {
+        for (let i = 0; i < this.staticColliders.length; i++) {
+          this.frameColliders.push(this.staticColliders[i]);
+        }
       }
+
+      for (let i = 0; i < this.world.dynamicDoors.length; i++) {
+        const door = this.world.dynamicDoors[i];
+        if (Boolean(door.isUpperFloor) === isUpperFloor && !this.interaction.isDoorOpen(door.doorId)) {
+          this.frameColliders.push(door.collider);
+        }
+      }
+
       if (this.construction) {
         const placed = this.construction.getPlacedEquipment();
         for (let i = 0; i < placed.length; i++) {
           const inst = placed[i];
+          const instFloorY = inst.floorY ?? 0;
+          if (Math.abs(instFloorY - activeFloorY) > 1.5) continue;
           const bp = this.construction.getBlueprint(inst.blueprintId);
           const rot90 = inst.rotationDeg % 180 !== 0;
           const hw = (rot90 ? bp.footprintD : bp.footprintW) * 0.45;
@@ -1755,7 +2114,8 @@ export class ChaiShopEngine {
       }
 
       const shutterClosed =
-        !this.interaction.isShopShutterOpen() || this.world.shopShutter.openProgress < 0.72;
+        !isUpperFloor &&
+        (!this.interaction.isShopShutterOpen() || this.world.shopShutter.openProgress < 0.72);
       const subSteps = Math.max(1, Math.ceil(dt / 0.04));
       const subDt = dt / subSteps;
       let curX = this.playerPos.x;
@@ -1837,8 +2197,11 @@ export class ChaiShopEngine {
     const shakeYaw = shakeSq * Math.cos(tShake * 2.1) * 0.014;
     const shakeRoll = shakeSq * Math.sin(tShake * 2.6) * 0.022;
 
-    const targetGround = getOpenWorldElevationAt(this.playerPos.x, this.playerPos.z, (wx, wz) =>
-      this.cityMapLayer.spatialIndex.sampleGroundY(wx, wz),
+    const targetGround = getOpenWorldElevationAt(
+      this.playerPos.x,
+      this.playerPos.z,
+      (wx, wz) => this.cityMapLayer.spatialIndex.sampleGroundY(wx, wz, this.playerGroundY),
+      this.playerGroundY,
     );
     this.playerGroundY = expDamp(this.playerGroundY, targetGround, 14, dt);
     const bobAmp = sprinting && moving ? 0.032 : 0.022;
@@ -1929,7 +2292,7 @@ export class ChaiShopEngine {
     }
     for (let i = 0; i < this.vehicleVisuals.interactProxies.length; i++) {
       const vp = this.vehicleVisuals.interactProxies[i];
-      if (vp.visible) this.raycastPool.push(vp);
+      if (vp.visible && vp.parent?.parent?.visible !== false) this.raycastPool.push(vp);
     }
     for (let i = 0; i < this.otherShopsVisuals.interactProxies.length; i++) {
       this.raycastPool.push(this.otherShopsVisuals.interactProxies[i]);
@@ -2042,6 +2405,7 @@ export class ChaiShopEngine {
         } else {
           ringMat.opacity = 0.0;
         }
+        item.highlightRing.visible = ringMat.opacity > 0.01;
 
         for (const m of item.highlightMeshes) {
           const mat = m.material as THREE.MeshStandardMaterial;
@@ -2114,27 +2478,46 @@ export class ChaiShopEngine {
     _skySunVec.setFromSphericalCoords(1, phi, theta);
     skyUniforms.sunPosition.value.copy(_skySunVec);
 
-    // Sync scene horizon fog & background to atmospheric lower hemisphere
-    (this.scene.background as THREE.Color).setHex(skyParams.fogColorHex);
-    this.fog.color.setHex(skyParams.fogColorHex);
-    this.fog.density = 0.0022 + (weather?.fogDensityBonus ?? 0) * 0.45;
+    const isNight = skyParams.starIntensity > 0.35;
+    this.sky.visible = skyParams.starIntensity < 0.85;
+    this.starDome.visible = skyParams.starIntensity > 0.03;
+    this.starDome.position.set(this.playerPos.x, 0, this.playerPos.z);
+    this.starDomeMat.opacity = skyParams.starIntensity * 0.92;
 
-    // Directional sun matches physical Sky sun vector & tracks player XZ across the open-world city
-    const snapX = Math.round(this.playerPos.x / 2) * 2;
-    const snapZ = Math.round(this.playerPos.z / 2) * 2;
+    if (isNight) {
+      const mPhi = THREE.MathUtils.degToRad(90 - skyParams.moonElevationDeg);
+      const mTheta = THREE.MathUtils.degToRad(skyParams.moonAzimuthDeg);
+      _lightVec.setFromSphericalCoords(1, mPhi, mTheta);
+    } else {
+      _lightVec.copy(_skySunVec);
+    }
+
+    // Sync scene horizon fog & background cleanly to day or starry night sky
+    const bgHex = isNight ? skyParams.skyColorHex : skyParams.fogColorHex;
+    (this.scene.background as THREE.Color).setHex(bgHex);
+    this.fog.color.setHex(skyParams.fogColorHex);
+    this.fog.density =
+      (0.002 + (weather?.fogDensityBonus ?? 0) * 0.42) * this.qualityProfile.fogDensityScale;
+
+    // Texel-snapped directional sun/moonlight shadows preventing shadow shimmer while moving
+    const span = this.qualityProfile.shadowFrustumSpan;
+    const texelSize = (span * 2) / this.qualityProfile.shadowMapSize;
+    const snapX = Math.round(this.playerPos.x / texelSize) * texelSize;
+    const snapZ = Math.round(this.playerPos.z / texelSize) * texelSize;
     this.sunLight.target.position.set(snapX, 0, snapZ);
     this.sunLight.target.updateMatrixWorld();
     this.sunLight.position.set(
-      snapX + _skySunVec.x * 32,
-      Math.max(8.0, _skySunVec.y * 38),
-      snapZ + Math.max(8.5, _skySunVec.z * 32),
+      snapX + _lightVec.x * 46,
+      Math.max(9.0, _lightVec.y * 46),
+      snapZ + _lightVec.z * 46,
     );
     this.sunLight.color.setHex(skyParams.sunColorHex);
     this.sunLight.intensity = skyParams.sunIntensity;
 
     this.hemiLight.color.setHex(skyParams.hemiSkyHex);
     this.hemiLight.groundColor.setHex(skyParams.hemiGroundHex);
-    this.hemiLight.intensity = skyParams.hemiIntensity;
+    const potatoFillBoost = this.qualityProfile.maxPointLights === 0 ? 0.08 : 0;
+    this.hemiLight.intensity = skyParams.hemiIntensity + potatoFillBoost;
     this.renderer.toneMappingExposure = skyParams.exposure;
 
     const lightingPreset = this.construction?.getBranding().lightingPreset ?? 'warm_kadai';
@@ -2148,12 +2531,42 @@ export class ChaiShopEngine {
             : 1.0;
 
     const lampWarmth = skyParams.indoorWarmthFactor;
-    const ptIntensity = (0.26 + lampWarmth * 0.44) * presetMult;
+    const ptIntensity =
+      this.qualityProfile.maxPointLights > 0 ? (0.28 + lampWarmth * 0.46) * presetMult : 0;
     for (const pt of this.world.pendantLights) {
       pt.intensity = ptIntensity;
     }
     for (const bulb of this.world.pendantBulbs) {
-      bulb.emissiveIntensity = (0.45 + lampWarmth * 0.65) * presetMult;
+      bulb.emissiveIntensity = (0.48 + lampWarmth * 0.72) * presetMult;
+    }
+
+    // Pooled warm amber streetlamp PointLights nearest the player (0 on Potato preset)
+    const activeLampBudget = isNight || skyParams.sunElevationDeg < 14
+      ? Math.min(this.pooledNightLights.length, this.qualityProfile.maxPointLights)
+      : 0;
+    const lamps = this.cityMapLayer.streetLampPositions;
+    if (activeLampBudget > 0 && lamps.length > 0) {
+      const nearest = lamps
+        .map((lp, idx) => ({
+          idx,
+          x: lp.x,
+          z: lp.z,
+          dSq: (lp.x - this.playerPos.x) ** 2 + (lp.z - this.playerPos.z) ** 2,
+        }))
+        .sort((a, b) => a.dSq - b.dSq);
+      for (let i = 0; i < this.pooledNightLights.length; i++) {
+        const light = this.pooledNightLights[i];
+        if (i < activeLampBudget && i < nearest.length) {
+          light.position.set(nearest[i].x, 4.9, nearest[i].z);
+          light.intensity = (0.95 + lampWarmth * 0.65) * presetMult;
+        } else {
+          light.intensity = 0;
+        }
+      }
+    } else {
+      for (const light of this.pooledNightLights) {
+        light.intensity = 0;
+      }
     }
 
     const hourAngle = -((snap.hour % 12) + snap.minute / 60) * ((Math.PI * 2) / 12);
@@ -2194,7 +2607,7 @@ export class ChaiShopEngine {
       targetKnobRot,
       1 - Math.exp(-12 * dt),
     );
-    if (burnerOn) {
+    if (burnerOn && this.qualityProfile.maxPointLights > 0) {
       const levelScale = flameLevel === 3 ? 1.45 : flameLevel === 2 ? 1.0 : 0.62;
       const pulse = 0.92 + Math.sin(tSec * 24) * 0.1 + Math.cos(tSec * 37) * 0.06;
       this.world.stoveFlameGroup.scale.set(
@@ -2203,6 +2616,15 @@ export class ChaiShopEngine {
         0.85 + flameLevel * 0.12,
       );
       this.world.stoveFlameLight.intensity = (0.7 + flameLevel * 0.55) * pulse;
+    } else if (burnerOn) {
+      const levelScale = flameLevel === 3 ? 1.45 : flameLevel === 2 ? 1.0 : 0.62;
+      const pulse = 0.92 + Math.sin(tSec * 24) * 0.1;
+      this.world.stoveFlameGroup.scale.set(
+        0.85 + flameLevel * 0.12,
+        levelScale * pulse,
+        0.85 + flameLevel * 0.12,
+      );
+      this.world.stoveFlameLight.intensity = 0;
     } else {
       this.world.stoveFlameLight.intensity = 0;
     }
@@ -2265,8 +2687,10 @@ export class ChaiShopEngine {
     }
     this.world.steamMesh.instanceMatrix.needsUpdate = true;
 
-    // Gentle rotating South Indian brass ceiling fan inside the shop
-    this.world.ceilingFanPivot.rotation.y += dt * (this.interaction.isShopShutterOpen() ? 4.8 : 1.4);
+    // Gentle rotating South Indian brass ceiling fans (Main Room + East Dining Wing)
+    const fanSpeed = dt * (this.interaction.isShopShutterOpen() ? 4.8 : 1.4);
+    this.world.ceilingFanPivot.rotation.y += fanSpeed;
+    this.world.secondCeilingFanPivot.rotation.y += fanSpeed;
 
     // Live continuous Coimbatore ambient & boiling audio update (throttled ~8Hz)
     this.ambienceCooldown -= dt;
@@ -2309,7 +2733,7 @@ export class ChaiShopEngine {
         const targetX = -16 + vState.progress * 32;
         veh.group.position.x = targetX;
         const moving = vState.phase === 'Arriving' || vState.phase === 'Departing';
-        veh.group.position.y = -0.12 + (moving ? Math.abs(Math.sin(tSec * 22)) * 0.022 : 0);
+        veh.group.position.y = 0.02 + (moving ? Math.abs(Math.sin(tSec * 22)) * 0.022 : 0);
         if (moving) {
           for (const w of veh.wheels) {
             w.rotation.z -= dt * 11;
@@ -2317,10 +2741,24 @@ export class ChaiShopEngine {
         }
       }
     }
+    const timeSnap = this.gameManager.time.getSnapshot();
+    const weather: WeatherState = this.cityWorld?.getWeather() ?? {
+      condition: 'clear_sun',
+      label: 'Warm Kovai Sun',
+      rainIntensity: 0,
+      fogDensityBonus: 0,
+      hotChaiDemandMultiplier: 1.0,
+      temperatureC: 31,
+      forecastNote: '',
+    };
+    const skyParams = computeAtmosphericSkyParams(timeSnap.minuteOfDay, weather.condition);
+
     if (this.cityWorld) {
-      const snap = this.gameManager.time.getSnapshot();
-      this.expansionVisuals.updateAmbient(dt, snap.sunElevation, this.cityWorld.getWeather());
+      this.expansionVisuals.updateAmbient(dt, timeSnap.sunElevation, weather);
     }
+
+    // Update Coimbatore 3D Map animated train & lake reflections
+    this.cityMapLayer.update(tSec, timeSnap.sunElevation, skyParams.skyColorHex);
   }
 
   public dispose(): void {
@@ -2347,15 +2785,19 @@ export class ChaiShopEngine {
     delete (window as unknown as Record<string, unknown>).__chaiEngineState;
 
     this.unsubInventoryVisuals?.();
+    this.unsubAssetSync?.();
     this.firstPersonRig.dispose();
     this.sky.geometry.dispose();
     (this.sky.material as THREE.Material).dispose();
+    this.starDome.geometry.dispose();
+    this.starDomeMat.dispose();
     this.customerVisuals.dispose();
     this.employeeVisuals.dispose();
     this.expansionVisuals.dispose();
     this.cityMapLayer.dispose();
     this.otherShopsVisuals.dispose();
     this.vehicleVisuals.dispose();
+    this.ambientPedestrianVisuals.dispose();
     this.world.dispose();
     this.assetLibrary.dispose();
     this.textures.dispose();

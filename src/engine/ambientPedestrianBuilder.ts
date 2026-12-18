@@ -81,9 +81,13 @@ export class AmbientPedestrianVisuals {
     const sorted = pedestrians.slice().sort((a, b) => a.distanceToPlayer - b.distanceToPlayer);
     let mixamoUsed = 0;
 
+    const isPotato = qualityProfile.tier === 'potato';
+    const maxPedestrians = isPotato ? Math.min(5, qualityProfile.maxPedestrians) : qualityProfile.maxPedestrians;
+    const maxDist = isPotato ? Math.min(30, qualityProfile.viewDistance) : qualityProfile.viewDistance;
+
     for (let i = 0; i < sorted.length; i++) {
       const p = sorted[i];
-      if (i >= qualityProfile.maxPedestrians || p.distanceToPlayer > qualityProfile.viewDistance) {
+      if (i >= maxPedestrians || p.distanceToPlayer > maxDist) {
         continue;
       }
 
@@ -182,7 +186,9 @@ export class AmbientPedestrianVisuals {
       visual.realChar.root.visible = useReal;
     }
     visual.articulatedChar.root.visible = !useReal;
-    visual.articulatedChar.castShadow(qualityProfile.shadowsEnabled && p.lodLevel === 0);
+    visual.articulatedChar.castShadow(
+      qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato' && p.lodLevel === 0,
+    );
 
     const groundY = sampleCityGroundElevation(p.x, p.z);
     visual.root.position.set(p.x, groundY, p.z);

@@ -14,6 +14,7 @@ import {
   type RealAssetLibrary,
   type RealCharacterInstance,
 } from './assetLoader';
+import { mergeStaticMeshesWithVertexColors } from './meshBatcher';
 import type { ProceduralTextureSet } from './textures';
 
 interface VehicleVisualUnit {
@@ -25,8 +26,9 @@ interface VehicleVisualUnit {
   fallbackBody: THREE.Group;
   realVehicleLoaded: boolean;
   wheels: THREE.Mesh[];
-  headlightMat: THREE.MeshStandardMaterial;
-  taillightMat: THREE.MeshStandardMaterial;
+  headlights: THREE.Mesh[];
+  taillights: THREE.Mesh[];
+  shadowMesh: THREE.Mesh;
   driverMount: THREE.Group;
   articulatedDriver: ArticulatedHumanInstance;
   driverChar: RealCharacterInstance | null;
@@ -49,6 +51,8 @@ export class DrivableVehicleVisuals {
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
   private readonly disposableMats: THREE.Material[] = [];
   private readonly assetUnsubs: (() => void)[] = [];
+  private lowPowerHeroAutoAssigned = false;
+  private lowPowerTwoWheelerCount = 0;
 
   private readonly wheelTireMat: THREE.MeshStandardMaterial;
   private readonly wheelRimMat: THREE.MeshStandardMaterial;
@@ -56,6 +60,11 @@ export class DrivableVehicleVisuals {
   private readonly darkTrimMat: THREE.MeshStandardMaterial;
   private readonly chromeMat: THREE.MeshStandardMaterial;
   private readonly cargoTarpMat: THREE.MeshStandardMaterial;
+  private readonly headlightActiveMat: THREE.MeshStandardMaterial;
+  private readonly headlightIdleMat: THREE.MeshStandardMaterial;
+  private readonly taillightBrakeMat: THREE.MeshStandardMaterial;
+  private readonly taillightIdleMat: THREE.MeshStandardMaterial;
+  private readonly shadowMat: THREE.MeshBasicMaterial;
   private readonly wheelGeo: THREE.CylinderGeometry;
   private readonly busWheelGeo: THREE.CylinderGeometry;
 
@@ -79,6 +88,46 @@ export class DrivableVehicleVisuals {
     this.darkTrimMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.78 }));
     this.chromeMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xd6dde3, roughness: 0.24, metalness: 0.82 }));
     this.cargoTarpMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xd9c28c, roughness: 0.9 }));
+    this.headlightActiveMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xfff3d4,
+        emissive: 0xffe4a8,
+        emissiveIntensity: 1.8,
+        roughness: 0.2,
+      }),
+    );
+    this.headlightIdleMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xf4ead2,
+        emissive: 0xffe4a8,
+        emissiveIntensity: 0.22,
+        roughness: 0.25,
+      }),
+    );
+    this.taillightBrakeMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xff3b28,
+        emissive: 0xff2818,
+        emissiveIntensity: 2.1,
+        roughness: 0.25,
+      }),
+    );
+    this.taillightIdleMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0x7c1614,
+        emissive: 0xaa1a14,
+        emissiveIntensity: 0.14,
+        roughness: 0.3,
+      }),
+    );
+    this.shadowMat = this.tm(
+      new THREE.MeshBasicMaterial({
+        map: this.textures.contactShadowAlpha,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      }),
+    );
 
     this.wheelGeo = this.tg(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 12));
     this.wheelGeo.rotateZ(Math.PI / 2);
@@ -113,30 +162,28 @@ export class DrivableVehicleVisuals {
 
   private buildMiniTruckBody(
     colorHex: number,
-    headlightMat: THREE.MeshStandardMaterial,
-    taillightMat: THREE.MeshStandardMaterial,
+    headlights: THREE.Mesh[],
+    taillights: THREE.Mesh[],
     wheels: THREE.Mesh[],
+    castShadow = true,
   ): THREE.Group {
     const g = new THREE.Group();
     const cabMat = this.tm(new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.4, metalness: 0.24 }));
     const bedMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x3b4c5e, roughness: 0.72, metalness: 0.22 }));
 
-    // Chassis rails
     const chassis = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.52, 0.16, 3.65)), this.darkTrimMat);
     chassis.position.set(0, 0.36, 0);
-    chassis.castShadow = true;
+    chassis.castShadow = castShadow;
 
-    // Front Cab (+Z = front)
     const cabLower = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.62, 0.85, 1.38)), cabMat);
     cabLower.position.set(0, 0.86, 1.06);
-    cabLower.castShadow = true;
+    cabLower.castShadow = castShadow;
     const cabUpper = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.54, 0.68, 1.12)), cabMat);
     cabUpper.position.set(0, 1.62, 0.96);
-    cabUpper.castShadow = true;
+    cabUpper.castShadow = castShadow;
     const windshield = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.38, 0.52, 0.05)), this.glassMat);
     windshield.position.set(0, 1.6, 1.52);
 
-    // Open Cargo Bed & Framed Canvas/Spice Crate Load
     const bedFloor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.68, 0.12, 2.25)), bedMat);
     bedFloor.position.set(0, 0.52, -0.78);
     const bedSideL = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.08, 0.55, 2.25)), bedMat);
@@ -147,43 +194,47 @@ export class DrivableVehicleVisuals {
     tailGate.position.set(0, 0.85, -1.87);
     const cargoPack = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.42, 0.72, 1.9)), this.cargoTarpMat);
     cargoPack.position.set(0, 1.02, -0.78);
-    cargoPack.castShadow = true;
+    cargoPack.castShadow = castShadow;
 
-    // Bumper + Headlights + Taillights
     const bumper = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.64, 0.16, 0.14)), this.chromeMat);
     bumper.position.set(0, 0.44, 1.78);
     const headGeo = this.tg(new THREE.BoxGeometry(0.24, 0.14, 0.06));
     const tailGeo = this.tg(new THREE.BoxGeometry(0.22, 0.12, 0.06));
-    for (const sx of [-0.56, 0.56]) {
-      const hl = new THREE.Mesh(headGeo, headlightMat);
-      hl.position.set(sx, 0.68, 1.76);
-      const tl = new THREE.Mesh(tailGeo, taillightMat);
-      tl.position.set(sx, 0.5, -1.91);
-      g.add(hl, tl);
-    }
+    this.addMergedLampPair(
+      g,
+      headGeo,
+      this.headlightIdleMat,
+      [[-0.56, 0.68, 1.76], [0.56, 0.68, 1.76]],
+      headlights,
+    );
+    this.addMergedLampPair(
+      g,
+      tailGeo,
+      this.taillightIdleMat,
+      [[-0.56, 0.5, -1.91], [0.56, 0.5, -1.91]],
+      taillights,
+    );
 
-    // 4 Spinning Wheels + Hubs
-    const rimGeo = this.tg(new THREE.CylinderGeometry(0.18, 0.18, 0.24, 8));
-    rimGeo.rotateZ(Math.PI / 2);
     for (const [wx, wz] of [[-0.82, 1.15], [0.82, 1.15], [-0.82, -1.15], [0.82, -1.15]]) {
       const wMesh = new THREE.Mesh(this.wheelGeo, this.wheelTireMat);
       wMesh.position.set(wx, 0.32, wz);
-      wMesh.castShadow = true;
-      const rim = new THREE.Mesh(rimGeo, this.wheelRimMat);
-      wMesh.add(rim);
+      wMesh.userData.noMerge = true;
       wheels.push(wMesh);
       g.add(wMesh);
     }
 
     g.add(chassis, cabLower, cabUpper, windshield, bedFloor, bedSideL, bedSideR, tailGate, cargoPack, bumper);
+    const batchedTruck = mergeStaticMeshesWithVertexColors(g, this.disposableMats);
+    this.disposableGeos.push(...batchedTruck.createdGeos);
     return g;
   }
 
   private buildCityBusBody(
     colorHex: number,
-    headlightMat: THREE.MeshStandardMaterial,
-    taillightMat: THREE.MeshStandardMaterial,
+    headlights: THREE.Mesh[],
+    taillights: THREE.Mesh[],
     wheels: THREE.Mesh[],
+    castShadow = true,
   ): THREE.Group {
     const g = new THREE.Group();
     const paintMat = this.tm(new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.42, metalness: 0.2 }));
@@ -192,7 +243,7 @@ export class DrivableVehicleVisuals {
 
     const lowerBody = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.38, 1.12, 7.1)), paintMat);
     lowerBody.position.set(0, 0.96, 0);
-    lowerBody.castShadow = true;
+    lowerBody.castShadow = castShadow;
     lowerBody.receiveShadow = true;
 
     const beltStripe = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.41, 0.16, 7.12)), stripeMat);
@@ -206,9 +257,8 @@ export class DrivableVehicleVisuals {
 
     const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.26, 0.14, 6.9)), roofMat);
     roof.position.set(0, 2.66, 0);
-    roof.castShadow = true;
+    roof.castShadow = castShadow;
 
-    // Destination LED Board ("42 GANDHIPURAM - UKKADAM")
     const destBoard = new THREE.Mesh(
       this.tg(new THREE.BoxGeometry(1.4, 0.24, 0.08)),
       this.tm(
@@ -227,42 +277,72 @@ export class DrivableVehicleVisuals {
 
     const headGeo = this.tg(new THREE.BoxGeometry(0.32, 0.16, 0.06));
     const tailGeo = this.tg(new THREE.BoxGeometry(0.28, 0.18, 0.06));
-    for (const sx of [-0.82, 0.82]) {
-      const hl = new THREE.Mesh(headGeo, headlightMat);
-      hl.position.set(sx, 0.72, 3.56);
-      const tl = new THREE.Mesh(tailGeo, taillightMat);
-      tl.position.set(sx, 0.72, -3.56);
-      g.add(hl, tl);
-    }
+    this.addMergedLampPair(
+      g,
+      headGeo,
+      this.headlightIdleMat,
+      [[-0.82, 0.72, 3.56], [0.82, 0.72, 3.56]],
+      headlights,
+    );
+    this.addMergedLampPair(
+      g,
+      tailGeo,
+      this.taillightIdleMat,
+      [[-0.82, 0.72, -3.56], [0.82, 0.72, -3.56]],
+      taillights,
+    );
 
-    const rimGeo = this.tg(new THREE.CylinderGeometry(0.24, 0.24, 0.3, 8));
-    rimGeo.rotateZ(Math.PI / 2);
     for (const [wx, wz] of [[-1.12, 2.15], [1.12, 2.15], [-1.12, -2.05], [1.12, -2.05]]) {
       const wMesh = new THREE.Mesh(this.busWheelGeo, this.wheelTireMat);
       wMesh.position.set(wx, 0.44, wz);
-      wMesh.castShadow = true;
-      const rim = new THREE.Mesh(rimGeo, this.wheelRimMat);
-      wMesh.add(rim);
+      wMesh.userData.noMerge = true;
       wheels.push(wMesh);
       g.add(wMesh);
     }
 
     g.add(lowerBody, beltStripe, upperFrame, windowBand, roof, destBoard, frontBumper);
+    const batchedBus = mergeStaticMeshesWithVertexColors(g, this.disposableMats);
+    this.disposableGeos.push(...batchedBus.createdGeos);
     return g;
+  }
+
+  private addMergedLampPair(
+    parent: THREE.Group,
+    geo: THREE.BoxGeometry,
+    mat: THREE.Material,
+    positions: readonly [number, number, number][],
+    list: THREE.Mesh[],
+  ): void {
+    const grp = new THREE.Group();
+    for (const [lx, ly, lz] of positions) {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(lx, ly, lz);
+      grp.add(mesh);
+    }
+    const merged = mergeStaticMeshesWithVertexColors(grp, this.disposableMats);
+    this.disposableGeos.push(...merged.createdGeos);
+    for (const c of grp.children) {
+      if ((c as THREE.Mesh).isMesh) {
+        c.userData.noMerge = true;
+        list.push(c as THREE.Mesh);
+      }
+    }
+    parent.add(grp);
   }
 
   private createFallbackBody(
     kind: VehicleKind,
     colorHex: number,
-    headlightMat: THREE.MeshStandardMaterial,
-    taillightMat: THREE.MeshStandardMaterial,
+    headlights: THREE.Mesh[],
+    taillights: THREE.Mesh[],
     wheels: THREE.Mesh[],
+    castShadow = true,
   ): THREE.Group {
     if (kind === 'mini_truck') {
-      return this.buildMiniTruckBody(colorHex, headlightMat, taillightMat, wheels);
+      return this.buildMiniTruckBody(colorHex, headlights, taillights, wheels, castShadow);
     }
     if (kind === 'city_bus') {
-      return this.buildCityBusBody(colorHex, headlightMat, taillightMat, wheels);
+      return this.buildCityBusBody(colorHex, headlights, taillights, wheels, castShadow);
     }
 
     const g = new THREE.Group();
@@ -285,8 +365,8 @@ export class DrivableVehicleVisuals {
   private attachVehicleLightFixtures(
     kind: VehicleKind,
     tiltGroup: THREE.Group,
-    headlightMat: THREE.MeshStandardMaterial,
-    taillightMat: THREE.MeshStandardMaterial,
+    headlights: THREE.Mesh[],
+    taillights: THREE.Mesh[],
   ): void {
     // Mini-truck and city bus already include exact integrated bumper lamps
     if (kind === 'mini_truck' || kind === 'city_bus') return;
@@ -294,30 +374,36 @@ export class DrivableVehicleVisuals {
     const headGeo = this.tg(new THREE.BoxGeometry(0.14, 0.1, 0.05));
     const tailGeo = this.tg(new THREE.BoxGeometry(0.12, 0.08, 0.05));
     if (kind === 'auto') {
-      const hl = new THREE.Mesh(headGeo, headlightMat);
+      const hl = new THREE.Mesh(headGeo, this.headlightIdleMat);
       hl.position.set(0, 0.66, 1.15);
+      headlights.push(hl);
       tiltGroup.add(hl);
       for (const sx of [-0.46, 0.46]) {
-        const tl = new THREE.Mesh(tailGeo, taillightMat);
+        const tl = new THREE.Mesh(tailGeo, this.taillightIdleMat);
         tl.position.set(sx, 0.58, -1.04);
+        taillights.push(tl);
         tiltGroup.add(tl);
       }
     } else if (kind === 'scooter') {
-      const hl = new THREE.Mesh(headGeo, headlightMat);
+      const hl = new THREE.Mesh(headGeo, this.headlightIdleMat);
       hl.position.set(0, 0.88, 0.66);
-      const tl = new THREE.Mesh(tailGeo, taillightMat);
+      const tl = new THREE.Mesh(tailGeo, this.taillightIdleMat);
       tl.position.set(0, 0.64, -0.82);
+      headlights.push(hl);
+      taillights.push(tl);
       tiltGroup.add(hl, tl);
     } else {
-      const hl = new THREE.Mesh(headGeo, headlightMat);
+      const hl = new THREE.Mesh(headGeo, this.headlightIdleMat);
       hl.position.set(0, 0.78, 0.56);
-      const tl = new THREE.Mesh(tailGeo, taillightMat);
+      const tl = new THREE.Mesh(tailGeo, this.taillightIdleMat);
       tl.position.set(0, 0.56, -0.78);
+      headlights.push(hl);
+      taillights.push(tl);
       tiltGroup.add(hl, tl);
     }
   }
 
-  private createVehicleUnit(v: DrivableVehicleState): VehicleVisualUnit {
+  private createVehicleUnit(v: DrivableVehicleState, isLowPower = false): VehicleVisualUnit {
     const root = new THREE.Group();
     const tiltGroup = new THREE.Group();
     root.add(tiltGroup);
@@ -326,40 +412,18 @@ export class DrivableVehicleVisuals {
       v.kind === 'city_bus' ? 3.5 : v.kind === 'mini_truck' ? 2.1 : v.kind === 'auto' ? 1.15 : 0.75;
     const shadow = new THREE.Mesh(
       this.tg(new THREE.CircleGeometry(shadowSize, 16)),
-      this.tm(
-        new THREE.MeshBasicMaterial({
-          map: this.textures.contactShadowAlpha,
-          transparent: true,
-          opacity: 0.42,
-          depthWrite: false,
-        }),
-      ),
+      this.shadowMat,
     );
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.014;
     root.add(shadow);
 
-    const headlightMat = this.tm(
-      new THREE.MeshStandardMaterial({
-        color: 0xfff3d4,
-        emissive: 0xffe4a8,
-        emissiveIntensity: 0.25,
-        roughness: 0.2,
-      }),
-    );
-    const taillightMat = this.tm(
-      new THREE.MeshStandardMaterial({
-        color: 0x8f1a18,
-        emissive: 0xff2818,
-        emissiveIntensity: 0.12,
-        roughness: 0.25,
-      }),
-    );
-
     const wheels: THREE.Mesh[] = [];
-    const fallbackBody = this.createFallbackBody(v.kind, v.bodyColorHex, headlightMat, taillightMat, wheels);
+    const headlights: THREE.Mesh[] = [];
+    const taillights: THREE.Mesh[] = [];
+    const fallbackBody = this.createFallbackBody(v.kind, v.bodyColorHex, headlights, taillights, wheels, !isLowPower);
     tiltGroup.add(fallbackBody);
-    this.attachVehicleLightFixtures(v.kind, tiltGroup, headlightMat, taillightMat);
+    this.attachVehicleLightFixtures(v.kind, tiltGroup, headlights, taillights);
 
     const driverMount = new THREE.Group();
     const articulatedDriver = createArticulatedHuman({
@@ -408,6 +472,7 @@ export class DrivableVehicleVisuals {
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.025;
+    ring.visible = false;
     root.add(ring);
 
     this.group.add(root);
@@ -422,8 +487,9 @@ export class DrivableVehicleVisuals {
       fallbackBody,
       realVehicleLoaded: isCustomVehicle,
       wheels,
-      headlightMat,
-      taillightMat,
+      headlights,
+      taillights,
+      shadowMesh: shadow,
       driverMount,
       articulatedDriver,
       driverChar: null,
@@ -436,20 +502,29 @@ export class DrivableVehicleVisuals {
       const modelKey: ModelKey =
         v.kind === 'auto' ? 'autorikshaw' : v.kind === 'cycle' ? 'cycle_bike' : 'scooter_vespa';
       const targetHeight = v.kind === 'auto' ? 1.74 : v.kind === 'cycle' ? 1.08 : 1.1;
+      const allowGlb =
+        !isLowPower ||
+        (v.kind === 'auto' ? !this.lowPowerHeroAutoAssigned : this.lowPowerTwoWheelerCount < 2);
 
-      this.whenReady(modelKey, () => {
-        const realVeh = this.assets.instantiateStaticModel(modelKey, {
-          targetHeight,
-          rotationY: VEHICLE_MODEL_FORWARD_YAW[modelKey],
-          castShadow: true,
-          receiveShadow: true,
-        });
-        if (realVeh) {
-          fallbackBody.visible = false;
-          tiltGroup.add(realVeh);
-          unit.realVehicleLoaded = true;
+      if (allowGlb) {
+        if (isLowPower) {
+          if (v.kind === 'auto') this.lowPowerHeroAutoAssigned = true;
+          else this.lowPowerTwoWheelerCount++;
         }
-      });
+        this.whenReady(modelKey, () => {
+          const realVeh = this.assets.instantiateStaticModel(modelKey, {
+            targetHeight,
+            rotationY: VEHICLE_MODEL_FORWARD_YAW[modelKey],
+            castShadow: !isLowPower,
+            receiveShadow: true,
+          });
+          if (realVeh) {
+            fallbackBody.visible = false;
+            tiltGroup.add(realVeh);
+            unit.realVehicleLoaded = true;
+          }
+        });
+      }
     }
 
     return unit;
@@ -478,29 +553,45 @@ export class DrivableVehicleVisuals {
       (a, b) => Math.hypot(a.x - playerX, a.z - playerZ) - Math.hypot(b.x - playerX, b.z - playerZ),
     );
     const isNightOrDusk = sunElevationDeg < 10;
+    const isPotato = qualityProfile.tier === 'potato';
+    const maxTraffic = isPotato ? Math.min(2, qualityProfile.maxTrafficVehicles) : qualityProfile.maxTrafficVehicles;
+    const maxParked = isPotato ? 1 : Number.POSITIVE_INFINITY;
     let visibleTrafficCount = 0;
+    let visibleParkedCount = 0;
 
     for (const v of sorted) {
       let unit = this.units.get(v.id);
       if (!unit) {
-        unit = this.createVehicleUnit(v);
+        unit = this.createVehicleUnit(v, isPotato);
         this.units.set(v.id, unit);
       }
 
       const dist = Math.hypot(v.x - playerX, v.z - playerZ);
-      let visible = dist <= qualityProfile.viewDistance + 18 || v.occupiedByPlayer;
+      const parkedCap = isPotato ? 14 : qualityProfile.propDrawDistance;
+      const trafficCap = isPotato ? 36 : qualityProfile.viewDistance + 18;
+      const maxDist = v.isTraffic ? trafficCap : parkedCap;
+      let visible = dist <= maxDist || v.occupiedByPlayer;
       if (v.isTraffic && !v.occupiedByPlayer) {
-        if (visibleTrafficCount >= qualityProfile.maxTrafficVehicles) {
+        if (visibleTrafficCount >= maxTraffic) {
           visible = false;
         } else if (visible) {
           visibleTrafficCount++;
         }
+      } else if (!v.isTraffic && !v.occupiedByPlayer) {
+        if (visibleParkedCount >= maxParked) {
+          visible = false;
+        } else if (visible) {
+          visibleParkedCount++;
+        }
       }
-      unit.root.visible = visible;
-      if (!visible) continue;
-
       unit.root.position.set(v.x, v.y, v.z);
       unit.root.rotation.y = v.yaw;
+      unit.root.visible = visible;
+      unit.proxyMesh.visible = visible && !v.occupiedByPlayer;
+      unit.highlightRing.visible = false;
+      if (!visible) continue;
+
+      unit.shadowMesh.visible = dist < 42 || v.occupiedByPlayer;
       unit.tiltGroup.rotation.z = v.leanAngle;
 
       const vib = Math.abs(v.speed) > 0.2 ? Math.sin(tSec * 28) * 0.006 : 0;
@@ -510,14 +601,22 @@ export class DrivableVehicleVisuals {
         w.rotation.x = v.wheelSpin;
       }
 
-      // Emissive headlights at dusk/night and glowing brake lamps
-      const headActive = v.occupiedByPlayer || v.isTraffic;
-      unit.headlightMat.emissiveIntensity = headActive ? (isNightOrDusk ? 2.4 : 0.35) : 0.05;
-      unit.taillightMat.emissiveIntensity = v.brakeLightOn ? 2.2 : isNightOrDusk && headActive ? 0.65 : 0.1;
+      const headActive = (v.occupiedByPlayer || v.isTraffic) && isNightOrDusk;
+      const targetHeadMat = headActive ? this.headlightActiveMat : this.headlightIdleMat;
+      for (const hl of unit.headlights) {
+        if (hl.material !== targetHeadMat) hl.material = targetHeadMat;
+      }
+      const targetTailMat = v.brakeLightOn ? this.taillightBrakeMat : this.taillightIdleMat;
+      for (const tl of unit.taillights) {
+        if (tl.material !== targetTailMat) tl.material = targetTailMat;
+      }
 
-      const showDriver = v.hasNpcDriver || (v.occupiedByPlayer && !isFirstPersonDriving);
+      const showDriver =
+        (v.hasNpcDriver || (v.occupiedByPlayer && !isFirstPersonDriving)) &&
+        (qualityProfile.tier !== 'potato' || dist <= 34 || v.occupiedByPlayer);
       unit.driverMount.visible = showDriver;
       unit.proxyMesh.visible = !v.occupiedByPlayer;
+      unit.articulatedDriver.castShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
 
       if (showDriver) {
         const seatSpec = this.getDriverSeatSpec(v.kind);
@@ -553,6 +652,7 @@ export class DrivableVehicleVisuals {
       }
 
       const isFocused = focusedVehicleId === v.id && !v.occupiedByPlayer;
+      unit.highlightRing.visible = isFocused;
       (unit.highlightRing.material as THREE.MeshBasicMaterial).opacity = isFocused ? 0.78 : 0;
     }
   }

@@ -30,6 +30,7 @@ interface GameHudProps {
   buildPreview: BuildPreviewHudState | null;
   drivingState?: DrivingHudState | null;
   onToggleDrivingCamera?: () => void;
+  onTriggerHorn?: () => void;
   onExitVehicle?: () => void;
   forceTouchControls: boolean;
   shopShutterOpen: boolean;
@@ -78,6 +79,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   buildPreview,
   drivingState,
   onToggleDrivingCamera,
+  onTriggerHorn,
   onExitVehicle,
   forceTouchControls,
   shopShutterOpen,
@@ -794,11 +796,20 @@ export const GameHud: React.FC<GameHudProps> = ({
             <div className="leading-tight">
               <div className="text-xs font-semibold text-[#f8ecd9]">{drivingState.vehicleLabel}</div>
               <div className="text-[10px] text-[#cbb394]">
-                W/S Drive · A/D Steer · Space Brake · F Horn
+                W/S Drive · A/D Steer · Space Brake · X Horn
               </div>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
+            {onTriggerHorn && (
+              <button
+                type="button"
+                onClick={onTriggerHorn}
+                className="px-2.5 py-1.5 rounded bg-[#291d15] hover:bg-[#38271c] border border-[#d4963a]/40 text-[#f5cb78] text-xs font-semibold cursor-pointer"
+              >
+                Horn [X]
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleDrivingCamera}

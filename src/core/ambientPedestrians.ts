@@ -1,7 +1,8 @@
 import {
-  CANAL_BOUNDS,
+  BRIDGE_BOUNDS,
   CitySpatialIndex,
   getTrafficSignalPhase,
+  UKKADAM_LAKE_BOUNDS,
 } from './cityMapLayout';
 import type { GameManager } from './Services';
 
@@ -60,9 +61,9 @@ const WAIT_AT_CROSSWALK_MIN = 0.9;
 const WAIT_AT_CROSSWALK_MAX = 2.6;
 const IDLE_AT_POI_MIN = 2.5;
 const IDLE_AT_POI_MAX = 6.5;
-const SPAWN_DISTANCE_MIN = 18;
-const SPAWN_DISTANCE_MAX = 115;
-const DESPAWN_DISTANCE = 148;
+const SPAWN_DISTANCE_MIN = 12;
+const SPAWN_DISTANCE_MAX = 46;
+const DESPAWN_DISTANCE = 68;
 const HARD_MAX_PEDESTRIANS = 48;
 const CROSSWALK_SPEED_MULT = 1.32;
 const FLEE_SPEED_MULT = 2.25;
@@ -90,108 +91,101 @@ function buildCityPedestrianGraph(): Waypoint[] {
     }
   };
 
-  // Grand Avenue E-W (x from -96 across North Bridge 40..84 to 130)
-  const grandXs = [-96, -70, -51, -41, -24, -10, 0, 10, 26, 36, 52, 62, 72, 88, 99, 114, 124];
-  const grandNorth = grandXs.map((x) => {
-    const onBridge = x > CANAL_BOUNDS.minX - 2 && x < CANAL_BOUNDS.maxX + 2;
-    return addNode(x, onBridge ? 6.45 : 5.35, 'sidewalk');
-  });
-  const grandSouth = grandXs.map((x) => {
-    const onBridge = x > CANAL_BOUNDS.minX - 2 && x < CANAL_BOUNDS.maxX + 2;
-    return addNode(x, onBridge ? 13.55 : 14.65, 'sidewalk');
-  });
+  // Front Grand Coimbatore Rd E-W Sidewalks (road z = 9.0..15.0; north curb z = 8.1, south curb z = 15.6)
+  const grandXs = [-34, -22, -18, -10.4, 0, 10.4, 18, 28, 36];
+  const grandNorth = grandXs.map((x) => addNode(x, 8.1, 'sidewalk'));
+  const grandSouth = grandXs.map((x) => addNode(x, 15.5, 'sidewalk'));
   linkChain(grandNorth);
   linkChain(grandSouth);
 
-  // Crosswalks spanning Grand Avenue (at key intersections & shops)
-  const grandCrossIndices = [3, 5, 8, 14, 16]; // x = -41, -10, 26, 99, 124
-  for (const idx of grandCrossIndices) {
-    const cw = addNode(grandXs[idx], 10.0, 'crosswalk', 'ew');
+  // Crosswalks across Front Grand Ave at Temple/West (-18), Chai Empire (-10.4, 10.4), East (18)
+  for (const idx of [2, 3, 5, 6]) {
+    const cw = addNode(grandXs[idx], 12.0, 'crosswalk', 'ew');
     connect(grandNorth[idx], cw);
     connect(cw, grandSouth[idx]);
   }
 
-  // South College Road E-W (z = 49.4 / 58.6, South Bridge x: 40..84)
-  const southXs = [-96, -51, -41, -20, 10, 26, 36, 52, 62, 72, 88, 99, 124];
-  const southNorth = southXs.map((x) => {
-    const onBridge = x > CANAL_BOUNDS.minX - 2 && x < CANAL_BOUNDS.maxX + 2;
-    return addNode(x, onBridge ? 50.45 : 49.35, 'sidewalk');
-  });
-  const southSouth = southXs.map((x) => {
-    const onBridge = x > CANAL_BOUNDS.minX - 2 && x < CANAL_BOUNDS.maxX + 2;
-    return addNode(x, onBridge ? 57.55 : 58.65, 'sidewalk');
-  });
-  linkChain(southNorth);
-  linkChain(southSouth);
-
-  // Crosswalks across South College Road
-  for (const idx of [2, 5, 11, 12]) {
-    const cw = addNode(southXs[idx], 54.0, 'crosswalk', 'ew');
-    connect(southNorth[idx], cw);
-    connect(cw, southSouth[idx]);
+  // North Heritage Ave E-W Sidewalks (road z = -17.8..-12.2; south curb z = -11.4, north curb z = -17.6)
+  const northXs = [-25, -18, -10.4, 0.4, 10.4, 18, 28];
+  const northInner = northXs.map((x) => addNode(x, -11.4, 'sidewalk'));
+  const northOuter = northXs.map((x) => addNode(x, -17.5, 'sidewalk'));
+  linkChain(northInner);
+  linkChain(northOuter);
+  for (const idx of [2, 4]) {
+    const cw = addNode(northXs[idx], -15.0, 'crosswalk', 'ew');
+    connect(northInner[idx], cw);
+    connect(cw, northOuter[idx]);
   }
 
-  // North Ring Avenue West (-46..31) & East (94..128) at z = -33.4
-  const nWestXs = [-41, -16, 12, 26];
-  const northWest = nWestXs.map((x) => addNode(x, -33.4, 'sidewalk'));
-  linkChain(northWest);
+  // South Ukkadam Lake Ave E-W Sidewalks (road z = 21.2..26.8; north curb z = 20.5, south promenade z = 25.4)
+  const southXs = [-34, -22, -18, -10.4, 2.8, 10.4, 18, 26];
+  const southNorth = southXs.map((x) => addNode(x, 20.5, 'sidewalk'));
+  const southLake = southXs.map((x) => addNode(x, 25.4, 'sidewalk'));
+  linkChain(southNorth);
+  linkChain(southLake);
+  for (const idx of [2, 3, 5, 6]) {
+    const cw = addNode(southXs[idx], 23.6, 'crosswalk', 'ew');
+    connect(southNorth[idx], cw);
+    connect(cw, southLake[idx]);
+  }
 
-  const nEastXs = [88, 99, 124];
-  const northEast = nEastXs.map((x) => addNode(x, -33.4, 'sidewalk'));
-  linkChain(northEast);
+  // West Temple Ave & East Stadium Ave N-S Sidewalks connecting all 3 E-W avenues
+  const westMid = addNode(-10.4, 0, 'sidewalk');
+  connect(northInner[2], westMid);
+  connect(westMid, grandNorth[3]);
+  connect(grandSouth[3], southNorth[3]);
 
-  // North-South Avenue Sidewalks linking North Ring <-> Grand Ave <-> South College Rd
-  // 1) RS Puram West Ave (west edge x = -51, east edge x = -41)
-  const nsRsMidNorth = addNode(-41, -14, 'sidewalk');
-  connect(northWest[0], nsRsMidNorth);
-  connect(nsRsMidNorth, grandNorth[3]);
-  const nsRsMidSouth = addNode(-41, 32, 'sidewalk');
-  connect(grandSouth[3], nsRsMidSouth);
-  connect(nsRsMidSouth, southNorth[2]);
+  const eastMid = addNode(10.4, 0, 'sidewalk');
+  connect(northInner[4], eastMid);
+  connect(eastMid, grandNorth[5]);
+  connect(grandSouth[5], southNorth[5]);
 
-  // 2) Canal West Promenade (x = 26)
-  const nsCanMidNorth = addNode(26, -14, 'sidewalk');
-  connect(northWest[3], nsCanMidNorth);
-  connect(nsCanMidNorth, grandNorth[8]);
-  const nsCanMidSouth = addNode(26, 32, 'sidewalk');
-  connect(grandSouth[8], nsCanMidSouth);
-  connect(nsCanMidSouth, southNorth[5]);
+  const outerEastMid = addNode(18.0, 0, 'sidewalk');
+  connect(northInner[5], outerEastMid);
+  connect(outerEastMid, grandNorth[6]);
+  connect(grandSouth[6], southNorth[6]);
 
-  // 3) Downtown Plaza Promenade (x = 88)
-  const nsDtMidNorth = addNode(88, -14, 'sidewalk');
-  connect(northEast[0], nsDtMidNorth);
-  connect(nsDtMidNorth, grandNorth[13]);
-  const nsDtMidSouth = addNode(88, 32, 'sidewalk');
-  connect(grandSouth[13], nsDtMidSouth);
-  connect(nsDtMidSouth, southNorth[10]);
+  // Ukkadam Lake Stone Causeway Walk (x = -14.0 along BRIDGE_BOUNDS z = 27..42)
+  const lakePierMid = addNode(
+    (BRIDGE_BOUNDS.minX + BRIDGE_BOUNDS.maxX) * 0.5,
+    33.5,
+    'plaza',
+  );
+  const lakePierTip = addNode(
+    (BRIDGE_BOUNDS.minX + BRIDGE_BOUNDS.maxX) * 0.5,
+    40.0,
+    'plaza',
+  );
+  const lakeCrossNorth = addNode(-14.0, 25.4, 'sidewalk');
+  connect(southLake[2], lakeCrossNorth);
+  connect(lakeCrossNorth, southLake[3]);
+  connect(lakeCrossNorth, lakePierMid);
+  connect(lakePierMid, lakePierTip);
 
-  // 4) Transport Hub East Avenue (x = 124)
-  const nsTrMidNorth = addNode(124, -14, 'sidewalk');
-  connect(northEast[2], nsTrMidNorth);
-  connect(nsTrMidNorth, grandNorth[16]);
-  const nsTrMidSouth = addNode(124, 32, 'sidewalk');
-  connect(grandSouth[16], nsTrMidSouth);
-  connect(nsTrMidSouth, southNorth[12]);
+  // Coimbatore POIs: Chai Empire Front, Temple Gopuram, VOC Stadium Gate, West Bazaar, Ukkadam Market, Lake Tea Cafe
+  const chaiFront = addNode(0, 7.2, 'plaza');
+  connect(grandNorth[4], chaiFront);
 
-  // City POIs: Chai Empire Patio, Civic Bookshop, Medicals, Bus Stop, College Archway, Downtown Plaza
-  const chaiFront = addNode(0, 4.1, 'plaza');
-  connect(grandNorth[6], chaiFront);
+  const templeGate = addNode(-20.5, 8.2, 'building_entrance');
+  connect(grandNorth[1], templeGate);
+  connect(grandNorth[2], templeGate);
 
-  const booksFront = addNode(-24, 3.3, 'building_entrance');
-  connect(grandNorth[4], booksFront);
+  const busStop = addNode(22.0, 15.6, 'bus_stop');
+  connect(grandSouth[6], busStop);
+  connect(grandSouth[7], busStop);
 
-  const medicalsFront = addNode(26, 16.3, 'building_entrance');
-  connect(grandSouth[8], medicalsFront);
+  const stadiumGate = addNode(19.2, 1.5, 'plaza');
+  connect(outerEastMid, stadiumGate);
 
-  const busStop = addNode(-23.5, 16.0, 'bus_stop');
-  connect(grandSouth[4], busStop);
+  const westBazaar = addNode(-24.4, 15.3, 'building_entrance');
+  connect(grandSouth[1], westBazaar);
 
-  const collegeGate = addNode(-20, 61.5, 'plaza');
-  connect(southSouth[3], collegeGate);
+  const ukkadamCafe = addNode(22.0, 25.2, 'building_entrance');
+  connect(southLake[6], ukkadamCafe);
+  connect(southLake[7], ukkadamCafe);
 
-  const downtownPlaza = addNode(104, 17.0, 'plaza');
-  connect(grandSouth[14], downtownPlaza);
-
+  // Keep references used cleanly without stray nodes in water
+  void UKKADAM_LAKE_BOUNDS;
   return nodes;
 }
 

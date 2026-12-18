@@ -211,11 +211,9 @@ export function getOpenWorldElevationAt(
 ): number {
   const layoutY = sampleCityGroundElevation(x, z, currentGroundY);
   if (sampleCityY) {
-    // Allow external height samplers on off-road lots while keeping flagship, bridges, roads & shops exact
-    const isOffRoadLot =
-      layoutY === -0.04 &&
-      !(x >= -9.4 && x <= 9.4 && z >= -8.2 && z <= 6.65);
-    if (isOffRoadLot) {
+    // Allow TerrainSurface sampling across off-road Coimbatore hills while keeping flagship stairs/decks/roads exact
+    const insideFlagshipFootprint = x >= -9.4 && x <= 9.4 && z >= -8.2 && z <= 6.65;
+    if (!insideFlagshipFootprint && currentGroundY < 2.1 && Math.abs(layoutY) < 0.01) {
       const custom = sampleCityY(x, z);
       if (custom !== null && custom !== undefined && Number.isFinite(custom)) {
         return custom;

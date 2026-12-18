@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { InteractableTargetRef } from '../core/interaction';
 import type { AabbCollider } from '../core/playerController';
 import type { HingedDoorVisual } from './shopBuilder';
+import type { RealAssetLibrary } from './assetLoader';
 import type { ProceduralTextureSet } from './textures';
 
 export interface FlagshipExpansionResult {
@@ -14,12 +15,15 @@ export interface FlagshipExpansionResult {
   }[];
   secondCeilingFanPivot: THREE.Object3D;
   emissiveSignMats: THREE.MeshStandardMaterial[];
+  setPotatoVisibility: (playerZ: number, playerY?: number) => void;
   dispose: () => void;
 }
 
 export interface FlagshipSharedContext {
   root: THREE.Group;
   textures: ProceduralTextureSet;
+  assets?: RealAssetLibrary | null;
+  isLowPower?: boolean;
   hingedDoors: Map<string, HingedDoorVisual>;
   pendantBulbs: THREE.MeshStandardMaterial[];
   floorMat: THREE.MeshStandardMaterial;
@@ -50,6 +54,7 @@ export function buildFlagshipExpansion(ctx: FlagshipSharedContext): FlagshipExpa
   const {
     root,
     textures,
+    assets,
     hingedDoors,
     pendantBulbs,
     floorMat,
@@ -67,9 +72,28 @@ export function buildFlagshipExpansion(ctx: FlagshipSharedContext): FlagshipExpa
     trackMat,
     cloneForHighlight,
     registerInteractable,
+    isLowPower = false,
   } = ctx;
 
   const disposableTexs: THREE.Texture[] = [];
+  const assetUnsubs: (() => void)[] = [];
+  let expansionDisposed = false;
+
+  const whenAssetReady = (key: Parameters<RealAssetLibrary['loadModel']>[0], cb: () => void) => {
+    if (!assets) return;
+    if (assets.isLoaded(key)) {
+      cb();
+      return;
+    }
+    const unsub = assets.onModelReady((k) => {
+      if (k === key) {
+        cb();
+        unsub();
+      }
+    });
+    assetUnsubs.push(unsub);
+    assets.loadModel(key);
+  };
   const groundColliders: AabbCollider[] = [];
   const upperColliders: AabbCollider[] = [];
   const dynamicDoors: { doorId: string; collider: AabbCollider; isUpperFloor?: boolean }[] = [];
@@ -127,16 +151,20 @@ export function buildFlagshipExpansion(ctx: FlagshipSharedContext): FlagshipExpa
 
     const doorMat = cloneForHighlight(teakMat);
     const pivot = new THREE.Group();
+    pivot.userData.noMerge = true;
     const leaf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width, height, 0.06)), doorMat);
     leaf.position.set(width * 0.5, height * 0.5, 0);
-    leaf.castShadow = true;
+    leaf.castShadow = !isLowPower;
     const win = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width * 0.58, height * 0.44, 0.075)), glassMat);
     win.position.set(width * 0.5, height * 0.62, 0);
     const handle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.015, 0.015, 0.24, 8)), brassMat);
     handle.position.set(width * 0.86, 1.05, 0.055);
-    const handleBack = handle.clone();
-    handleBack.position.z = -0.055;
-    pivot.add(leaf, win, handle, handleBack);
+    pivot.add(leaf, win, handle);
+    if (!isLowPower) {
+      const handleBack = handle.clone();
+      handleBack.position.z = -0.055;
+      pivot.add(handleBack);
+    }
     holder.add(pivot);
 
     const proxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width + 0.14, height, 0.28)), proxyMat);
@@ -165,6 +193,7 @@ export function buildFlagshipExpansion(ctx: FlagshipSharedContext): FlagshipExpa
     });
 
     dynamicDoors.push({ doorId, collider: worldCollider, isUpperFloor });
+    return holder;
   };
 
   // Helper: build crisp low-poly café dining set (zero 149k-tri bloat)
@@ -174,7 +203,7 @@ export function buildFlagshipExpansion(ctx: FlagshipSharedContext): FlagshipExpa
 
     const top = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.06, 0.05, 0.78)), teakMat);
     top.position.y = 0.74;
-    top.castShadow = true;
+    top.castShadow = !isLowPower;
     top.receiveShadow = true;
     const ped = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.045, 0.06, 0.7, 8)), castIronMat);
     ped.position.y = 0.36;
@@ -405,7 +434,7 @@ export function buildFlagshipExpansion(ctx: FlagshipSharedContext): FlagshipExpa
   for (const pz of [-4.5, -0.5, 3.5]) {
     const col = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.26, 4.08, 0.26)), teakMat);
     col.position.set(-9.25, 2.04, pz);
-    col.castShadow = true;
+    col.castShadow = !isLowPower;
     g.add(col);
   }
   const westLowWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 1.05, 8.4)), plasterMat);
@@ -450,7 +479,7 @@ export function buildFlagshipExpansion(ctx: FlagshipSharedContext): FlagshipExpa
     const sy = t * 4.1 - 0.08;
     const step = new THREE.Mesh(stepGeo, teakMat);
     step.position.set(-7.25, sy, sz);
-    step.castShadow = true;
+    step.castShadow = !isLowPower;
     step.receiveShadow = true;
     g.add(step);
   }
@@ -514,7 +543,7 @@ export function buildFlagshipExpansion(ctx: FlagshipSharedContext): FlagshipExpa
     false,
     [0.55, 0.03, 0.35],
   );
-  buildHingedDoor(
+  const alleyDoorHolder = buildHingedDoor(
     'alley_door',
     [-1.4, 0, -8.2],
     0,
@@ -538,20 +567,29 @@ export function buildFlagshipExpansion(ctx: FlagshipSharedContext): FlagshipExpa
   const crateMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2a6c9e, roughness: 0.55 }));
   const waterCanMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x5ab2db, roughness: 0.25, transparent: true, opacity: 0.85 }));
 
+  const rearPantryRacksGroup = new THREE.Group();
+  rearPantryRacksGroup.name = 'RearPantryRacksGroup';
+  g.add(rearPantryRacksGroup);
+
   for (const rx of [-5.8, 3.2, 6.8]) {
     const rack = new THREE.Group();
     rack.position.set(rx, 0, -7.4);
+    const mountRealRack = !isLowPower || rx === 3.2;
+    if (mountRealRack) rack.userData.noMerge = true;
+    const fallbackParts: THREE.Object3D[] = [];
     for (const sx of [-1.05, 1.05]) {
       for (const sz of [-0.28, 0.28]) {
         const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 2.1, 0.06)), steelMat);
         post.position.set(sx, 1.05, sz);
         rack.add(post);
+        fallbackParts.push(post);
       }
     }
     for (const sy of [0.22, 1.05, 1.88]) {
       const shelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.2, 0.04, 0.62)), teakMat);
       shelf.position.y = sy;
       rack.add(shelf);
+      fallbackParts.push(shelf);
     }
     // Gunny sacks & crates
     const sack1 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.55, 0.36, 0.44)), sackMat);
@@ -559,7 +597,23 @@ export function buildFlagshipExpansion(ctx: FlagshipSharedContext): FlagshipExpa
     const crate1 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.48, 0.34, 0.42)), crateMat);
     crate1.position.set(0.45, 1.24, 0);
     rack.add(sack1, crate1);
-    g.add(rack);
+    fallbackParts.push(sack1, crate1);
+    if (mountRealRack) {
+      whenAssetReady('metal_rack', () => {
+        if (expansionDisposed) return;
+        const realRack = assets!.instantiateStaticModel('metal_rack', {
+          targetHeight: 2.02,
+          castShadow: false,
+          receiveShadow: true,
+        });
+        if (realRack) {
+          realRack.scale.x *= 1.48;
+          rack.add(realRack);
+          for (const p of fallbackParts) p.visible = false;
+        }
+      });
+    }
+    rearPantryRacksGroup.add(rack);
     groundColliders.push({ minX: rx - 1.15, maxX: rx + 1.15, minZ: -7.75, maxZ: -7.0 });
   }
 
@@ -641,7 +695,7 @@ export function buildFlagshipExpansion(ctx: FlagshipSharedContext): FlagshipExpa
   g.add(loungeFloor, loungeRoof, lBack, lLeft, lRight, lFrontL, lFrontR, lFrontHdr);
 
   // Upstairs Terrace Door (`terrace_door`)
-  buildHingedDoor(
+  const terraceDoorHolder = buildHingedDoor(
     'terrace_door',
     [-1.95, upperY, -1.4],
     0,
@@ -760,13 +814,38 @@ export function buildFlagshipExpansion(ctx: FlagshipSharedContext): FlagshipExpa
   marqueeFace.position.set(-0.9, upperY + 4.35, -1.16);
   g.add(marqueeBox, marqueeFace);
 
+  fan2Pivot.userData.noMerge = true;
+
+  if (isLowPower) {
+    rearPantryRacksGroup.visible = false;
+    alleyDoorHolder.visible = false;
+    terraceDoorHolder.visible = false;
+    g.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) {
+        m.receiveShadow = true;
+        if (m !== mainUpperSlab && m !== loungeRoof) m.castShadow = false;
+      }
+    });
+  }
+
   return {
     groundColliders,
     upperColliders,
     dynamicDoors,
     secondCeilingFanPivot: fan2Pivot,
     emissiveSignMats,
+    setPotatoVisibility: (playerZ: number, playerY = 0) => {
+      if (isLowPower) {
+        const inRear = playerZ < -1.8;
+        rearPantryRacksGroup.visible = inRear;
+        alleyDoorHolder.visible = inRear;
+        terraceDoorHolder.visible = playerY >= 2.2;
+      }
+    },
     dispose: () => {
+      expansionDisposed = true;
+      for (const u of assetUnsubs) u();
       for (const t of disposableTexs) t.dispose();
     },
   };

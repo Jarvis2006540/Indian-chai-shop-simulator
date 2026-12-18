@@ -17,6 +17,10 @@ import { OnlineDeliverySystem } from './core/onlineDelivery';
 import { ReputationSystem } from './core/reputation';
 import { GameManager } from './core/Services';
 import { SupplyChainSystem } from './core/supplyChain';
+import {
+  DEFAULT_QUALITY_PRESET,
+  type GraphicsQualityPreset,
+} from './core/qualitySettings';
 import type {
   DaySummarySnapshot,
   GameState,
@@ -239,6 +243,9 @@ export default function App() {
   const [weatherLabel, setWeatherLabel] = useState<string>(() => cityWorldSys.getWeather().label);
   const [buildPreview, setBuildPreview] = useState<BuildPreviewHudState | null>(null);
   const [drivingState, setDrivingState] = useState<DrivingHudState | null>(null);
+  const [qualityPreset, setQualityPreset] = useState<GraphicsQualityPreset>(DEFAULT_QUALITY_PRESET);
+  const [qualityLabel, setQualityLabel] = useState<string>('Auto');
+  const [afterHoursMode, setAfterHoursMode] = useState<boolean>(false);
   const [activeOtherShop, setActiveOtherShop] = useState<OtherShopId | null>(null);
   const [activeStation, setActiveStation] = useState<StationId | null>(null);
   const [showUnityDrawer, setShowUnityDrawer] = useState<boolean>(false);
@@ -585,6 +592,10 @@ export default function App() {
       },
     );
     engineRef.current = engine;
+    const qp = engine.getQualityProfile();
+    setQualityPreset(qp.preset);
+    setQualityLabel(`${qp.preset === 'auto' ? 'Auto · ' : ''}${qp.label}`);
+    setAfterHoursMode(gm.isAfterHoursMode());
 
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
@@ -704,6 +715,7 @@ export default function App() {
           buildPreview={activeStation || activeOtherShop || showUnityDrawer || showTutorialModal ? null : buildPreview}
           drivingState={activeStation || activeOtherShop || showUnityDrawer || showTutorialModal ? null : drivingState}
           onToggleDrivingCamera={() => engineRef.current?.toggleDrivingCamera()}
+          onTriggerHorn={() => engineRef.current?.triggerVehicleHorn()}
           onExitVehicle={() => engineRef.current?.exitCurrentVehicle()}
           forceTouchControls={forceTouchControls}
           shopShutterOpen={shopShutterOpen}
@@ -824,11 +836,26 @@ export default function App() {
           cash={cash}
           interactionDistance={interactionDistance}
           forceTouchControls={forceTouchControls}
+          qualityPreset={qualityPreset}
+          qualityLabel={qualityLabel}
+          afterHoursMode={afterHoursMode}
           onChangeInteractionDistance={(meters) => {
             setInteractionDistance(meters);
             engineRef.current?.setInteractionDistance(meters);
           }}
           onToggleForceTouchControls={() => setForceTouchControls((v) => !v)}
+          onChangeQualityPreset={(preset) => {
+            const prof = engineRef.current?.setQualityPreset(preset);
+            if (prof) {
+              setQualityPreset(prof.preset);
+              setQualityLabel(`${prof.preset === 'auto' ? 'Auto · ' : ''}${prof.label}`);
+            }
+          }}
+          onToggleAfterHours={() => {
+            const next = !gm.isAfterHoursMode();
+            gm.setAfterHoursMode(next);
+            setAfterHoursMode(next);
+          }}
           onResume={() => gm.resumeGame()}
           onSave={() => {
             saveAllSystems();

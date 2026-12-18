@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
+import {
+  bakeSmallInstancedMeshes,
+  normalizeGlbMaterialsAndBatch,
+  simplifyGroupForPotato,
+} from './meshBatcher';
 
 export type PropModelKey =
   | 'tea_boiler'
@@ -9,7 +14,26 @@ export type PropModelKey =
   | 'fridge'
   | 'rupees'
   | 'sugar_bowl'
-  | 'wafers';
+  | 'wafers'
+  | 'biscuit_jar'
+  | 'black_pepper'
+  | 'bread_loaf'
+  | 'cardamom_pods'
+  | 'cinnamon_sticks'
+  | 'cloves_pile'
+  | 'ginger_root'
+  | 'masala_bowl'
+  | 'metal_rack'
+  | 'milk_bottle'
+  | 'parle_g_pack'
+  | 'rusk_jar'
+  | 'sugar_jar'
+  | 'sugar_packet'
+  | 'tea_jar'
+  | 'tea_packet'
+  | 'wooden_shelf';
+
+export type EnvironmentModelKey = 'coimbatore_full_map';
 
 export type VehicleModelKey = 'autorikshaw' | 'scooter_vespa' | 'cycle_bike';
 
@@ -25,7 +49,20 @@ export type CharacterModelKey =
   | 'teenager'
   | 'woman_hoodie';
 
-export type ModelKey = PropModelKey | VehicleModelKey | CharacterModelKey;
+export type ModelKey = PropModelKey | EnvironmentModelKey | VehicleModelKey | CharacterModelKey;
+
+const CHARACTER_KEY_SET = new Set<string>([
+  'man_kurta',
+  'man_kurta_2',
+  'man_dhoti',
+  'man_sunglasses',
+  'man_casual',
+  'man_shaven',
+  'office_woman',
+  'woman_saree',
+  'teenager',
+  'woman_hoodie',
+]);
 
 export const CUSTOMER_CHARACTER_MODELS: readonly CharacterModelKey[] = [
   'woman_saree',
@@ -51,12 +88,30 @@ export const EMPLOYEE_CHARACTER_MODELS: Record<string, CharacterModelKey> = {
 };
 
 const MODEL_PATHS: Record<ModelKey, string> = {
+  coimbatore_full_map: '/models/environment/coimbatore-full-map.glb',
   tea_boiler: '/models/props/tea_boiler.glb',
   lpg_cylinder: '/models/props/lpg_cylinder.glb',
   fridge: '/models/props/fridge.glb',
   rupees: '/models/props/rupees.glb',
   sugar_bowl: '/models/props/sugar_bowl.glb',
   wafers: '/models/props/wafers.glb',
+  biscuit_jar: '/models/props/biscuit_jar.glb',
+  black_pepper: '/models/props/black_pepper.glb',
+  bread_loaf: '/models/props/bread_loaf.glb',
+  cardamom_pods: '/models/props/cardamom_pods.glb',
+  cinnamon_sticks: '/models/props/cinnamon_sticks.glb',
+  cloves_pile: '/models/props/cloves_pile.glb',
+  ginger_root: '/models/props/ginger_root.glb',
+  masala_bowl: '/models/props/masala_bowl.glb',
+  metal_rack: '/models/props/metal_rack.glb',
+  milk_bottle: '/models/props/milk_bottle.glb',
+  parle_g_pack: '/models/props/parle_g_pack.glb',
+  rusk_jar: '/models/props/rusk_jar.glb',
+  sugar_jar: '/models/props/sugar_jar.glb',
+  sugar_packet: '/models/props/sugar_packet.glb',
+  tea_jar: '/models/props/tea_jar.glb',
+  tea_packet: '/models/props/tea_packet.glb',
+  wooden_shelf: '/models/props/wooden_shelf.glb',
   autorikshaw: '/models/vehicles/autorikshaw.glb',
   scooter_vespa: '/models/vehicles/scooter_vespa.glb',
   cycle_bike: '/models/vehicles/cycle_bike.glb',
@@ -95,6 +150,7 @@ export interface PropFitOptions {
   castShadow?: boolean;
   receiveShadow?: boolean;
   centerXZ?: boolean;
+  cloneMaterialsForHighlight?: boolean;
 }
 
 export interface CharacterBonesMap {
@@ -167,6 +223,9 @@ export class RealAssetLibrary {
   private readonly readyModels = new Map<ModelKey, GLTF>();
   private readonly textureCache = new Map<string, THREE.Texture>();
   private readonly listeners = new Set<(key: ModelKey) => void>();
+  private readonly normalizedGeos: THREE.BufferGeometry[] = [];
+  private readonly normalizedMats: THREE.Material[] = [];
+  private lowPowerMode = false;
 
   constructor() {
     const manager = new THREE.LoadingManager();
@@ -195,7 +254,53 @@ export class RealAssetLibrary {
     const url = MODEL_PATHS[key];
     const p = this.loader
       .loadAsync(url)
-      .then((gltf) => {
+      .then(async (gltf) => {
+        if (!CHARACTER_KEY_SET.has(key)) {
+          gltf.scene.traverse((obj) => {
+            if ((obj as THREE.InstancedMesh).isInstancedMesh) {
+              const im = obj as THREE.InstancedMesh;
+              im.computeBoundingBox();
+              im.computeBoundingSphere();
+            }
+          });
+          const keepBrandTexture =
+            key === 'coimbatore_full_map' ||
+            key === 'wafers' ||
+            key === 'parle_g_pack' ||
+            key === 'tea_packet' ||
+            key === 'sugar_packet' ||
+            key === 'autorikshaw' ||
+            key === 'cycle_bike' ||
+            key === 'scooter_vespa';
+          const batchRes = normalizeGlbMaterialsAndBatch(gltf.scene, {
+            batchStatic: key !== 'coimbatore_full_map' && key !== 'wafers',
+            maxTexturePixels: this.lowPowerMode && !keepBrandTexture ? 262144 : 0,
+            mergeUntexturedGlass: key !== 'coimbatore_full_map' && key !== 'wafers',
+          });
+          this.normalizedGeos.push(...batchRes.createdGeos);
+          this.normalizedMats.push(...batchRes.createdMats);
+          if (
+            this.lowPowerMode &&
+            key !== 'coimbatore_full_map' &&
+            key !== 'wafers' &&
+            gltf.animations.length === 0
+          ) {
+            await simplifyGroupForPotato(gltf.scene, {
+              keepRatio: 0.36,
+              minTris: 380,
+              createdGeos: this.normalizedGeos,
+            });
+            if (bakeSmallInstancedMeshes(gltf.scene, this.normalizedGeos, this.normalizedMats, 2500) > 0) {
+              const postBake = normalizeGlbMaterialsAndBatch(gltf.scene, {
+                batchStatic: true,
+                maxTexturePixels: !keepBrandTexture ? 262144 : 0,
+                mergeUntexturedGlass: true,
+              });
+              this.normalizedGeos.push(...postBake.createdGeos);
+              this.normalizedMats.push(...postBake.createdMats);
+            }
+          }
+        }
         this.readyModels.set(key, gltf);
         for (const cb of this.listeners) {
           cb(key);
@@ -228,17 +333,34 @@ export class RealAssetLibrary {
   }
 
   public preloadForQuality(tier: 'potato' | 'balanced' | 'high'): void {
+    this.lowPowerMode = tier === 'potato';
     const priorityBatch: ModelKey[] = [
+      'coimbatore_full_map',
       'tea_boiler',
       'rupees',
-      'sugar_bowl',
-      'wafers',
+      'wooden_shelf',
+      'metal_rack',
+      'tea_jar',
+      'tea_packet',
+      'sugar_jar',
+      'sugar_packet',
+      'milk_bottle',
+      'ginger_root',
+      'masala_bowl',
+      'cardamom_pods',
+      'biscuit_jar',
+      'rusk_jar',
+      'bread_loaf',
+      'parle_g_pack',
+      'cinnamon_sticks',
+      'cloves_pile',
+      'black_pepper',
       'autorikshaw',
       'scooter_vespa',
       'cycle_bike',
     ];
     if (tier !== 'potato') {
-      priorityBatch.push('lpg_cylinder', 'fridge');
+      priorityBatch.push('wafers', 'lpg_cylinder', 'fridge');
     }
 
     const characterBatch: ModelKey[] = [
@@ -271,6 +393,13 @@ export class RealAssetLibrary {
 
     const wrapper = new THREE.Group();
     const cloned = gltf.scene.clone(true);
+    cloned.traverse((obj) => {
+      if ((obj as THREE.InstancedMesh).isInstancedMesh) {
+        const im = obj as THREE.InstancedMesh;
+        im.computeBoundingBox();
+        im.computeBoundingSphere();
+      }
+    });
     if (opts.rotationY) {
       cloned.rotation.y = opts.rotationY;
     }
@@ -305,6 +434,17 @@ export class RealAssetLibrary {
       if (mesh.isMesh) {
         mesh.castShadow = cast;
         mesh.receiveShadow = receive;
+        if (opts.cloneMaterialsForHighlight && mesh.material) {
+          if (Array.isArray(mesh.material)) {
+            const clonedMats = mesh.material.map((m) => m.clone());
+            this.normalizedMats.push(...clonedMats);
+            mesh.material = clonedMats;
+          } else {
+            const clonedMat = mesh.material.clone();
+            this.normalizedMats.push(clonedMat);
+            mesh.material = clonedMat;
+          }
+        }
       }
     });
 
@@ -484,6 +624,14 @@ export class RealAssetLibrary {
     for (const tex of this.textureCache.values()) {
       tex.dispose();
     }
+    for (const g of this.normalizedGeos) {
+      g.dispose();
+    }
+    for (const m of this.normalizedMats) {
+      m.dispose();
+    }
+    this.normalizedGeos.length = 0;
+    this.normalizedMats.length = 0;
     this.textureCache.clear();
     this.readyModels.clear();
     this.gltfCache.clear();

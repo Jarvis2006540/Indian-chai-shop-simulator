@@ -1,4 +1,5 @@
 import React from 'react';
+import type { GraphicsQualityPreset } from '../core/qualitySettings';
 import type { DaySummarySnapshot, TimeSnapshot } from '../core/types';
 
 interface PauseModalProps {
@@ -6,8 +7,13 @@ interface PauseModalProps {
   cash: number;
   interactionDistance: number;
   forceTouchControls: boolean;
+  qualityPreset: GraphicsQualityPreset;
+  qualityLabel: string;
+  afterHoursMode: boolean;
   onChangeInteractionDistance: (meters: number) => void;
   onToggleForceTouchControls: () => void;
+  onChangeQualityPreset: (preset: GraphicsQualityPreset) => void;
+  onToggleAfterHours: () => void;
   onResume: () => void;
   onSave: () => void;
   onOpenTutorial: () => void;
@@ -16,13 +22,25 @@ interface PauseModalProps {
   onMainMenu: () => void;
 }
 
+const QUALITY_OPTIONS: { id: GraphicsQualityPreset; label: string }[] = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'potato', label: 'Potato' },
+  { id: 'balanced', label: 'Balanced' },
+  { id: 'high', label: 'High' },
+];
+
 export const PauseModal: React.FC<PauseModalProps> = ({
   time,
   cash,
   interactionDistance,
   forceTouchControls,
+  qualityPreset,
+  qualityLabel,
+  afterHoursMode,
   onChangeInteractionDistance,
   onToggleForceTouchControls,
+  onChangeQualityPreset,
+  onToggleAfterHours,
   onResume,
   onSave,
   onOpenTutorial,
@@ -94,6 +112,48 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               }`}
             >
               {forceTouchControls ? 'Enabled' : 'Auto (Mobile)'}
+            </button>
+          </div>
+
+          <div className="pt-2 border-t border-white/10">
+            <div className="flex items-center justify-between text-xs text-[#e4d2b8] mb-1.5">
+              <span>Graphics Quality</span>
+              <span className="font-semibold text-[#95d6c6]">{qualityLabel}</span>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Graphics Quality Preset">
+              {QUALITY_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-quality-preset={opt.id}
+                  onClick={() => onChangeQualityPreset(opt.id)}
+                  className={`py-1.5 rounded text-xs font-semibold cursor-pointer transition-colors ${
+                    qualityPreset === opt.id
+                      ? 'bg-[#d49235] text-[#170f09]'
+                      : 'bg-[#2c1f16] hover:bg-[#3a2a1e] text-[#d6be9e] border border-white/15'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-2 border-t border-white/10">
+            <div>
+              <div className="text-xs text-[#d6be9e]">After-Hours City Roam</div>
+              <div className="text-[10px] text-[#9b8468]">Keep exploring past 10:00 PM</div>
+            </div>
+            <button
+              type="button"
+              onClick={onToggleAfterHours}
+              className={`px-3 py-1 rounded text-xs font-semibold cursor-pointer transition-colors ${
+                afterHoursMode
+                  ? 'bg-[#4f9f8a] text-[#0c1a16]'
+                  : 'bg-[#2c1f16] text-[#d6be9e] border border-white/15'
+              }`}
+            >
+              {afterHoursMode ? 'Roam On' : 'Close 10 PM'}
             </button>
           </div>
         </div>

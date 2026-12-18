@@ -139,7 +139,7 @@ export class CustomerVisualPool {
         rig.realChar.root.visible = useReal;
       }
       rig.articulatedChar.root.visible = !useReal;
-      rig.articulatedChar.castShadow(qualityProfile.shadowsEnabled);
+      rig.articulatedChar.castShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
 
       const cupMount = useReal && rig.realChar
         ? rig.realChar.rightHandCupMount
@@ -188,6 +188,7 @@ export class CustomerVisualPool {
       const isFocused = focusedCustomerId === c.id;
       const ringMat = rig.highlightRing.material as THREE.MeshBasicMaterial;
       const emissiveHex = isFocused ? (focusedAvailable ? 0x3b280c : 0x3a130c) : 0x000000;
+      rig.highlightRing.visible = isFocused;
       if (isFocused) {
         ringMat.color.setHex(focusedAvailable ? 0xf4b956 : 0xe05a3a);
         ringMat.opacity = 0.84;
@@ -258,6 +259,7 @@ export class CustomerVisualPool {
     const highlightRing = new THREE.Mesh(this.ringGeo, ringMat);
     highlightRing.rotation.x = -Math.PI / 2;
     highlightRing.position.y = 0.022;
+    highlightRing.visible = false;
     root.add(highlightRing);
 
     const cupGroup = new THREE.Group();
