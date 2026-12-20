@@ -54,9 +54,9 @@ export const OPEN_WORLD_BOUNDS: WorldWalkBounds = CITY_WORLD_BOUNDS;
 
 // Shop doorway shutter gate blocker (only active while shutter is closed / still rolling up)
 export const SHUTTER_GATE_COLLIDER: AabbCollider = {
-  minX: -2.14,
-  maxX: 2.14,
-  minZ: 3.5,
+  minX: -0.55,
+  maxX: 3.85,
+  minZ: 2.75,
   maxZ: 3.96,
 };
 
@@ -211,9 +211,11 @@ export function getOpenWorldElevationAt(
 ): number {
   const layoutY = sampleCityGroundElevation(x, z, currentGroundY);
   if (sampleCityY) {
-    // Allow TerrainSurface sampling across off-road Coimbatore hills while keeping flagship stairs/decks/roads exact
-    const insideFlagshipFootprint = x >= -9.4 && x <= 9.4 && z >= -8.2 && z <= 6.65;
-    if (!insideFlagshipFootprint && currentGroundY < 2.1 && Math.abs(layoutY) < 0.01) {
+    // Allow external height samplers on off-road lots while keeping flagship, bridges, roads & shops exact
+    const isOffRoadLot =
+      layoutY === -0.04 &&
+      !(x >= -10.6 && x <= 10.6 && z >= -7.7 && z <= 6.65);
+    if (isOffRoadLot) {
       const custom = sampleCityY(x, z);
       if (custom !== null && custom !== undefined && Number.isFinite(custom)) {
         return custom;

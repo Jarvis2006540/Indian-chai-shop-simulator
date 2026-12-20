@@ -150,3 +150,92 @@ test('Recipe unlock system unlocks higher-rank recipes via cash or rank progress
   gm.progression.addXp(1100, 'Master Rank Test');
   assert.equal(cooking.isRecipeUnlocked('saffron_chai'), true);
 });
+
+test('4-step Ginger & Masala Chai process requires Mortar crushing, rewards Ladle aeration & step progress', () => {
+  const gm = new GameManager({ storage: null });
+  const cooking = new ChaiCookingSystem(gm);
+  const interaction = new PhysicalInteractionSystem(cooking);
+
+  // Verify Normal Chai steps match authentic milk chai sequence when empty
+  const normalSnap = cooking.getVesselSnapshot('normal_chai');
+  assert.deepEqual(
+    normalSnap.brewSteps.map((s) => s.label),
+    ['Boiling Water & Tea Leaves', 'Adding Fresh Milk', 'Rolling Boil & Simmering', 'Straining & Serving'],
+  );
+
+  // Verify Ginger Chai Step 1 starts at Crushing Fresh Ginger
+  const preGingerSnap = cooking.getVesselSnapshot('ginger_chai');
+  assert.equal(preGingerSnap.brewSteps[0].label, 'Crushing Fresh Ginger');
+  assert.equal(preGingerSnap.brewSteps[0].status, 'active');
+
+  // Trying to pour uncrushed ginger directly onto Copper Patila must require Stone Mortar first
+  const pickGinger = interaction.executeAction({ kind: 'pickup', itemId: 'item_ginger_bowl' }, 'primary');
+  assert.equal(pickGinger.ok, true);
+  const blockedPatilaPrompt = interaction.describeTarget({ kind: 'pickup', itemId: 'item_copper_patila' });
+  assert.equal(blockedPatilaPrompt.available, false);
+  const blockedPour = interaction.executeAction({ kind: 'pickup', itemId: 'item_copper_patila' }, 'primary');
+  assert.equal(blockedPour.ok, false);
+
+  // Step 1: Crush Fresh Ginger at Stone Mortar & Pestle, then tip into Patila
+  const crushRes = interaction.executeAction({ kind: 'mortar_pestle' }, 'primary');
+  assert.equal(crushRes.ok, true);
+  assert.equal(crushRes.feedback, 'crush');
+  assert.equal(cooking.getMortarSnapshot().count, 1);
+
+  const tipRes = interaction.executeAction({ kind: 'mortar_pestle' }, 'secondary');
+  assert.equal(tipRes.ok, true);
+  assert.equal(cooking.getMortarSnapshot().count, 0);
+
+  // Return ginger bowl to slot
+  assert.equal(interaction.executeAction({ kind: 'slot', slotId: 'slot_counter_ginger' }, 'primary').ok, true);
+
+  // Step 2: Boil Crushed Ginger & Tea decoction before pouring milk
+  assert.equal(cooking.addIngredientToVessel('water').ok, true);
+  assert.equal(cooking.addIngredientToVessel('assam_tea').ok, true);
+  assert.equal(cooking.addIngredientToVessel('cane_sugar').ok, true);
+  cooking.setFlameLevel(3);
+  for (let i = 0; i < 65; i++) {
+    cooking.update(0.2);
+    if (cooking.getVesselSnapshot('ginger_chai').temperatureC >= 80) break;
+  }
+  const midSteps = cooking.getVesselSnapshot('ginger_chai').brewSteps;
+  assert.equal(midSteps[0].status, 'done');
+  assert.equal(midSteps[1].label, 'Boiling Ginger & Tea');
+  assert.equal(midSteps[1].status, 'done');
+  assert.equal(midSteps[2].label, 'Adding Milk & Rolling Boil');
+  assert.equal(midSteps[2].status, 'active');
+
+  // Step 3: Add Farm Milk + Stir with physical Steel Tea Ladle (drops overflow & boosts aroma)
+  assert.equal(cooking.addIngredientToVessel('fresh_milk').ok, true);
+  for (let i = 0; i < 30; i++) {
+    cooking.update(0.2);
+  }
+  assert.equal(interaction.executeAction({ kind: 'pickup', itemId: 'item_tea_ladle' }, 'primary').ok, true);
+  const stirRes = interaction.executeAction({ kind: 'pickup', itemId: 'item_copper_patila' }, 'primary');
+  assert.equal(stirRes.ok, true);
+  assert.equal(stirRes.feedback, 'stir');
+  assert.equal(interaction.executeAction({ kind: 'slot', slotId: 'slot_counter_ladle' }, 'primary').ok, true);
+
+  for (let i = 0; i < 45; i++) {
+    cooking.update(0.2);
+    if (cooking.getCookingStage() === 'Ready') break;
+  }
+  const readySnap = cooking.getVesselSnapshot('ginger_chai');
+  assert.equal(readySnap.brewSteps[2].status, 'done');
+  assert.equal(readySnap.brewSteps[3].label, 'Straining & Hot Serving');
+  assert.equal(readySnap.brewSteps[3].status, 'active');
+  assert.equal(readySnap.decoctionSimmeredBeforeMilk, true);
+  assert.ok(readySnap.ladleStirCount >= 1);
+
+  // Step 4: Strain & pour -> authentic 4-step Grade S
+  cooking.setStrainerPlaced(true);
+  const pour = cooking.pourFromVesselIntoCup(true);
+  assert.equal(pour.ok, true);
+  assert.ok(pour.drink);
+  assert.equal(pour.drink.recipeId, 'ginger_chai');
+  assert.equal(pour.drink.grade, 'S');
+  assert.ok(pour.drink.qualityScore >= 96, `Expected Grade S (>=96), got ${pour.drink.qualityScore}`);
+  assert.equal(pour.drink.crushedAromaticsUsed, true);
+  assert.equal(pour.drink.ladleStirred, true);
+  assert.equal(pour.drink.decoctionSteepedFirst, true);
+});

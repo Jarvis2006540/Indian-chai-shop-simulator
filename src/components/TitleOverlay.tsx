@@ -5,7 +5,7 @@ interface TitleOverlayProps {
   onStartNew: () => void;
   onContinueSave: () => void;
   onOpenTutorial: () => void;
-  onOpenUnityPlan: () => void;
+  onOpenSettings: () => void;
 }
 
 export const TitleOverlay: React.FC<TitleOverlayProps> = ({
@@ -13,18 +13,32 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   onStartNew,
   onContinueSave,
   onOpenTutorial,
-  onOpenUnityPlan,
+  onOpenSettings,
 }) => {
   return (
-    <div
-      className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none select-none"
-      style={{
-        background:
-          'linear-gradient(90deg, rgba(16, 11, 8, 0.92) 0%, rgba(16, 11, 8, 0.72) 34%, rgba(16, 11, 8, 0.16) 62%, rgba(16, 11, 8, 0.0) 100%)',
-      }}
-    >
+    <div className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none select-none overflow-hidden">
+      {/* Main Menu Background Video */}
+      <video
+        src="/videos/loading-bg.mp4"
+        autoPlay
+        muted
+        loop
+        playsInline
+        preload="auto"
+        aria-hidden="true"
+        className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            'linear-gradient(90deg, rgba(16, 11, 8, 0.92) 0%, rgba(16, 11, 8, 0.74) 36%, rgba(16, 11, 8, 0.22) 66%, rgba(16, 11, 8, 0.1) 100%)',
+        }}
+      />
+
       {/* Left-third negative-space hero lockup */}
-      <div className="flex-1 flex items-center px-6 sm:px-12 lg:px-16">
+      <div className="relative z-10 flex-1 flex items-center px-6 sm:px-12 lg:px-16">
         <div className="max-w-md pointer-events-auto">
           {/* Bespoke inline SVG Title Crest & Wordmark */}
           <svg
@@ -100,7 +114,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               letterSpacing="3.2"
               fontFamily="Plus Jakarta Sans, sans-serif"
             >
-              RS PURAM · COIMBATORE
+              COIMBATORE
             </text>
 
             {/* Primary Title Lockup */}
@@ -169,17 +183,22 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
             <button
               type="button"
-              onClick={onOpenUnityPlan}
-              className="px-4 py-3 rounded-lg bg-[#1c2f2b] hover:bg-[#24403a] border border-[#5ba395]/35 text-[#e2f2ee] font-medium text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8cd2c3]"
+              data-testid="title-settings-btn"
+              onClick={onOpenSettings}
+              className="px-4 py-3 rounded-lg bg-[#241912] hover:bg-[#312219] border border-[#c9934a]/35 text-[#f2e2cb] font-medium text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f5d28c]"
             >
-              Unity C# Scripts
+              <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#d4963a]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+              </svg>
+              Settings
             </button>
           </div>
         </div>
       </div>
 
       {/* Single flat borderless control-hint line in bottom safe margin */}
-      <div className="px-6 sm:px-12 lg:px-16 pb-6">
+      <div className="relative z-10 px-6 sm:px-12 lg:px-16 pb-6">
         <p className="text-xs text-[#cbb69a] tracking-wide hud-text-shadow">
           WASD Move · Shift Sprint · 360° Mouse Look · E / Click Interact · Esc Unlock · P Pause
         </p>

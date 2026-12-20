@@ -2,36 +2,27 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GameManager } from './Services';
 import { AmbientPedestrianSystem, CITY_PEDESTRIAN_WAYPOINTS } from './ambientPedestrians';
-import { BRIDGE_BOUNDS, CitySpatialIndex, UKKADAM_LAKE_BOUNDS } from './cityMapLayout';
+import { BRIDGE_BOUNDS, CANAL_BOUNDS, CitySpatialIndex } from './cityMapLayout';
 
-test('AmbientPedestrianSystem spans Coimbatore avenues including lakeside pier and heritage arcade', () => {
-  const hasWest = CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.x < -18);
-  const hasPier = CITY_PEDESTRIAN_WAYPOINTS.some(
-    (w) =>
-      w.x >= BRIDGE_BOUNDS.minX &&
-      w.x <= BRIDGE_BOUNDS.maxX &&
-      w.z >= BRIDGE_BOUNDS.minZ + 1,
+test('AmbientPedestrianSystem spans city districts including canal bridges and south avenue', () => {
+  const hasWest = CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.x < 10);
+  const hasBridge = CITY_PEDESTRIAN_WAYPOINTS.some(
+    (w) => w.x > BRIDGE_BOUNDS.minX + 4 && w.x < BRIDGE_BOUNDS.maxX - 4,
   );
-  const hasEast = CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.x >= 18);
-  const hasSouthRing = CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.z >= 25);
+  const hasEast = CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.x > 105);
+  const hasSouthRing = CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.z > 40);
 
   assert.equal(hasWest, true);
-  assert.equal(hasPier, true);
+  assert.equal(hasBridge, true);
   assert.equal(hasEast, true);
   assert.equal(hasSouthRing, true);
 
-  // Every waypoint on Ukkadam Lake southern latitude must remain on the causeway pier, never open water
+  // Every waypoint on canal longitudes must lie on one of the two bridges, never inside canal water
   for (const wp of CITY_PEDESTRIAN_WAYPOINTS) {
-    if (
-      wp.z > UKKADAM_LAKE_BOUNDS.minZ &&
-      wp.x > UKKADAM_LAKE_BOUNDS.minX &&
-      wp.x < UKKADAM_LAKE_BOUNDS.maxX
-    ) {
-      const onCauseway =
-        wp.x >= UKKADAM_LAKE_BOUNDS.causewayMinX &&
-        wp.x <= UKKADAM_LAKE_BOUNDS.causewayMaxX &&
-        wp.z <= UKKADAM_LAKE_BOUNDS.causewayMaxZ;
-      assert.equal(onCauseway, true, `Waypoint (${wp.x}, ${wp.z}) sits in lake water`);
+    if (wp.x > CANAL_BOUNDS.minX + 1 && wp.x < CANAL_BOUNDS.maxX - 1) {
+      const onNorthBridge = wp.z >= 5.5 && wp.z <= 14.5;
+      const onSouthBridge = wp.z >= 49.5 && wp.z <= 58.5;
+      assert.ok(onNorthBridge || onSouthBridge, `Waypoint (${wp.x}, ${wp.z}) sits in canal without bridge`);
     }
   }
 });
@@ -81,8 +72,87 @@ test('Pedestrians face forward (+sin(yaw), +cos(yaw)), separate cleanly, and fle
   assert.ok(dotForward > 0.7, `Pedestrian must walk forward toward facing yaw, dot=${dotForward}`);
 
   // Horn triggers flee within radius and leaves distant pedestrians calm
-  const far = sys.spawnDebugAgentAtCoordinates(32, 15.5);
+  const far = sys.spawnDebugAgentAtCoordinates(85, 5.5);
   sys.triggerFleeAt(a.x, a.z, 12);
   assert.equal(a.state, 'fleeing');
   assert.notEqual(far.state, 'fleeing');
+});
+
+test('Crosswalk wait nodes stay on curbs (never mid-road) and road-bound agents immediately clear asphalt', () => {
+  for (const wp of CITY_PEDESTRIAN_WAYPOINTS) {
+    if (wp.type === 'crosswalk') {
+      assert.ok(Math.abs(wp.z - 10) > 3.5, `Crosswalk node (${wp.x}, ${wp.z}) must stay on curb, not mid-Grand-Ave`);
+      assert.ok(Math.abs(wp.z - 54) > 3.5, `Crosswalk node (${wp.x}, ${wp.z}) must stay on curb, not mid-South-Rd`);
+    }
+  }
+
+  const gm = new GameManager();
+  const sys = new AmbientPedestrianSystem(gm);
+  const midRoad = sys.spawnDebugAgentAtWaypoint(
+    CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.type === 'crosswalk'),
+    'waiting',
+    3.0,
+  );
+  midRoad.z = 10.0;
+  sys.updateWithTraffic(0.1, 0, 2, 0, { canPedestriansCross: false, vehicles: [] });
+  assert.equal(midRoad.state, 'crossing', 'Waiting agent caught on road asphalt must keep crossing instead of freezing');
+});
+
+test('Opposing pedestrian streams pass across canal bridges without head-on deadlocks', () => {
+  const gm = new GameManager();
+  const spatial = new CitySpatialIndex();
+  const sys = new AmbientPedestrianSystem(gm);
+  sys.setSpatialIndex(spatial);
+  sys.setMaxPedestrians(32);
+
+  // Place multiple opposing pairs directly on both canal bridge corridors
+  const eastWp = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 52 && w.z === 6.0);
+  const westWp = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 72 && w.z === 6.0);
+  const sEastWp = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 52 && w.z === 58.0);
+  const sWestWp = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 72 && w.z === 58.0);
+  assert.ok(eastWp >= 0 && westWp >= 0 && sEastWp >= 0 && sWestWp >= 0);
+
+  const pairs = [
+    [eastWp, westWp, 6.0],
+    [eastWp, westWp, 6.0],
+    [sEastWp, sWestWp, 58.0],
+  ] as const;
+
+  const tracked: ReturnType<AmbientPedestrianSystem['spawnDebugAgentAtWaypoint']>[] = [];
+  for (const [eIdx, wIdx, zVal] of pairs) {
+    const a = sys.spawnDebugAgentAtWaypoint(eIdx, 'walking', 0);
+    a.targetWaypoint = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 62 && w.z === zVal);
+    a.previousWaypoint = eIdx - 1;
+    a.yaw = Math.PI / 2;
+    const b = sys.spawnDebugAgentAtWaypoint(wIdx, 'walking', 0);
+    b.targetWaypoint = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 62 && w.z === zVal);
+    b.previousWaypoint = wIdx + 1;
+    b.yaw = -Math.PI / 2;
+    tracked.push(a, b);
+  }
+
+  const prev = new Map<string, { x: number; z: number }>();
+  let maxConsecutiveStuck = 0;
+  const stuckStreak = new Map<string, number>();
+
+  for (let s = 0; s < 400; s++) {
+    sys.updateWithTraffic(0.05, 62, 10, 0, { simTimeSec: s * 0.05, vehicles: [] });
+    for (const a of sys.getSnapshots()) {
+      const p = prev.get(a.id);
+      if (p && a.state === 'walking') {
+        const moved = Math.hypot(a.x - p.x, a.z - p.z);
+        const nextStreak = moved < 0.002 ? (stuckStreak.get(a.id) ?? 0) + 1 : 0;
+        stuckStreak.set(a.id, nextStreak);
+        if (nextStreak > maxConsecutiveStuck) maxConsecutiveStuck = nextStreak;
+      } else {
+        stuckStreak.set(a.id, 0);
+      }
+      prev.set(a.id, { x: a.x, z: a.z });
+    }
+  }
+
+  assert.ok(maxConsecutiveStuck < 25, `Opposing bridge walkers stalled for ${maxConsecutiveStuck} frames`);
+  for (const agent of tracked) {
+    assert.equal(spatial.isBlockedCircle(agent.x, agent.z, 0.35), false, `${agent.id} ended up in blocked canal tile`);
+  }
 });

@@ -60,12 +60,17 @@ test('computeBoilingAudioParams silences burner at flame 0 and ramps boil & sizz
   assert.ok(highBoil.sizzleGain > 0.015);
 });
 
-test('computeAtmosphericSkyParams supports full 24h moonlight, starfield, and readable night lighting', () => {
+test('computeAtmosphericSkyParams supports full 24h moonlight, starfield, and anti-glare daylight calibration', () => {
+  const dawn = computeAtmosphericSkyParams(360, 'clear_sun');
   const noon = computeAtmosphericSkyParams(750, 'clear_sun');
   const lateNight = computeAtmosphericSkyParams(23 * 60 + 30, 'clear_sun');
   const midnightPreDawn = computeAtmosphericSkyParams(2 * 60, 'clear_sun');
 
   assert.equal(noon.starIntensity, 0);
+  assert.ok(dawn.sunIntensity >= 0.45 && dawn.sunIntensity <= 0.72, `Dawn sunlight should stay warm without harsh glare (was ${dawn.sunIntensity})`);
+  assert.ok(noon.sunIntensity <= 1.24, `Noon sunlight should stay glare-free (was ${noon.sunIntensity})`);
+  assert.ok(noon.exposure <= 0.81, `Daytime exposure should avoid washing out plaster/tiles (was ${noon.exposure})`);
+  assert.ok(noon.mieDirectionalG <= 0.81, `Sky solar scatter cone should stay soft (was ${noon.mieDirectionalG})`);
   assert.ok(lateNight.starIntensity >= 0.7, 'Stars should shine brightly at 11:30 PM');
   assert.ok(midnightPreDawn.starIntensity >= 0.7, 'Stars should shine brightly at 02:00 AM');
   assert.ok(lateNight.moonElevationDeg > 10, 'Moon should rise above horizon at night');

@@ -21,17 +21,17 @@ test('Phase 8: Construction validates grid placement, deducts cash, upgrades, we
   const badCheck = construction.validatePlacement('eq_seating_table', 0, -0.3, 0);
   assert.equal(badCheck.valid, false);
 
-  // Valid spot purchase deducts cash once and increases seating/comfort bonuses
+  // Valid spot purchase on Chai Adda floor deducts cash once and increases seating/comfort bonuses
   const cashBefore = gm.economy.getBalance();
   const tableCost = construction.getBlueprint('eq_seating_table').cost;
-  const placed = construction.purchaseAndPlace('eq_seating_table', -2.0, 2.0, 0);
+  const placed = construction.purchaseAndPlace('eq_seating_table', 5.0, -3.0, 0);
   assert.equal(placed.ok, true);
   assert.equal(gm.economy.getBalance(), cashBefore - tableCost);
   assert.equal(construction.getPlacedEquipment().length, 1);
 
   const instId = placed.instance!.instanceId;
   // Duplicate placement on exact same tile must fail collision validation
-  const dup = construction.purchaseAndPlace('eq_water_filter', -2.0, 2.0, 0);
+  const dup = construction.purchaseAndPlace('eq_water_filter', 5.0, -3.0, 0);
   assert.equal(dup.ok, false);
 
   // Rotate & Upgrade & Durability Wear & Repair
@@ -61,19 +61,18 @@ test('Phase 8: Construction validates grid placement, deducts cash, upgrades, we
   assert.equal(restored.getBranding().shopName, 'KONGU ROYAL CHAI');
   assert.equal(restored.getPlacedEquipment().length, 1);
 
-  // Multi-wing ground placement (East Dining) & 2nd-floor terrace placement (floorY = 4.1)
-  const eastSpot = construction.purchaseAndPlace('eq_seating_table', 7.5, 1.5, 0, 0);
-  assert.equal(eastSpot.ok, true);
-  assert.equal(eastSpot.instance?.floorY, 0);
+  // Single-story ground floor placement works while 2nd-floor rooftop placement (floorY = 4.1) is rejected
+  const verandaSpot = construction.purchaseAndPlace('eq_seating_table', -3.0, 4.5, 0, 0);
+  assert.equal(verandaSpot.ok, true);
+  assert.equal(verandaSpot.instance?.floorY, 0);
 
   const upperSpot = construction.purchaseAndPlace('eq_seating_table', 2.0, 0.0, 0, 4.1);
-  assert.equal(upperSpot.ok, true);
-  assert.equal(upperSpot.instance?.floorY, 4.1);
+  assert.equal(upperSpot.ok, false, 'Single-story Chai Adda must reject 2nd floor placement');
 
-  const savedMulti = construction.serializeSaveData();
-  const restoredMulti = new ConstructionSystem(gm);
-  restoredMulti.loadSaveData(savedMulti);
-  assert.ok(restoredMulti.getPlacedEquipment().some((p) => p.floorY === 4.1));
+  const savedSingle = construction.serializeSaveData();
+  const restoredSingle = new ConstructionSystem(gm);
+  restoredSingle.loadSaveData(savedSingle);
+  assert.equal(restoredSingle.getPlacedEquipment().every((p) => (p.floorY ?? 0) === 0), true);
 });
 
 test('Phase 9: Reviews derive 8 factors from real orders, grow loyalty, handle negative events & affect traffic', () => {
@@ -83,7 +82,7 @@ test('Phase 9: Reviews derive 8 factors from real orders, grow loyalty, handle n
 
   // Great real experience -> high stars, loyalty growth, positive reputation
   const r1 = rep.recordExperience({
-    customerName: 'Karthik (RS Puram)',
+    customerName: 'Karthik (Coimbatore)',
     recipeId: 'masala_chai',
     recipeName: 'Masala Chai',
     channel: 'ShopCounter',
@@ -102,7 +101,7 @@ test('Phase 9: Reviews derive 8 factors from real orders, grow loyalty, handle n
 
   // Second visit promotes Karthik to Regular with bonus tip
   rep.recordExperience({
-    customerName: 'Karthik (RS Puram)',
+    customerName: 'Karthik (Coimbatore)',
     recipeId: 'ginger_chai',
     recipeName: 'Ginger Chai',
     channel: 'ShopCounter',
@@ -116,7 +115,7 @@ test('Phase 9: Reviews derive 8 factors from real orders, grow loyalty, handle n
     seatingComfortScore: 85,
     servedBy: 'Owner',
   });
-  assert.ok(rep.getCustomerLoyaltyTip('Karthik (RS Puram)') >= 4);
+  assert.ok(rep.getCustomerLoyaltyTip('Karthik (Coimbatore)') >= 4);
 
   // Poor experience (dirty shop + overpriced + wrong order) -> low stars & negative event
   const bad = rep.recordExperience({

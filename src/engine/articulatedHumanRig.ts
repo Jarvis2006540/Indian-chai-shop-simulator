@@ -160,8 +160,8 @@ function getSkinnedTemplate(): SkinnedTemplate {
 
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.82,
-    metalness: 0.02,
+    roughness: 0.86,
+    metalness: 0.0,
   });
 
   cachedTemplate = { geometry: merged, vertexRoles, accessoryMask, material };

@@ -689,6 +689,85 @@ export class SoundEngine {
     });
   }
 
+  public playMortarCrush(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [0, 0.14].forEach((offset, idx) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(idx === 0 ? 132 : 118, t);
+      osc.frequency.exponentialRampToValueAtTime(52, t + 0.08);
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.1);
+
+      const len = Math.floor(ctx.sampleRate * 0.09);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1800;
+      filter.Q.value = 2.1;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.085, t);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+      noise.connect(filter);
+      filter.connect(ng);
+      ng.connect(ctx.destination);
+      noise.start(t);
+    });
+  }
+
+  public playLadleStir(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(860, now);
+    osc.frequency.exponentialRampToValueAtTime(1180, now + 0.06);
+    g.gain.setValueAtTime(0.045, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.12);
+
+    const len = Math.floor(ctx.sampleRate * 0.28);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const swirl = 0.65 + 0.35 * Math.sin((i / ctx.sampleRate) * 28);
+      data[i] = (Math.random() * 2 - 1) * swirl * (1 - (i / len) * 0.6);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(540, now);
+    filter.frequency.exponentialRampToValueAtTime(1050, now + 0.26);
+    filter.Q.value = 2.4;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.075, now);
+    ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    noise.connect(filter);
+    filter.connect(ng);
+    ng.connect(ctx.destination);
+    noise.start(now);
+  }
+
   public dispose(): void {
     for (const src of this.noiseLoopSources) {
       try {

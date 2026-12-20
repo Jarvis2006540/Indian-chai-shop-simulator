@@ -90,7 +90,7 @@ export class ChaiEmpireIntroPart1 {
   private readonly sky: Sky;
   private readonly sunLight: THREE.DirectionalLight;
   private readonly rimSunLight: THREE.DirectionalLight;
-  private readonly counterFillLight: THREE.PointLight;
+  private readonly ambientLight: THREE.AmbientLight;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly fog: THREE.FogExp2;
   private readonly envTexture: THREE.Texture;
@@ -192,7 +192,7 @@ export class ChaiEmpireIntroPart1 {
     this.renderer.setPixelRatio(1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.84;
+    this.renderer.toneMappingExposure = 0.8;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.width = '100%';
@@ -211,8 +211,8 @@ export class ChaiEmpireIntroPart1 {
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environment = this.envTexture;
-    this.scene.environmentIntensity = 0.22;
+    this.scene.environment = null;
+    this.scene.environmentIntensity = 0;
     pmrem.dispose();
 
     // Physically based Rayleigh/Mie sunrise sky (calibrated to game's golden dawn)
@@ -226,11 +226,15 @@ export class ChaiEmpireIntroPart1 {
     this.scene.add(this.sky);
 
     // Calibrated golden sunrise lighting (zero highlight blowout)
-    this.hemiLight = new THREE.HemisphereLight(0xdcb89a, 0x6e4a2f, 0.48);
+    this.ambientLight = new THREE.AmbientLight(0xfff5e8, 0.65);
+    this.scene.add(this.ambientLight);
+
+    this.hemiLight = new THREE.HemisphereLight(0xf8f1e6, 0x8c735b, 0.82);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffcf94, 1.32);
+    this.sunLight = new THREE.DirectionalLight(0xffd298, 1.0);
     this.sunLight.castShadow = true;
+    this.sunLight.shadow.intensity = 0.8;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 1;
     this.sunLight.shadow.camera.far = 110;
@@ -238,21 +242,16 @@ export class ChaiEmpireIntroPart1 {
     this.sunLight.shadow.camera.right = 28;
     this.sunLight.shadow.camera.top = 28;
     this.sunLight.shadow.camera.bottom = -28;
-    this.sunLight.shadow.bias = -0.0003;
-    this.sunLight.shadow.normalBias = 0.025;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.02;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
     // Gentle warm backlight rim-light for steam & pouring chai silhouette in Shot 3
-    this.rimSunLight = new THREE.DirectionalLight(0xffc978, 0.55);
+    this.rimSunLight = new THREE.DirectionalLight(0xffc978, 0.28);
     this.rimSunLight.position.set(2.4, 2.2, -3.5);
     this.rimSunLight.target.position.set(1.44, 1.05, -1.35);
     this.scene.add(this.rimSunLight, this.rimSunLight.target);
-
-    // Subtle warm key light near counter & shelves so tea packets, sugar jars & spices read cleanly
-    this.counterFillLight = new THREE.PointLight(0xffcb85, 0.52, 6.5, 1.8);
-    this.counterFillLight.position.set(0.45, 2.25, -1.35);
-    this.scene.add(this.counterFillLight);
 
     // Build exact Chai Empire world & surrounding Kovai Nagar environment
     this.world = buildChaiShopWorld(this.textures, false, this.assets);
@@ -981,7 +980,7 @@ export class ChaiEmpireIntroPart1 {
     const handoff = smootherstep(9.25, 10.0, t);
     this.goldenTransitionOverlay.visible = handoff > 0.005;
     this.goldenTransitionMat.opacity = handoff * 0.24;
-    this.renderer.toneMappingExposure = 0.84 + handoff * 0.18;
+    this.renderer.toneMappingExposure = 0.8 + handoff * 0.12;
 
     this.renderer.render(this.scene, this.camera);
   }
@@ -996,11 +995,7 @@ export class ChaiEmpireIntroPart1 {
 
     this.sunLight.position.copy(this._sunDir).multiplyScalar(42);
     this.sunLight.target.position.set(0.5, 1.0, 1.5);
-    this.sunLight.intensity = lerp(1.05, 1.38, smoothstep(0.0, 4.0, t));
-    // Lower pendant light intensity so indoor close-ups stay rich and well-exposed
-    for (const pl of this.world.pendantLights) {
-      pl.intensity = 0.48;
-    }
+    this.sunLight.intensity = lerp(0.72, 1.0, smoothstep(0.0, 4.0, t));
 
     // Streetlights switch off one-by-one as dawn breaks (0.7s -> 2.1s)
     for (let i = 0; i < this.streetLampHalos.length; i++) {
@@ -1021,7 +1016,7 @@ export class ChaiEmpireIntroPart1 {
     };
     this.expansionVisuals.updateAmbient(0.016, t < 1.35 ? 0.2 : 0.45, clearWeather);
     for (const bulb of this.world.pendantBulbs) {
-      // Keep indoor shop pendant lamps warm, turn off outdoor street lamp (last entry) at 1.65s
+      // Turn off outdoor lamps as dawn breaks at 1.65s
       if (bulb === this.world.pendantBulbs[this.world.pendantBulbs.length - 1]) {
         bulb.emissiveIntensity = t < 1.65 ? 1.6 : 0.05;
       }

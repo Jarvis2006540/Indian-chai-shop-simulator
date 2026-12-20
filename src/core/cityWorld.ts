@@ -68,7 +68,7 @@ export const KOVAI_NAGAR_DISTRICTS: readonly CityDistrictDefinition[] = [
   {
     id: 'central_market',
     name: 'Central Market',
-    tamilSubtitle: 'RS Puram & Town Hall Bazaar',
+    tamilSubtitle: 'Coimbatore & Town Hall Bazaar',
     orderIndex: 0,
     unlockCost: 0,
     minReputation: 0,
@@ -79,7 +79,7 @@ export const KOVAI_NAGAR_DISTRICTS: readonly CityDistrictDefinition[] = [
     onlineDemandMultiplier: 1.0,
     preferredArchetype: 'regular',
     localSupplierName: 'Kovai Mandi Spice & Dairy Hub',
-    busStopName: 'RS Puram Clock Arch Stop',
+    busStopName: 'Coimbatore Clock Arch Stop',
     competitor: {
       name: 'Bazaar Corner Samovar',
       specialty: 'Normal Cutting Chai',

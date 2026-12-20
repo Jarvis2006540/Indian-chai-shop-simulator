@@ -203,8 +203,9 @@ export function mergeOpaqueUntexturedWithVertexColors(
     rangeStart?: number,
     rangeCount?: number,
   ): Bucket => {
-    const roughBucket = isGlassUntextured ? 0.14 : (mat.roughness ?? 0.5) < 0.45 ? 0.3 : 0.8;
-    const metalBucket = isGlassUntextured ? 0.06 : (mat.metalness ?? 0) >= 0.5 ? 0.85 : 0;
+    const isMetallic = !isGlassUntextured && (mat.metalness ?? 0) >= 0.4;
+    const roughBucket = isGlassUntextured ? 0.14 : isMetallic ? 0.44 : (mat.roughness ?? 0.5) < 0.45 ? 0.38 : 0.85;
+    const metalBucket = isGlassUntextured ? 0.06 : isMetallic ? 0.52 : 0;
     const opacityBucket = isGlassUntextured ? Math.round(mat.opacity * 20) / 20 : 1;
 
     let cellKey = 'all';
@@ -791,11 +792,12 @@ export function normalizeGlbMaterialsAndBatch(
         curMat = fastGlass;
       } else if (phys.isMeshPhysicalMaterial) {
         const isGlass = !phys.map && phys.transparent && phys.opacity < 0.88 && phys.metalness < 0.25;
+        const isMetal = phys.metalness > 0.55;
         const stdMat = new THREE.MeshStandardMaterial({
           name: phys.name,
           color: phys.color ? phys.color.clone() : new THREE.Color(0xffffff),
-          roughness: isGlass ? 0.12 : phys.clearcoat > 0 ? Math.min(phys.roughness, 0.34) : phys.roughness,
-          metalness: isGlass ? 0.06 : phys.metalness,
+          roughness: isGlass ? 0.12 : isMetal ? Math.max(phys.roughness, 0.38) : phys.clearcoat > 0 ? Math.min(phys.roughness, 0.42) : phys.roughness,
+          metalness: isGlass ? 0.06 : isMetal ? Math.min(phys.metalness, 0.55) : phys.metalness,
           transparent: phys.transparent,
           opacity: isGlass ? 0.34 : phys.opacity,
           alphaTest: phys.alphaTest,
@@ -815,16 +817,19 @@ export function normalizeGlbMaterialsAndBatch(
         });
         createdMats.push(stdMat);
         curMat = stdMat;
-      } else if (
-        (curMat as THREE.MeshStandardMaterial).isMeshStandardMaterial &&
-        !(curMat as THREE.MeshStandardMaterial).map &&
-        (curMat as THREE.MeshStandardMaterial).bumpMap
-      ) {
+      } else if ((curMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
         const src = curMat as THREE.MeshStandardMaterial;
-        const cleanStd = src.clone();
-        cleanStd.bumpMap = null;
-        createdMats.push(cleanStd);
-        curMat = cleanStd;
+        const needsClamp = src.metalness > 0.58 || (!src.map && src.bumpMap);
+        if (needsClamp) {
+          const cleanStd = src.clone();
+          if (!src.map) cleanStd.bumpMap = null;
+          if (cleanStd.metalness > 0.58) {
+            cleanStd.metalness = 0.55;
+            cleanStd.roughness = Math.max(cleanStd.roughness, 0.38);
+          }
+          createdMats.push(cleanStd);
+          curMat = cleanStd;
+        }
       }
       if (options.maxTexturePixels && options.maxTexturePixels > 0) {
         const std = curMat as THREE.MeshStandardMaterial;

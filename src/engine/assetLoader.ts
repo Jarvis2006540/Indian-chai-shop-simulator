@@ -33,9 +33,18 @@ export type PropModelKey =
   | 'tea_packet'
   | 'wooden_shelf';
 
-export type EnvironmentModelKey = 'coimbatore_full_map';
+export type EnvironmentModelKey =
+  | 'coimbatore_full_map'
+  | 'coimbatore_clock_tower'
+  | 'coimbatore_tea_warehouse'
+  | 'coimbatore_temple_gopuram'
+  | 'chai_adda_shop';
 
-export type VehicleModelKey = 'autorikshaw' | 'scooter_vespa' | 'cycle_bike';
+export type VehicleModelKey =
+  | 'autorikshaw'
+  | 'scooter_vespa'
+  | 'cycle_bike'
+  | 'coimbatore_tea_truck';
 
 export type CharacterModelKey =
   | 'man_kurta'
@@ -89,6 +98,10 @@ export const EMPLOYEE_CHARACTER_MODELS: Record<string, CharacterModelKey> = {
 
 const MODEL_PATHS: Record<ModelKey, string> = {
   coimbatore_full_map: '/models/environment/coimbatore-full-map.glb',
+  coimbatore_clock_tower: '/models/environment/coimbatore-clock-tower.glb',
+  coimbatore_tea_warehouse: '/models/environment/coimbatore-tea-warehouse.glb',
+  coimbatore_temple_gopuram: '/models/environment/coimbatore-temple-gopuram.glb',
+  chai_adda_shop: '/models/coimbatore/buildings/chai-adda-shop.glb',
   tea_boiler: '/models/props/tea_boiler.glb',
   lpg_cylinder: '/models/props/lpg_cylinder.glb',
   fridge: '/models/props/fridge.glb',
@@ -112,9 +125,10 @@ const MODEL_PATHS: Record<ModelKey, string> = {
   tea_jar: '/models/props/tea_jar.glb',
   tea_packet: '/models/props/tea_packet.glb',
   wooden_shelf: '/models/props/wooden_shelf.glb',
-  autorikshaw: '/models/vehicles/autorikshaw.glb',
-  scooter_vespa: '/models/vehicles/scooter_vespa.glb',
-  cycle_bike: '/models/vehicles/cycle_bike.glb',
+  autorikshaw: '/models/coimbatore/vehicles/vehicle-auto-rickshaw.glb',
+  scooter_vespa: '/models/coimbatore/vehicles/vehicle-tvs-xl-moped.glb',
+  cycle_bike: '/models/coimbatore/vehicles/vehicle-delivery-bicycle.glb',
+  coimbatore_tea_truck: '/models/coimbatore/vehicles/vehicle-tata-ace-truck.glb',
   man_kurta: '/models/characters/man_kurta.glb',
   man_kurta_2: '/models/characters/man_kurta_2.glb',
   man_dhoti: '/models/characters/man_dhoti.glb',
@@ -136,9 +150,10 @@ const CHARACTER_MODEL_YAW_OFFSET: Partial<Record<CharacterModelKey, number>> = {
  * autorikshaw.glb is authored facing -Z, while scooter_vespa.glb and cycle_bike.glb face +Z.
  */
 export const VEHICLE_MODEL_FORWARD_YAW: Record<VehicleModelKey, number> = {
-  autorikshaw: Math.PI,
+  autorikshaw: 0,
   scooter_vespa: 0,
   cycle_bike: 0,
+  coimbatore_tea_truck: 0,
 };
 
 export type SeatedVehicleKind = 'auto' | 'scooter' | 'cycle' | 'mini_truck' | 'city_bus';
@@ -223,9 +238,13 @@ export class RealAssetLibrary {
   private readonly readyModels = new Map<ModelKey, GLTF>();
   private readonly textureCache = new Map<string, THREE.Texture>();
   private readonly listeners = new Set<(key: ModelKey) => void>();
+  private readonly progressListeners = new Set<(loaded: number, total: number, done: boolean) => void>();
   private readonly normalizedGeos: THREE.BufferGeometry[] = [];
   private readonly normalizedMats: THREE.Material[] = [];
   private lowPowerMode = false;
+  private preloadLoaded = 0;
+  private preloadTotal = 0;
+  private preloadDone = false;
 
   constructor() {
     const manager = new THREE.LoadingManager();
@@ -237,6 +256,14 @@ export class RealAssetLibrary {
   public onModelReady(cb: (key: ModelKey) => void): () => void {
     this.listeners.add(cb);
     return () => this.listeners.delete(cb);
+  }
+
+  public onPreloadProgress(cb: (loaded: number, total: number, done: boolean) => void): () => void {
+    this.progressListeners.add(cb);
+    if (this.preloadTotal > 0 || this.preloadDone) {
+      cb(this.preloadLoaded, this.preloadTotal, this.preloadDone);
+    }
+    return () => this.progressListeners.delete(cb);
   }
 
   public isLoaded(key: ModelKey): boolean {
@@ -255,6 +282,15 @@ export class RealAssetLibrary {
     const p = this.loader
       .loadAsync(url)
       .then(async (gltf) => {
+        const embeddedLights: THREE.Object3D[] = [];
+        gltf.scene.traverse((obj) => {
+          if ((obj as THREE.Light).isLight) {
+            embeddedLights.push(obj);
+          }
+        });
+        for (const l of embeddedLights) {
+          l.parent?.remove(l);
+        }
         if (!CHARACTER_KEY_SET.has(key)) {
           gltf.scene.traverse((obj) => {
             if ((obj as THREE.InstancedMesh).isInstancedMesh) {
@@ -265,6 +301,23 @@ export class RealAssetLibrary {
           });
           const keepBrandTexture =
             key === 'coimbatore_full_map' ||
+            key === 'chai_adda_shop' ||
+            key === 'wooden_shelf' ||
+            key === 'metal_rack' ||
+            key === 'tea_boiler' ||
+            key === 'fridge' ||
+            key === 'tea_jar' ||
+            key === 'sugar_jar' ||
+            key === 'milk_bottle' ||
+            key === 'biscuit_jar' ||
+            key === 'rusk_jar' ||
+            key === 'bread_loaf' ||
+            key === 'masala_bowl' ||
+            key === 'cardamom_pods' ||
+            key === 'ginger_root' ||
+            key === 'sugar_bowl' ||
+            key === 'rupees' ||
+            key === 'lpg_cylinder' ||
             key === 'wafers' ||
             key === 'parle_g_pack' ||
             key === 'tea_packet' ||
@@ -272,22 +325,22 @@ export class RealAssetLibrary {
             key === 'autorikshaw' ||
             key === 'cycle_bike' ||
             key === 'scooter_vespa';
+          const skipOpt = key === 'coimbatore_full_map' || key === 'wafers' || key === 'chai_adda_shop';
           const batchRes = normalizeGlbMaterialsAndBatch(gltf.scene, {
-            batchStatic: key !== 'coimbatore_full_map' && key !== 'wafers',
+            batchStatic: !skipOpt,
             maxTexturePixels: this.lowPowerMode && !keepBrandTexture ? 262144 : 0,
-            mergeUntexturedGlass: key !== 'coimbatore_full_map' && key !== 'wafers',
+            mergeUntexturedGlass: !skipOpt,
           });
           this.normalizedGeos.push(...batchRes.createdGeos);
           this.normalizedMats.push(...batchRes.createdMats);
           if (
             this.lowPowerMode &&
-            key !== 'coimbatore_full_map' &&
-            key !== 'wafers' &&
+            !skipOpt &&
             gltf.animations.length === 0
           ) {
             await simplifyGroupForPotato(gltf.scene, {
               keepRatio: 0.36,
-              minTris: 380,
+              minTris: 2800,
               createdGeos: this.normalizedGeos,
             });
             if (bakeSmallInstancedMeshes(gltf.scene, this.normalizedGeos, this.normalizedMats, 2500) > 0) {
@@ -334,17 +387,23 @@ export class RealAssetLibrary {
 
   public preloadForQuality(tier: 'potato' | 'balanced' | 'high'): void {
     this.lowPowerMode = tier === 'potato';
-    const priorityBatch: ModelKey[] = [
-      'coimbatore_full_map',
+
+    // Critical Wave 0: ONLY models needed for instant Title Screen / Chai Adda first-frame readiness
+    const heroBatch: ModelKey[] = [
+      'chai_adda_shop',
       'tea_boiler',
+      'milk_bottle',
+      'sugar_jar',
+      'tea_jar',
+    ];
+
+    // Secondary Wave 1: streams smoothly in throttled batches right after Title Screen becomes interactive
+    const secondaryBatch: ModelKey[] = [
       'rupees',
       'wooden_shelf',
       'metal_rack',
-      'tea_jar',
       'tea_packet',
-      'sugar_jar',
       'sugar_packet',
-      'milk_bottle',
       'ginger_root',
       'masala_bowl',
       'cardamom_pods',
@@ -358,9 +417,13 @@ export class RealAssetLibrary {
       'autorikshaw',
       'scooter_vespa',
       'cycle_bike',
+      'coimbatore_tea_truck',
+      'coimbatore_clock_tower',
+      'coimbatore_tea_warehouse',
+      'coimbatore_temple_gopuram',
     ];
     if (tier !== 'potato') {
-      priorityBatch.push('wafers', 'lpg_cylinder', 'fridge');
+      secondaryBatch.push('wafers', 'lpg_cylinder', 'fridge');
     }
 
     const characterBatch: ModelKey[] = [
@@ -376,13 +439,40 @@ export class RealAssetLibrary {
       'man_shaven',
     ];
 
-    Promise.all(priorityBatch.map((k) => this.loadModel(k))).then(() => {
+    this.preloadTotal = heroBatch.length;
+    this.preloadLoaded = 0;
+    this.preloadDone = false;
+    let completed = 0;
+    const emitProgress = (done: boolean) => {
+      this.preloadLoaded = completed;
+      this.preloadDone = done;
+      for (const cb of this.progressListeners) {
+        cb(completed, this.preloadTotal, done);
+      }
+    };
+    emitProgress(false);
+
+    Promise.all(
+      heroBatch.map((k) =>
+        this.loadModel(k).finally(() => {
+          completed++;
+          emitProgress(false);
+        }),
+      ),
+    ).then(async () => {
+      emitProgress(true);
+      const chunk = 4;
+      for (let i = 0; i < secondaryBatch.length; i += chunk) {
+        await Promise.all(secondaryBatch.slice(i, i + chunk).map((k) => this.loadModel(k)));
+        await new Promise((r) => setTimeout(r, 20));
+      }
       if (tier === 'potato') {
         // Potato preset uses the lightweight ~600-tri articulated full-joint procedural rig (0 heavy Mixamo downloads)
         return;
       }
-      for (const ck of characterBatch) {
-        this.loadModel(ck);
+      for (let i = 0; i < characterBatch.length; i += 3) {
+        await Promise.all(characterBatch.slice(i, i + 3).map((ck) => this.loadModel(ck)));
+        await new Promise((r) => setTimeout(r, 25));
       }
     });
   }
@@ -636,6 +726,7 @@ export class RealAssetLibrary {
     this.readyModels.clear();
     this.gltfCache.clear();
     this.listeners.clear();
+    this.progressListeners.clear();
   }
 }
 

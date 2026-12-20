@@ -146,3 +146,32 @@ test('Employee shifts, rest breaks, Store Manager productivity boost, and save/l
   staff.dispose();
   staff2.dispose();
 });
+
+test('Cafe table spills keep interior coordinates and staff spawns clear interior partition & counter', () => {
+  const gm = new GameManager({ storage: createMemoryStorage() });
+  const cooking = new ChaiCookingSystem(gm);
+  const customers = new CustomerAISystem(gm, cooking);
+  const staff = new EmployeeAISystem(gm, cooking, customers);
+  gm.startNewGame();
+
+  // East Cafe Table sits at rear-east dining zone (x > 3.1, z < -0.4); must stay near table instead of warping onto counter
+  staff.spawnDirtyMess(3.8, -2.5, 'East Cafe Table');
+  const mess = staff.getDirtyMesses()[0];
+  assert.ok(mess);
+  assert.ok(Math.abs(mess.x - 3.8) <= 0.25, `Expected mess.x near 3.8, got ${mess.x}`);
+  assert.ok(Math.abs(mess.z - -2.5) <= 0.2, `Expected mess.z near -2.5, got ${mess.z}`);
+  assert.ok(mess.x > 3.4 && mess.z < -2.0, 'Mess must remain at East Cafe Table, never clamped onto counter/doorway');
+
+  // Hire StoreManager, Assistant, Server and verify spawn positions don't clip L-counter or partition wall
+  for (const candId of ['cand_mgr_1', 'cand_asst_1', 'cand_srv_1']) {
+    const res = staff.hireCandidate(candId, 'FullDay');
+    assert.equal(res.ok, true);
+    const emp = res.employee!;
+    const inLCounter = emp.x >= -6.38 && emp.x <= -0.85 && emp.z >= -0.95 && emp.z <= 0.38;
+    const inPartitionWall = emp.x >= -0.82 && emp.x <= -0.44 && emp.z >= -5.22 && emp.z <= -3.58;
+    assert.equal(inLCounter, false, `${emp.role} spawned inside L-counter at (${emp.x}, ${emp.z})`);
+    assert.equal(inPartitionWall, false, `${emp.role} spawned inside partition wall at (${emp.x}, ${emp.z})`);
+  }
+
+  staff.dispose();
+});

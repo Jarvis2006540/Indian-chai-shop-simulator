@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sampleCityGroundElevation } from '../core/cityMapLayout';
 import {
   EMPLOYEE_ROLES,
   type DirtyMessSpot,
@@ -20,11 +21,19 @@ import {
   type RealCharacterInstance,
 } from './assetLoader';
 
+import {
+  pickCoimbatoreCharacterUrl,
+  tryInstantiateCoimbatoreHuman,
+  type CoimbatoreRigInstance,
+} from './coimbatoreHumanRig';
+
 interface EmployeeVisualRig {
   id: string;
   modelKey: CharacterModelKey;
+  coimbatoreUrl: string;
   root: THREE.Group;
   articulatedChar: ArticulatedHumanInstance;
+  coimbatoreChar: CoimbatoreRigInstance | null;
   realChar: RealCharacterInstance | null;
   mixamoRequested: boolean;
   cupGroup: THREE.Group;
@@ -67,6 +76,7 @@ export class EmployeeVisualPool {
   private readonly activeEmpScratch = new Set<string>();
   private readonly activeMessScratch = new Set<string>();
   private readonly activeTrayScratch = new Set<string>();
+  private lastSyncTSec = -1;
 
   private readonly sharedGeos: THREE.BufferGeometry[] = [];
   private readonly sharedMats: THREE.Material[] = [];
@@ -124,7 +134,7 @@ export class EmployeeVisualPool {
 
     this.kulhadMat = new THREE.MeshStandardMaterial({ color: 0xb45e36, roughness: 0.88 });
     this.woodMat = new THREE.MeshStandardMaterial({ color: 0x614026, roughness: 0.78 });
-    this.brassMat = new THREE.MeshStandardMaterial({ color: 0xd9a13b, roughness: 0.28, metalness: 0.85 });
+    this.brassMat = new THREE.MeshStandardMaterial({ color: 0xd9a23b, roughness: 0.34, metalness: 0.55 });
     this.strawMat = new THREE.MeshStandardMaterial({ color: 0xc29e5a, roughness: 0.94 });
     this.parcelMat = new THREE.MeshStandardMaterial({ color: 0xc99c62, roughness: 0.9 });
     this.puddleMat = new THREE.MeshStandardMaterial({
@@ -161,6 +171,8 @@ export class EmployeeVisualPool {
   ): void {
     const activeEmpIds = this.activeEmpScratch;
     activeEmpIds.clear();
+    const dt = this.lastSyncTSec < 0 ? 0.016 : Math.min(0.05, Math.max(0, tSec - this.lastSyncTSec));
+    this.lastSyncTSec = tSec;
     for (const emp of employees) {
       activeEmpIds.add(emp.id);
       let rig = this.rigs.get(emp.id);
@@ -169,11 +181,12 @@ export class EmployeeVisualPool {
         this.rigs.set(emp.id, rig);
         this.parent.add(rig.root);
       }
-      this.updateEmployeeRig(rig, emp, tSec, qualityProfile);
+      this.updateEmployeeRig(rig, emp, tSec, dt, qualityProfile);
     }
     for (const [id, rig] of this.rigs.entries()) {
       if (!activeEmpIds.has(id)) {
         this.parent.remove(rig.root);
+        rig.coimbatoreChar?.dispose();
         rig.plateTexture.dispose();
         rig.cupLiquidMat.dispose();
         this.rigs.delete(id);
@@ -190,7 +203,8 @@ export class EmployeeVisualPool {
         this.messes.set(mess.messId, vis);
         this.parent.add(vis.group);
       }
-      vis.group.position.set(mess.x, 0.014, mess.z);
+      const messGroundY = Math.max(0, sampleCityGroundElevation(mess.x, mess.z));
+      vis.group.position.set(mess.x, messGroundY + 0.014, mess.z);
     }
     for (const [id, vis] of this.messes.entries()) {
       if (!activeMessIds.has(id)) {
@@ -211,7 +225,7 @@ export class EmployeeVisualPool {
         this.trayCups.set(item.trayId, vis);
         this.parent.add(vis.group);
       }
-      vis.group.position.set(-0.22 + idx * 0.16, 0.96, -1.28);
+      vis.group.position.set(-2.25 + idx * 0.16, 1.42, 0.05);
     }
     for (const [id, vis] of this.trayCups.entries()) {
       if (!activeTrayIds.has(id)) {
@@ -302,8 +316,10 @@ export class EmployeeVisualPool {
     return {
       id: emp.id,
       modelKey,
+      coimbatoreUrl: pickCoimbatoreCharacterUrl(modelKey),
       root,
       articulatedChar,
+      coimbatoreChar: null,
       realChar: null,
       mixamoRequested: false,
       cupGroup,
@@ -323,6 +339,7 @@ export class EmployeeVisualPool {
     rig: EmployeeVisualRig,
     emp: EmployeeSnapshot,
     tSec: number,
+    dt: number,
     qualityProfile: QualityProfile,
   ): void {
     if (qualityProfile.useMixamoCharacterGlbs && this.assets && !rig.realChar) {
@@ -340,15 +357,31 @@ export class EmployeeVisualPool {
     }
 
     const useReal = qualityProfile.useMixamoCharacterGlbs && rig.realChar !== null;
+    if (!useReal && !rig.coimbatoreChar) {
+      const kovai = tryInstantiateCoimbatoreHuman(rig.coimbatoreUrl, {
+        targetHeight: 1.72,
+        castShadow: qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato',
+      });
+      if (kovai) {
+        rig.coimbatoreChar = kovai;
+        rig.root.add(kovai.root);
+      }
+    }
+    const useKovai = !useReal && rig.coimbatoreChar !== null;
     if (rig.realChar) {
       rig.realChar.root.visible = useReal;
     }
-    rig.articulatedChar.root.visible = !useReal;
+    if (rig.coimbatoreChar) {
+      rig.coimbatoreChar.root.visible = useKovai;
+    }
+    rig.articulatedChar.root.visible = !useReal && !useKovai;
     rig.articulatedChar.castShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
 
     const propMount = useReal && rig.realChar
       ? rig.realChar.rightHandCupMount
-      : rig.articulatedChar.rightHandCupMount;
+      : useKovai && rig.coimbatoreChar
+        ? rig.coimbatoreChar.rightHandCupMount
+        : rig.articulatedChar.rightHandCupMount;
     for (const prop of [rig.cupGroup, rig.broomGroup, rig.ladleGroup, rig.parcelGroup, rig.clipboardGroup]) {
       if (prop.parent !== propMount) {
         prop.position.set(0, useReal ? 0.02 : -0.02, 0.04);
@@ -356,7 +389,8 @@ export class EmployeeVisualPool {
       }
     }
 
-    rig.root.position.set(emp.x, 0, emp.z);
+    const empGroundY = Math.max(0, sampleCityGroundElevation(emp.x, emp.z));
+    rig.root.position.set(emp.x, empGroundY, emp.z);
     rig.root.rotation.y = emp.yaw;
 
     const moving = emp.speed > 0.08;
@@ -385,6 +419,12 @@ export class EmployeeVisualPool {
         workingAction,
         seed: emp.x + emp.z,
       });
+    } else if (useKovai && rig.coimbatoreChar) {
+      rig.coimbatoreChar.play(
+        moving ? 'Walk' : working ? 'Talk' : 'Idle',
+        0.24,
+      );
+      rig.coimbatoreChar.update(dt);
     } else {
       animateArticulatedHuman(rig.articulatedChar, {
         isMoving: moving,

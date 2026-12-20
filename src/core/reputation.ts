@@ -412,7 +412,7 @@ export class ReputationSystem {
       { id: 'ach_first_rave', title: 'First Rave Review (4.6★+)', ok: fiveStars >= 1, cash: 150, xp: 40 },
       { id: 'ach_five_raves', title: 'Kovai Crowd Favorite (5 Rave Reviews)', ok: fiveStars >= 5, cash: 400, xp: 90 },
       { id: 'ach_loyal_regulars', title: 'Regulars Club (3 Repeat Guests)', ok: loyalCount >= 3, cash: 350, xp: 80 },
-      { id: 'ach_rep_80', title: 'RS Puram Icon (80+ Reputation)', ok: rep >= 80, cash: 600, xp: 140 },
+      { id: 'ach_rep_80', title: 'Coimbatore Icon (80+ Reputation)', ok: rep >= 80, cash: 600, xp: 140 },
       { id: 'ach_gold_standard', title: '4.5★ Tea House Excellence', ok: this.reviews.length >= 6 && avg >= 4.5, cash: 750, xp: 180 },
     ];
 
@@ -516,7 +516,7 @@ export class ReputationSystem {
       },
       {
         id: 'ach_rep_80',
-        title: 'RS Puram Icon',
+        title: 'Coimbatore Icon',
         description: 'Reach 80+ overall shop reputation.',
         rewardCash: 600,
         rewardXp: 140,

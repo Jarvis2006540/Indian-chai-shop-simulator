@@ -17,7 +17,6 @@ interface PauseModalProps {
   onResume: () => void;
   onSave: () => void;
   onOpenTutorial: () => void;
-  onOpenUnityPlan: () => void;
   onEndDay: () => void;
   onMainMenu: () => void;
 }
@@ -28,6 +27,180 @@ const QUALITY_OPTIONS: { id: GraphicsQualityPreset; label: string }[] = [
   { id: 'balanced', label: 'Balanced' },
   { id: 'high', label: 'High' },
 ];
+
+interface SettingsControlsProps {
+  muted?: boolean;
+  onToggleMute?: () => void;
+  interactionDistance: number;
+  forceTouchControls: boolean;
+  qualityPreset: GraphicsQualityPreset;
+  qualityLabel: string;
+  afterHoursMode: boolean;
+  onChangeInteractionDistance: (meters: number) => void;
+  onToggleForceTouchControls: () => void;
+  onChangeQualityPreset: (preset: GraphicsQualityPreset) => void;
+  onToggleAfterHours: () => void;
+}
+
+const SettingsControls: React.FC<SettingsControlsProps> = ({
+  muted,
+  onToggleMute,
+  interactionDistance,
+  forceTouchControls,
+  qualityPreset,
+  qualityLabel,
+  afterHoursMode,
+  onChangeInteractionDistance,
+  onToggleForceTouchControls,
+  onChangeQualityPreset,
+  onToggleAfterHours,
+}) => (
+  <div className="p-3.5 rounded-lg border border-white/10 space-y-3" style={{ backgroundColor: '#231811' }}>
+    {onToggleMute && (
+      <div className="flex items-center justify-between pb-2 border-b border-white/10">
+        <span className="text-xs text-[#d6be9e]">Game Audio &amp; Ambience</span>
+        <button
+          type="button"
+          onClick={onToggleMute}
+          className={`px-3 py-1 rounded text-xs font-semibold cursor-pointer transition-colors ${
+            !muted
+              ? 'bg-[#4f9f8a] text-[#0c1a16]'
+              : 'bg-[#2c1f16] text-[#d6be9e] border border-white/15'
+          }`}
+        >
+          {muted ? 'Muted' : 'Sound On'}
+        </button>
+      </div>
+    )}
+
+    <div>
+      <div className="flex items-center justify-between text-xs text-[#e4d2b8] mb-1.5">
+        <label htmlFor="reach-slider">Raycast Reach Distance</label>
+        <span className="font-mono-num text-[#f5cb78]">{interactionDistance.toFixed(1)}m</span>
+      </div>
+      <input
+        id="reach-slider"
+        type="range"
+        min={1.5}
+        max={6.0}
+        step={0.1}
+        value={interactionDistance}
+        onChange={(e) => onChangeInteractionDistance(parseFloat(e.target.value))}
+        className="w-full accent-[#d49235] cursor-pointer"
+      />
+    </div>
+
+    <div className="flex items-center justify-between pt-1 border-t border-white/10">
+      <span className="text-xs text-[#d6be9e]">Android Touch Controls Overlay</span>
+      <button
+        type="button"
+        onClick={onToggleForceTouchControls}
+        className={`px-3 py-1 rounded text-xs font-semibold cursor-pointer transition-colors ${
+          forceTouchControls
+            ? 'bg-[#d49235] text-[#170f09]'
+            : 'bg-[#2c1f16] text-[#d6be9e] border border-white/15'
+        }`}
+      >
+        {forceTouchControls ? 'Enabled' : 'Auto (Mobile)'}
+      </button>
+    </div>
+
+    <div className="pt-2 border-t border-white/10">
+      <div className="flex items-center justify-between text-xs text-[#e4d2b8] mb-1.5">
+        <span>Graphics Quality</span>
+        <span className="font-semibold text-[#95d6c6]">{qualityLabel}</span>
+      </div>
+      <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Graphics Quality Preset">
+        {QUALITY_OPTIONS.map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            data-quality-preset={opt.id}
+            onClick={() => onChangeQualityPreset(opt.id)}
+            className={`py-1.5 rounded text-xs font-semibold cursor-pointer transition-colors ${
+              qualityPreset === opt.id
+                ? 'bg-[#d49235] text-[#170f09]'
+                : 'bg-[#2c1f16] hover:bg-[#3a2a1e] text-[#d6be9e] border border-white/15'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
+
+    <div className="flex items-center justify-between pt-2 border-t border-white/10">
+      <div>
+        <div className="text-xs text-[#d6be9e]">After-Hours City Roam</div>
+        <div className="text-[10px] text-[#9b8468]">Keep exploring past 10:00 PM</div>
+      </div>
+      <button
+        type="button"
+        onClick={onToggleAfterHours}
+        className={`px-3 py-1 rounded text-xs font-semibold cursor-pointer transition-colors ${
+          afterHoursMode
+            ? 'bg-[#4f9f8a] text-[#0c1a16]'
+            : 'bg-[#2c1f16] text-[#d6be9e] border border-white/15'
+        }`}
+      >
+        {afterHoursMode ? 'Roam On' : 'Close 10 PM'}
+      </button>
+    </div>
+  </div>
+);
+
+interface MainMenuSettingsModalProps extends SettingsControlsProps {
+  onClose: () => void;
+}
+
+export const MainMenuSettingsModal: React.FC<MainMenuSettingsModalProps> = ({
+  onClose,
+  ...settingsProps
+}) => {
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center p-4"
+      style={{ backgroundColor: 'rgba(10, 7, 5, 0.78)' }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Game Settings"
+    >
+      <div
+        className="w-full max-w-md rounded-xl border border-[#d4963a]/45 p-6 shadow-2xl shadow-black/80"
+        style={{ backgroundColor: '#1a120d' }}
+      >
+        <div className="flex items-start justify-between mb-4">
+          <div>
+            <h2 className="font-display text-2xl font-bold text-[#f8ecd9]">Game Settings</h2>
+            <p className="text-xs text-[#cbb394] mt-1">
+              Graphics quality, audio, reach range &amp; controls
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Settings"
+            className="px-2.5 py-1 rounded-lg bg-[#251b14] hover:bg-[#32241a] border border-white/10 text-xs text-[#cbb394] cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="mb-5">
+          <SettingsControls {...settingsProps} />
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full py-2.5 rounded-lg bg-[#d49235] hover:bg-[#e3a347] text-[#170f09] font-semibold text-sm cursor-pointer transition-colors"
+        >
+          Done
+        </button>
+      </div>
+    </div>
+  );
+};
 
 export const PauseModal: React.FC<PauseModalProps> = ({
   time,
@@ -44,7 +217,6 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onResume,
   onSave,
   onOpenTutorial,
-  onOpenUnityPlan,
   onEndDay,
   onMainMenu,
 }) => {
@@ -82,80 +254,18 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         </div>
 
         {/* Phase 2 Configurable Raycast Distance & Android Touch Preview */}
-        <div className="p-3.5 rounded-lg border border-white/10 mb-5 space-y-3" style={{ backgroundColor: '#231811' }}>
-          <div>
-            <div className="flex items-center justify-between text-xs text-[#e4d2b8] mb-1.5">
-              <label htmlFor="reach-slider">Raycast Reach Distance</label>
-              <span className="font-mono-num text-[#f5cb78]">{interactionDistance.toFixed(1)}m</span>
-            </div>
-            <input
-              id="reach-slider"
-              type="range"
-              min={1.5}
-              max={6.0}
-              step={0.1}
-              value={interactionDistance}
-              onChange={(e) => onChangeInteractionDistance(parseFloat(e.target.value))}
-              className="w-full accent-[#d49235] cursor-pointer"
-            />
-          </div>
-
-          <div className="flex items-center justify-between pt-1 border-t border-white/10">
-            <span className="text-xs text-[#d6be9e]">Android Touch Controls Overlay</span>
-            <button
-              type="button"
-              onClick={onToggleForceTouchControls}
-              className={`px-3 py-1 rounded text-xs font-semibold cursor-pointer transition-colors ${
-                forceTouchControls
-                  ? 'bg-[#d49235] text-[#170f09]'
-                  : 'bg-[#2c1f16] text-[#d6be9e] border border-white/15'
-              }`}
-            >
-              {forceTouchControls ? 'Enabled' : 'Auto (Mobile)'}
-            </button>
-          </div>
-
-          <div className="pt-2 border-t border-white/10">
-            <div className="flex items-center justify-between text-xs text-[#e4d2b8] mb-1.5">
-              <span>Graphics Quality</span>
-              <span className="font-semibold text-[#95d6c6]">{qualityLabel}</span>
-            </div>
-            <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Graphics Quality Preset">
-              {QUALITY_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  data-quality-preset={opt.id}
-                  onClick={() => onChangeQualityPreset(opt.id)}
-                  className={`py-1.5 rounded text-xs font-semibold cursor-pointer transition-colors ${
-                    qualityPreset === opt.id
-                      ? 'bg-[#d49235] text-[#170f09]'
-                      : 'bg-[#2c1f16] hover:bg-[#3a2a1e] text-[#d6be9e] border border-white/15'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between pt-2 border-t border-white/10">
-            <div>
-              <div className="text-xs text-[#d6be9e]">After-Hours City Roam</div>
-              <div className="text-[10px] text-[#9b8468]">Keep exploring past 10:00 PM</div>
-            </div>
-            <button
-              type="button"
-              onClick={onToggleAfterHours}
-              className={`px-3 py-1 rounded text-xs font-semibold cursor-pointer transition-colors ${
-                afterHoursMode
-                  ? 'bg-[#4f9f8a] text-[#0c1a16]'
-                  : 'bg-[#2c1f16] text-[#d6be9e] border border-white/15'
-              }`}
-            >
-              {afterHoursMode ? 'Roam On' : 'Close 10 PM'}
-            </button>
-          </div>
+        <div className="mb-5">
+          <SettingsControls
+            interactionDistance={interactionDistance}
+            forceTouchControls={forceTouchControls}
+            qualityPreset={qualityPreset}
+            qualityLabel={qualityLabel}
+            afterHoursMode={afterHoursMode}
+            onChangeInteractionDistance={onChangeInteractionDistance}
+            onToggleForceTouchControls={onToggleForceTouchControls}
+            onChangeQualityPreset={onChangeQualityPreset}
+            onToggleAfterHours={onToggleAfterHours}
+          />
         </div>
 
         <div className="flex flex-col gap-2.5">
@@ -173,22 +283,13 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           >
             Full Game Tutorial &amp; Controls (H)
           </button>
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={onSave}
-              className="py-2.5 rounded-lg bg-[#1e3d37] hover:bg-[#275048] border border-[#5ba395]/35 text-[#e1f5f0] font-medium text-xs cursor-pointer transition-colors"
-            >
-              Save Progress
-            </button>
-            <button
-              type="button"
-              onClick={onOpenUnityPlan}
-              className="py-2.5 rounded-lg bg-[#251b14] hover:bg-[#32241a] border border-[#d4963a]/30 text-[#f3e3cc] font-medium text-xs cursor-pointer transition-colors"
-            >
-              Unity C# Plan
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onSave}
+            className="w-full py-2.5 rounded-lg bg-[#1e3d37] hover:bg-[#275048] border border-[#5ba395]/35 text-[#e1f5f0] font-medium text-xs cursor-pointer transition-colors"
+          >
+            Save Progress
+          </button>
           <div className="grid grid-cols-2 gap-2.5 pt-1">
             <button
               type="button"
@@ -241,7 +342,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
         </h2>
         <p className="text-xs text-[#cbb394] mt-1">
           {isBankrupt
-            ? 'Cash balance could not cover the daily RS Puram shop rent.'
+            ? 'Cash balance could not cover the daily Coimbatore shop rent.'
             : `${summary.rankTitle} · End-of-shift ledger settled cleanly.`}
         </p>
 

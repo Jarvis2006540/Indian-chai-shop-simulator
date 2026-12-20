@@ -29,29 +29,35 @@ function makePreparedDrink(recipeId: string, displayName: string, score = 95, bu
 test('ShopNavMesh blocks counter/tables/jambs and computes valid A* paths from street to counter and tables', () => {
   const nav = new ShopNavMesh();
 
-  // Counter center and front wall jambs must be unwalkable
-  assert.equal(nav.isPointWalkable(0, -1.75), false);
-  assert.equal(nav.isPointWalkable(-3.2, 3.7), false);
-  assert.equal(nav.isPointWalkable(3.2, 3.7), false);
+  // L-Counter and veranda bench barriers must be unwalkable
+  assert.equal(nav.isPointWalkable(-3.5, -0.3), false);
+  assert.equal(nav.isPointWalkable(-3.2, 3.1), false);
+  assert.equal(nav.isPointWalkable(5.2, 3.1), false);
 
-  // Doorway opening and queue spots must be walkable
-  assert.equal(nav.isPointWalkable(0.4, 3.7), true);
+  // Center Chai Adda doorway opening and queue spots must be walkable
+  assert.equal(nav.isPointWalkable(1.6, 3.1), true);
   assert.equal(nav.isPointWalkable(COUNTER_QUEUE_SPOTS[0].pos.x, COUNTER_QUEUE_SPOTS[0].pos.z), true);
 
   const pathToCounter = nav.findPath(SHOP_SPAWN_POINTS[0], COUNTER_QUEUE_SPOTS[0].pos);
-  assert.ok(pathToCounter.length >= 2, 'Path from street spawn to counter should route around jambs');
+  assert.ok(pathToCounter.length >= 2, 'Path from street spawn to counter should route cleanly into Chai Adda');
   const last = pathToCounter[pathToCounter.length - 1];
   assert.ok(Math.hypot(last.x - COUNTER_QUEUE_SPOTS[0].pos.x, last.z - COUNTER_QUEUE_SPOTS[0].pos.z) < 0.25);
 
   const pathToTable = nav.findPath(COUNTER_QUEUE_SPOTS[0].pos, SIPPING_SPOTS[0].pos);
   assert.ok(pathToTable.length >= 1);
 
-  // Multi-wing ShopNavMesh reaches East Dining Hall & West Covered Patio sipping spots
-  const eastSpot = SIPPING_SPOTS.find((s) => s.pos.x > 6.0);
-  assert.ok(eastSpot, 'Expected an East Dining sipping spot');
+  // ShopNavMesh reaches all indoor cafe tables and outdoor veranda seating
+  const eastSpot = SIPPING_SPOTS.find((s) => s.pos.x > 4.0);
+  assert.ok(eastSpot, 'Expected an East Cafe Table sipping spot');
   assert.equal(nav.isPointWalkable(eastSpot!.pos.x, eastSpot!.pos.z), true);
   const pathToEast = nav.findPath(COUNTER_QUEUE_SPOTS[0].pos, eastSpot!.pos);
-  assert.ok(pathToEast.length >= 2);
+  assert.ok(pathToEast.length >= 1);
+
+  const verandaSpot = SIPPING_SPOTS.find((s) => s.pos.z > 3.5);
+  assert.ok(verandaSpot, 'Expected a Veranda sipping spot');
+  assert.equal(nav.isPointWalkable(verandaSpot!.pos.x, verandaSpot!.pos.z), true);
+  const pathToVeranda = nav.findPath(COUNTER_QUEUE_SPOTS[0].pos, verandaSpot!.pos);
+  assert.ok(pathToVeranda.length >= 1);
 });
 
 test('Customer walks along NavMesh to queue, places unlocked order, gets served with cash & tip, and moves to sip spot', () => {
@@ -166,4 +172,21 @@ test('Peak-hour spawn intervals are faster in Morning/Evening than Night and res
   customers.spawnCustomer();
   const overflow = customers.spawnCustomer();
   assert.equal(overflow, null, 'Should respect available queue slots (3)');
+});
+
+test('Kitchen partition wall & pillar are NavMesh obstacles while all queue and sipping spots stay reachable', () => {
+  const nav = new ShopNavMesh();
+
+  // Interior kitchen partition wall & counter-corner column must block NPCs
+  assert.equal(nav.isPointWalkable(-0.63, -4.4), false);
+  assert.equal(nav.isPointWalkable(-0.63, 0.23), false);
+
+  for (const spot of COUNTER_QUEUE_SPOTS) {
+    assert.equal(nav.isPointWalkable(spot.pos.x, spot.pos.z), true, `Queue spot ${spot.pos.x},${spot.pos.z} blocked`);
+    assert.ok(nav.findPath(SHOP_SPAWN_POINTS[0], spot.pos).length >= 1, `No path to queue spot ${spot.pos.x},${spot.pos.z}`);
+  }
+  for (const spot of SIPPING_SPOTS) {
+    assert.equal(nav.isPointWalkable(spot.pos.x, spot.pos.z), true, `Sipping spot ${spot.label} blocked`);
+    assert.ok(nav.findPath(COUNTER_QUEUE_SPOTS[0].pos, spot.pos).length >= 1, `No path to ${spot.label}`);
+  }
 });

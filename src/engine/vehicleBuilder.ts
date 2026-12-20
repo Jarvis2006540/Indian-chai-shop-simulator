@@ -53,6 +53,7 @@ export class DrivableVehicleVisuals {
   private readonly assetUnsubs: (() => void)[] = [];
   private lowPowerHeroAutoAssigned = false;
   private lowPowerTwoWheelerCount = 0;
+  private lowPowerMiniTruckCount = 0;
 
   private readonly wheelTireMat: THREE.MeshStandardMaterial;
   private readonly wheelRimMat: THREE.MeshStandardMaterial;
@@ -346,14 +347,30 @@ export class DrivableVehicleVisuals {
     }
 
     const g = new THREE.Group();
-    const paintMat = this.tm(new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.36, metalness: 0.3 }));
+    const paintMat = this.tm(new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.45, metalness: 0.2 }));
 
     if (kind === 'auto') {
-      const body = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.18, 0.6, 2.0)), paintMat);
-      body.position.y = 0.55;
-      const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.14, 0.55, 1.5)), this.darkTrimMat);
-      roof.position.set(0, 1.25, -0.1);
-      g.add(body, roof);
+      const base = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.18, 0.52, 2.02)), paintMat);
+      base.position.set(0, 0.5, -0.02);
+      const cowl = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.98, 0.46, 0.52)), paintMat);
+      cowl.position.set(0, 0.72, 0.76);
+      const windscreen = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.96, 0.5, 0.06)), this.glassMat);
+      windscreen.position.set(0, 1.15, 0.65);
+      windscreen.rotation.x = -0.22;
+      const rearCab = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.16, 0.72, 1.1)), this.darkTrimMat);
+      rearCab.position.set(0, 1.12, -0.45);
+      const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.18, 0.14, 1.65)), this.darkTrimMat);
+      roof.position.set(0, 1.5, -0.14);
+      const pillarGeo = this.tg(new THREE.BoxGeometry(0.06, 0.68, 0.06));
+      for (const px of [-0.48, 0.48]) {
+        const frontPillar = new THREE.Mesh(pillarGeo, this.darkTrimMat);
+        frontPillar.position.set(px, 1.16, 0.6);
+        frontPillar.rotation.x = -0.18;
+        g.add(frontPillar);
+      }
+      g.add(base, cowl, windscreen, rearCab, roof);
+      const autoBatch = mergeStaticMeshesWithVertexColors(g, this.disposableMats);
+      this.disposableGeos.push(...autoBatch.createdGeos);
     } else {
       const body = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.4, 0.5, 1.45)), paintMat);
       body.position.y = 0.5;
@@ -477,7 +494,7 @@ export class DrivableVehicleVisuals {
 
     this.group.add(root);
 
-    const isCustomVehicle = v.kind === 'mini_truck' || v.kind === 'city_bus';
+    const isCustomVehicle = v.kind === 'city_bus';
     const unit: VehicleVisualUnit = {
       id: v.id,
       kind: v.kind,
@@ -500,15 +517,33 @@ export class DrivableVehicleVisuals {
 
     if (!isCustomVehicle) {
       const modelKey: ModelKey =
-        v.kind === 'auto' ? 'autorikshaw' : v.kind === 'cycle' ? 'cycle_bike' : 'scooter_vespa';
-      const targetHeight = v.kind === 'auto' ? 1.74 : v.kind === 'cycle' ? 1.08 : 1.1;
+        v.kind === 'auto'
+          ? 'autorikshaw'
+          : v.kind === 'cycle'
+            ? 'cycle_bike'
+            : v.kind === 'mini_truck'
+              ? 'coimbatore_tea_truck'
+              : 'scooter_vespa';
+      const targetHeight =
+        v.kind === 'auto'
+          ? 1.74
+          : v.kind === 'cycle'
+            ? 1.08
+            : v.kind === 'mini_truck'
+              ? 2.25
+              : 1.1;
       const allowGlb =
         !isLowPower ||
-        (v.kind === 'auto' ? !this.lowPowerHeroAutoAssigned : this.lowPowerTwoWheelerCount < 2);
+        (v.kind === 'auto'
+          ? !this.lowPowerHeroAutoAssigned
+          : v.kind === 'mini_truck'
+            ? this.lowPowerMiniTruckCount < 2
+            : this.lowPowerTwoWheelerCount < 2);
 
       if (allowGlb) {
         if (isLowPower) {
           if (v.kind === 'auto') this.lowPowerHeroAutoAssigned = true;
+          else if (v.kind === 'mini_truck') this.lowPowerMiniTruckCount++;
           else this.lowPowerTwoWheelerCount++;
         }
         this.whenReady(modelKey, () => {
@@ -530,9 +565,15 @@ export class DrivableVehicleVisuals {
     return unit;
   }
 
-  private getDriverSeatSpec(kind: VehicleKind): { height: number; x: number; y: number; z: number } {
+  private getDriverSeatSpec(kind: VehicleKind): {
+    height: number;
+    x: number;
+    y: number;
+    realY?: number;
+    z: number;
+  } {
     if (kind === 'city_bus') return { height: 1.66, x: -0.68, y: 0.84, z: 2.38 };
-    if (kind === 'mini_truck') return { height: 1.66, x: -0.4, y: 0.56, z: 0.96 };
+    if (kind === 'mini_truck') return { height: 1.66, x: -0.4, y: 0.42, realY: 0.08, z: 1.12 };
     if (kind === 'auto') return { height: 1.64, x: 0, y: -0.27, z: 0.14 };
     if (kind === 'cycle') return { height: 1.64, x: 0, y: 0.08, z: -0.35 };
     return { height: 1.66, x: 0, y: -0.07, z: -0.26 };
@@ -628,7 +669,7 @@ export class DrivableVehicleVisuals {
           this.whenReady(charKey, () => {
             const inst = this.assets.instantiateCharacter(charKey, seatSpec.height, qualityProfile.shadowsEnabled);
             if (inst) {
-              inst.root.position.set(seatSpec.x, seatSpec.y, seatSpec.z);
+              inst.root.position.set(seatSpec.x, seatSpec.realY ?? seatSpec.y, seatSpec.z);
               poseSeatedDriverCharacter(inst, v.kind);
               unit!.driverMount.add(inst.root);
               unit!.driverChar = inst;

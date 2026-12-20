@@ -130,7 +130,7 @@ export interface PricingQuote {
 export const SUPPLIER_CATALOG: readonly SupplierDefinition[] = [
   {
     id: 'sup_rspuram_mart',
-    name: 'RS Puram Daily Grocery Mart',
+    name: 'Coimbatore Daily Grocery Mart',
     tagline: 'Instant retail counter pickup for urgent restocks (0% wholesale discount)',
     channel: 'Retail',
     baseDiscountPct: 0,

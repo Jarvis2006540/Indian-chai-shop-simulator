@@ -1,8 +1,13 @@
-import type { ChaiCookingSystem, FlameLevel, PreparedDrink } from './cooking';
+import {
+  isCrushableIngredient,
+  type ChaiCookingSystem,
+  type FlameLevel,
+  type PreparedDrink,
+} from './cooking';
 import type { CustomerAISystem } from './customers';
 import type { StationId } from './types';
 
-export type HoldableCategory = 'ingredient_container' | 'cup' | 'vessel' | 'strainer';
+export type HoldableCategory = 'ingredient_container' | 'cup' | 'vessel' | 'strainer' | 'ladle';
 
 export type VesselFillState = 'empty' | 'hot_water' | 'simmering_chai' | 'ready_chai';
 
@@ -50,6 +55,7 @@ export type InteractableTargetRef =
   | { kind: 'samovar_boiler' }
   | { kind: 'serve_bell' }
   | { kind: 'rinse_basin' }
+  | { kind: 'mortar_pestle' }
   | { kind: 'shop_shutter' }
   | { kind: 'customer'; customerId: string }
   | { kind: 'station_panel'; stationId: StationId; title: string; subtitle: string };
@@ -75,6 +81,8 @@ export interface InteractionActionResult {
     | 'flame'
     | 'pour'
     | 'scoop'
+    | 'crush'
+    | 'stir'
     | 'serve'
     | 'rinse'
     | 'panel'
@@ -103,11 +111,7 @@ export function createInitialInteractionState(): {
     doors: [
       { id: 'fridge_door', displayName: 'Dairy Refrigerator', isOpen: false },
       { id: 'cabinet_door', displayName: 'Teak Spice Cabinet', isOpen: false },
-      { id: 'east_entry_door', displayName: 'East Dining Double Door', isOpen: false, requiresOpenShutter: true },
-      { id: 'patio_door', displayName: 'West Patio Glazed Door', isOpen: false },
-      { id: 'pantry_door', displayName: 'Rear Pantry Service Door', isOpen: false },
-      { id: 'alley_door', displayName: 'Rear Alley Exit Door', isOpen: false, requiresOpenShutter: true },
-      { id: 'terrace_door', displayName: 'Upstairs Terrace Door', isOpen: false },
+      { id: 'alley_door', displayName: 'Rear Exit Door', isOpen: false, requiresOpenShutter: true },
     ],
     slots: [
       {
@@ -130,14 +134,20 @@ export function createInitialInteractionState(): {
       },
       {
         id: 'slot_counter_ginger',
-        displayName: 'Fresh Ginger Mortar Pad',
-        allowedCategories: ['ingredient_container', 'cup', 'strainer'],
+        displayName: 'Fresh Ginger Bowl Pad',
+        allowedCategories: ['ingredient_container', 'cup', 'strainer', 'ladle'],
         occupantItemId: 'item_ginger_bowl',
+      },
+      {
+        id: 'slot_counter_ladle',
+        displayName: 'Ladle Rest',
+        allowedCategories: ['ladle', 'strainer', 'cup'],
+        occupantItemId: 'item_tea_ladle',
       },
       {
         id: 'slot_counter_strainer',
         displayName: 'Strainer Rest',
-        allowedCategories: ['strainer', 'cup', 'ingredient_container'],
+        allowedCategories: ['strainer', 'cup', 'ingredient_container', 'ladle'],
         occupantItemId: 'item_tea_strainer',
       },
       {
@@ -214,11 +224,18 @@ export function createInitialInteractionState(): {
       },
       {
         id: 'item_ginger_bowl',
-        displayName: 'Crushed Ginger Bowl',
+        displayName: 'Fresh Ginger Bowl',
         category: 'ingredient_container',
         ingredientId: 'ginger_root',
         fillState: 'empty',
         slotId: 'slot_counter_ginger',
+      },
+      {
+        id: 'item_tea_ladle',
+        displayName: 'Steel Tea Ladle',
+        category: 'ladle',
+        fillState: 'empty',
+        slotId: 'slot_counter_ladle',
       },
       {
         id: 'item_tea_strainer',
@@ -491,9 +508,20 @@ export class PhysicalInteractionSystem {
           };
         }
 
-        // Phase 3: Interacting directly with the Copper Patila while holding an ingredient, cup, or strainer
+        // Phase 3 + 4: Interacting directly with the Copper Patila while holding an ingredient, ladle, cup, or strainer
         if (item.id === 'item_copper_patila' && this.cooking && held && held.id !== item.id) {
           if (held.category === 'ingredient_container' && held.ingredientId) {
+            if (isCrushableIngredient(held.ingredientId)) {
+              return {
+                targetKey: `pickup:${item.id}`,
+                title: item.displayName,
+                subtitle: 'Step 1 Required: Crush whole aromatics at Stone Mortar & Pestle first!',
+                primaryLabel: 'Crush in Mortar First',
+                secondaryLabel: null,
+                available: false,
+                unavailableReason: `Aim at the Stone Mortar & Pestle to crush ${held.displayName} before boiling.`,
+              };
+            }
             return {
               targetKey: `pickup:${item.id}`,
               title: item.displayName,
@@ -506,6 +534,27 @@ export class PhysicalInteractionSystem {
               available: cookSnap?.stage !== 'Burnt',
               unavailableReason:
                 cookSnap?.stage === 'Burnt' ? 'Patila is burnt — rinse it at the Rinse Basin first.' : null,
+            };
+          }
+
+          if (held.category === 'ladle') {
+            const hasLiquid = (cookSnap?.totalLiquidUnits ?? 0) > 0;
+            const isBurnt = cookSnap?.stage === 'Burnt';
+            const canStir = hasLiquid && !isBurnt;
+            return {
+              targetKey: `pickup:${item.id}`,
+              title: item.displayName,
+              subtitle: !hasLiquid
+                ? 'Add water/milk & tea before stirring'
+                : `${cookSnap?.stage ?? 'Simmering'} · ${cookSnap?.temperatureC ?? 28}°C · Calms overflow & boosts aroma`,
+              primaryLabel: canStir ? 'Stir & Aerate Brew' : 'Nothing to Stir',
+              secondaryLabel: canStir ? 'Rolling Boil Stir' : null,
+              available: canStir,
+              unavailableReason: !hasLiquid
+                ? 'Add liquid & tea ingredients to Copper Patila first.'
+                : isBurnt
+                  ? 'Patila is burnt — rinse it at the Rinse Basin first.'
+                  : null,
             };
           }
 
@@ -549,7 +598,7 @@ export class PhysicalInteractionSystem {
           }
         }
 
-        // Phase 3: Placing strainer on a cup on the counter
+        // Phase 3: Placing strainer OR pouring from held Copper Patila into a cup on the counter
         if (item.category === 'cup' && this.cooking && held?.category === 'strainer') {
           return {
             targetKey: `pickup:${item.id}`,
@@ -559,6 +608,31 @@ export class PhysicalInteractionSystem {
             secondaryLabel: null,
             available: true,
             unavailableReason: null,
+          };
+        }
+
+        if (item.category === 'cup' && this.cooking && held?.id === 'item_copper_patila') {
+          const hasLiquid = (cookSnap?.totalLiquidUnits ?? 0) > 0;
+          const cupAlreadyFull = item.fillState === 'ready_chai';
+          const canPour = hasLiquid && !cupAlreadyFull;
+          return {
+            targetKey: `pickup:${item.id}`,
+            title: item.displayName,
+            subtitle: !hasLiquid
+              ? 'Patila Empty — Brew water/milk & tea on the stove first'
+              : cupAlreadyFull
+                ? `${item.displayName} Already Filled`
+                : `${cookSnap?.matchedRecipeName ?? 'Brew'} · ${cookSnap?.stage} (${cookSnap?.strainerPlaced ? 'Strainer Ready' : 'Unfiltered'})`,
+            primaryLabel: canPour
+              ? `${cookSnap?.strainerPlaced ? 'Filter & Pour' : 'Pour'} into ${item.displayName}`
+              : 'Cannot Pour',
+            secondaryLabel: canPour ? 'Pour Serving' : null,
+            available: canPour,
+            unavailableReason: !hasLiquid
+              ? 'Add ingredients and boil tea before pouring.'
+              : cupAlreadyFull
+                ? 'Choose an empty cup or rinse this cup first.'
+                : null,
           };
         }
 
@@ -603,7 +677,9 @@ export class PhysicalInteractionSystem {
                     ? 'Empty Serving Vessel'
                     : item.category === 'strainer'
                       ? 'Fine Mesh Tea Filter'
-                      : 'Ingredient Container';
+                      : item.category === 'ladle'
+                        ? 'Stainless Rolling-Boil Stirring Ladle'
+                        : 'Ingredient Container';
 
         if (item.id === 'item_copper_patila' && cookSnap) {
           fillTag =
@@ -828,6 +904,50 @@ export class PhysicalInteractionSystem {
         };
       }
 
+      case 'mortar_pestle': {
+        const mortarCount = cookSnap?.mortarCount ?? 0;
+        const holdingCrushable = Boolean(
+          held?.category === 'ingredient_container' &&
+            held.ingredientId &&
+            isCrushableIngredient(held.ingredientId),
+        );
+        if (holdingCrushable && held) {
+          return {
+            targetKey: 'equip:mortar_pestle',
+            title: 'Stone Mortar & Pestle',
+            subtitle:
+              mortarCount > 0
+                ? 'Crushed spices ready · E to crush more · LMB to tip into Patila'
+                : `Step 1: Crush ${held.displayName} before boiling`,
+            primaryLabel: `Crush ${held.displayName}`,
+            secondaryLabel: mortarCount > 0 ? 'Tip Crushed Mix to Patila' : 'Pound & Crush',
+            available: true,
+            unavailableReason: null,
+          };
+        }
+        if (mortarCount > 0) {
+          return {
+            targetKey: 'equip:mortar_pestle',
+            title: 'Stone Mortar & Pestle',
+            subtitle: 'Freshly crushed aromatics ready — tip straight into Copper Patila',
+            primaryLabel: 'Tip Crushed Mix into Patila',
+            secondaryLabel: 'Transfer to Patila',
+            available: cookSnap?.stage !== 'Burnt',
+            unavailableReason:
+              cookSnap?.stage === 'Burnt' ? 'Rinse the burnt Copper Patila before adding aromatics.' : null,
+          };
+        }
+        return {
+          targetKey: 'equip:mortar_pestle',
+          title: 'Stone Mortar & Pestle',
+          subtitle: 'Hold Fresh Ginger, Green Cardamom, or Chai Masala first',
+          primaryLabel: 'Hold Spice to Crush',
+          secondaryLabel: null,
+          available: false,
+          unavailableReason: 'Pick up Fresh Ginger, Cardamom, or Chai Masala to crush in the Mortar.',
+        };
+      }
+
       case 'rinse_basin': {
         const hasVesselContents = (cookSnap?.ingredientCount ?? 0) > 0;
         const holdingFilledCup = held?.category === 'cup' && held.fillState === 'ready_chai';
@@ -919,7 +1039,7 @@ export class PhysicalInteractionSystem {
           };
         }
 
-        // Phase 3: Held Ingredient Container -> Pour/Scoop into Copper Patila
+        // Phase 3 + 4: Held Ingredient Container -> Pour/Scoop into Copper Patila
         if (
           item.id === 'item_copper_patila' &&
           this.cooking &&
@@ -927,6 +1047,13 @@ export class PhysicalInteractionSystem {
           held.category === 'ingredient_container' &&
           held.ingredientId
         ) {
+          if (isCrushableIngredient(held.ingredientId)) {
+            return {
+              ok: false,
+              message: `Step 1: Crush ${held.displayName} at the Stone Mortar & Pestle right next to the stove first!`,
+              feedback: 'error',
+            };
+          }
           const res = this.cooking.addIngredientToVessel(held.ingredientId);
           if (res.ok) {
             item.fillState = this.cooking.isStoveLit() ? 'simmering_chai' : 'hot_water';
@@ -937,6 +1064,17 @@ export class PhysicalInteractionSystem {
             };
           }
           return { ok: false, message: res.message, feedback: 'error' };
+        }
+
+        // Phase 4: Held Steel Ladle -> Stir & Aerate Rolling Boil in Copper Patila
+        if (item.id === 'item_copper_patila' && this.cooking && held?.category === 'ladle') {
+          const stir = this.cooking.stirVesselWithLadle();
+          return {
+            ok: stir.ok,
+            message: stir.message,
+            feedback: stir.ok ? 'stir' : 'error',
+            xpReward: stir.ok ? 2 : 0,
+          };
         }
 
         // Phase 3: Held Brass Strainer -> Attach onto Copper Patila or Cup
@@ -957,6 +1095,31 @@ export class PhysicalInteractionSystem {
             ok: true,
             message: 'Brass Tea Strainer set ready — next pour will be cleanly filtered!',
             feedback: 'place',
+          };
+        }
+
+        // Phase 4: Held Copper Patila -> Filter & Pour directly into an empty Cup on counter
+        if (item.category === 'cup' && this.cooking && held?.id === 'item_copper_patila') {
+          if (item.fillState === 'ready_chai') {
+            return {
+              ok: false,
+              message: `${item.displayName} is already filled. Pick up and serve it or use the Rinse Basin!`,
+              feedback: 'error',
+            };
+          }
+          const pour = this.cooking.pourFromVesselIntoCup(this.cooking.isStrainerPlaced());
+          if (!pour.ok || !pour.drink) {
+            return { ok: false, message: pour.message, feedback: 'error' };
+          }
+          item.fillState = 'ready_chai';
+          item.preparedDrink = pour.drink;
+          if (this.cooking.getVesselSnapshot().ingredientCount === 0) {
+            held.fillState = 'empty';
+          }
+          return {
+            ok: true,
+            message: pour.message,
+            feedback: 'pour',
           };
         }
 
@@ -1226,6 +1389,60 @@ export class PhysicalInteractionSystem {
           ok: true,
           message: `${customer.name} (${customer.archetypeLabel}) ordered ${customer.order.recipeName} · Patience ${pct}%`,
           feedback: 'panel',
+        };
+      }
+
+      case 'mortar_pestle': {
+        if (!this.cooking) {
+          return { ok: false, message: 'Stone Mortar unavailable.', feedback: 'error' };
+        }
+        const mortarSnap = this.cooking.getMortarSnapshot();
+        const holdingCrushable = Boolean(
+          held?.category === 'ingredient_container' &&
+            held.ingredientId &&
+            isCrushableIngredient(held.ingredientId),
+        );
+        if (holdingCrushable && held?.ingredientId) {
+          if (action === 'secondary' && mortarSnap.count > 0) {
+            const tipRes = this.cooking.transferMortarToVessel();
+            const patila = this.getItem('item_copper_patila');
+            if (tipRes.ok && patila && this.cooking.isStoveLit()) {
+              patila.fillState = 'simmering_chai';
+            }
+            return {
+              ok: tipRes.ok,
+              message: tipRes.message,
+              feedback: tipRes.ok ? 'scoop' : 'error',
+              xpReward: tipRes.ok ? 3 : 0,
+            };
+          }
+          const crushRes = this.cooking.crushIngredientInMortar(held.ingredientId);
+          return {
+            ok: crushRes.ok,
+            message: crushRes.message,
+            feedback: crushRes.ok ? 'crush' : 'error',
+            xpReward: crushRes.ok ? 4 : 0,
+          };
+        }
+
+        if (mortarSnap.count > 0) {
+          const tipRes = this.cooking.transferMortarToVessel();
+          const patila = this.getItem('item_copper_patila');
+          if (tipRes.ok && patila && this.cooking.isStoveLit()) {
+            patila.fillState = 'simmering_chai';
+          }
+          return {
+            ok: tipRes.ok,
+            message: tipRes.message,
+            feedback: tipRes.ok ? 'scoop' : 'error',
+            xpReward: tipRes.ok ? 3 : 0,
+          };
+        }
+
+        return {
+          ok: false,
+          message: 'Hold Fresh Ginger, Green Cardamom, or Chai Masala and press E here to crush it first.',
+          feedback: 'error',
         };
       }
 

@@ -130,7 +130,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                     No Staff Hired Yet — You&apos;re Running the Kadai Solo
                   </div>
                   <p className="text-xs text-[#bda689] max-w-md mx-auto leading-relaxed">
-                    Recruit a Tea Master to brew real orders from your inventory, a Server or Cashier to serve guests, a Cleaner to sweep dirty cups, or a Delivery Rider for RS Puram takeaway orders.
+                    Recruit a Tea Master to brew real orders from your inventory, a Server or Cashier to serve guests, a Cleaner to sweep dirty cups, or a Delivery Rider for Coimbatore takeaway orders.
                   </p>
                   <button
                     type="button"
@@ -430,14 +430,14 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                 )}
               </div>
 
-              {/* External RS Puram Takeaway Deliveries */}
+              {/* External Coimbatore Takeaway Deliveries */}
               <div className="p-4 rounded-lg border border-white/10 bg-[#211710] space-y-2.5">
                 <h3 className="text-xs font-semibold text-[#f5cb78]">
-                  RS Puram Delivery Orders ({deliveries.length})
+                  Coimbatore Delivery Orders ({deliveries.length})
                 </h3>
                 {deliveries.length === 0 ? (
                   <p className="text-xs text-[#a79075]">
-                    Hire a Delivery Rider to unlock local RS Puram office parcel tea orders.
+                    Hire a Delivery Rider to unlock local Coimbatore office parcel tea orders.
                   </p>
                 ) : (
                   <div className="space-y-2">

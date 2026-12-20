@@ -15,11 +15,19 @@ import {
   type RealCharacterInstance,
 } from './assetLoader';
 
+import {
+  pickCoimbatoreCharacterUrl,
+  tryInstantiateCoimbatoreHuman,
+  type CoimbatoreRigInstance,
+} from './coimbatoreHumanRig';
+
 interface AmbientPedestrianVisual {
   id: string;
   modelKey: CharacterModelKey;
+  coimbatoreUrl: string;
   root: THREE.Group;
   articulatedChar: ArticulatedHumanInstance;
+  coimbatoreChar: CoimbatoreRigInstance | null;
   realChar: RealCharacterInstance | null;
   mixamoRequested: boolean;
   shadowMesh: THREE.Mesh;
@@ -36,6 +44,7 @@ export class AmbientPedestrianVisuals {
   private readonly assets: RealAssetLibrary | null;
   private readonly visuals = new Map<string, AmbientPedestrianVisual>();
   private readonly activeIdsScratch = new Set<string>();
+  private lastSyncTSec = -1;
 
   private readonly sharedGeos: THREE.BufferGeometry[] = [];
   private readonly sharedMats: THREE.Material[] = [];
@@ -76,6 +85,8 @@ export class AmbientPedestrianVisuals {
   ): void {
     const activeIds = this.activeIdsScratch;
     activeIds.clear();
+    const dt = this.lastSyncTSec < 0 ? 0.016 : Math.min(0.05, Math.max(0, tSec - this.lastSyncTSec));
+    this.lastSyncTSec = tSec;
 
     // Sort nearest first so Mixamo hero budget goes strictly to closest visible pedestrians
     const sorted = pedestrians.slice().sort((a, b) => a.distanceToPlayer - b.distanceToPlayer);
@@ -108,7 +119,7 @@ export class AmbientPedestrianVisuals {
         mixamoUsed++;
       }
 
-      this.updateVisual(visual, p, tSec, allowMixamo, qualityProfile, playerX, playerZ);
+      this.updateVisual(visual, p, tSec, dt, allowMixamo, qualityProfile, playerX, playerZ);
     }
 
     for (const [id, visual] of this.visuals.entries()) {
@@ -149,8 +160,10 @@ export class AmbientPedestrianVisuals {
     return {
       id: p.id,
       modelKey: p.modelKey as CharacterModelKey,
+      coimbatoreUrl: pickCoimbatoreCharacterUrl(p.seed),
       root,
       articulatedChar,
+      coimbatoreChar: null,
       realChar: null,
       mixamoRequested: false,
       shadowMesh: shadow,
@@ -162,6 +175,7 @@ export class AmbientPedestrianVisuals {
     visual: AmbientPedestrianVisual,
     p: AmbientPedestrianSnapshot,
     tSec: number,
+    dt: number,
     allowMixamo: boolean,
     qualityProfile: QualityProfile,
     _playerX: number,
@@ -182,10 +196,24 @@ export class AmbientPedestrianVisuals {
     }
 
     const useReal = allowMixamo && visual.realChar !== null;
+    if (!useReal && !visual.coimbatoreChar && p.lodLevel <= 1) {
+      const kovai = tryInstantiateCoimbatoreHuman(visual.coimbatoreUrl, {
+        targetHeight: 1.68,
+        castShadow: qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato' && p.lodLevel === 0,
+      });
+      if (kovai) {
+        visual.coimbatoreChar = kovai;
+        visual.root.add(kovai.root);
+      }
+    }
+    const useKovai = !useReal && visual.coimbatoreChar !== null;
     if (visual.realChar) {
       visual.realChar.root.visible = useReal;
     }
-    visual.articulatedChar.root.visible = !useReal;
+    if (visual.coimbatoreChar) {
+      visual.coimbatoreChar.root.visible = useKovai;
+    }
+    visual.articulatedChar.root.visible = !useReal && !useKovai;
     visual.articulatedChar.castShadow(
       qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato' && p.lodLevel === 0,
     );
@@ -209,6 +237,9 @@ export class AmbientPedestrianVisuals {
         workingAction: isWaiting || isIdle ? 'idle' : undefined,
         seed: p.seed,
       });
+    } else if (useKovai && visual.coimbatoreChar) {
+      visual.coimbatoreChar.play(isMoving ? 'Walk' : isIdle ? 'Talk' : 'Idle', 0.26);
+      visual.coimbatoreChar.update(dt);
     } else {
       animateArticulatedHuman(visual.articulatedChar, {
         isMoving,
@@ -228,6 +259,7 @@ export class AmbientPedestrianVisuals {
   }
 
   private disposeVisual(visual: AmbientPedestrianVisual): void {
+    visual.coimbatoreChar?.dispose();
     if (visual.realChar) {
       for (const m of visual.realChar.materials) m.dispose();
     }

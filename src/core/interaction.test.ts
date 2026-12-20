@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ChaiCookingSystem } from './cooking';
 import { PhysicalInteractionSystem } from './interaction';
+import { GameManager } from './Services';
 
 test('Closed refrigerator blocks pickup until door is opened', () => {
   const sys = new PhysicalInteractionSystem();
@@ -75,20 +77,45 @@ test('Interaction distance clamps cleanly within configurable bounds', () => {
 test('Exterior flagship doors stay locked while shop shutter is closed and toggle once open', () => {
   const sys = new PhysicalInteractionSystem();
 
-  const lockedEast = sys.executeAction({ kind: 'storage_door', doorId: 'east_entry_door' }, 'primary');
-  assert.equal(lockedEast.ok, false);
-  assert.equal(sys.isDoorOpen('east_entry_door'), false);
-
   const lockedAlley = sys.executeAction({ kind: 'storage_door', doorId: 'alley_door' }, 'primary');
   assert.equal(lockedAlley.ok, false);
+  assert.equal(sys.isDoorOpen('alley_door'), false);
 
   // Open main rolling shutter
   assert.equal(sys.executeAction({ kind: 'shop_shutter' }, 'primary').ok, true);
 
-  // Now all flagship building doors toggle cleanly
-  assert.equal(sys.executeAction({ kind: 'storage_door', doorId: 'east_entry_door' }, 'primary').ok, true);
-  assert.equal(sys.isDoorOpen('east_entry_door'), true);
-  assert.equal(sys.executeAction({ kind: 'storage_door', doorId: 'patio_door' }, 'primary').ok, true);
-  assert.equal(sys.executeAction({ kind: 'storage_door', doorId: 'pantry_door' }, 'primary').ok, true);
-  assert.equal(sys.executeAction({ kind: 'storage_door', doorId: 'terrace_door' }, 'primary').ok, true);
+  // Single-story Chai Adda doors toggle cleanly (no upstairs terrace door)
+  assert.equal(sys.executeAction({ kind: 'storage_door', doorId: 'fridge_door' }, 'primary').ok, true);
+  assert.equal(sys.executeAction({ kind: 'storage_door', doorId: 'cabinet_door' }, 'primary').ok, true);
+  assert.equal(sys.executeAction({ kind: 'storage_door', doorId: 'alley_door' }, 'primary').ok, true);
+  assert.equal(sys.isDoorOpen('alley_door'), true);
+  assert.equal(sys.executeAction({ kind: 'storage_door', doorId: 'terrace_door' }, 'primary').ok, false);
+});
+
+test('Holding Copper Patila pours hot chai directly into counter cup on secondary interact', () => {
+  const gm = new GameManager({ storage: null });
+  const cooking = new ChaiCookingSystem(gm);
+  const sys = new PhysicalInteractionSystem(cooking);
+
+  cooking.addIngredientToVessel('water');
+  cooking.addIngredientToVessel('fresh_milk');
+  cooking.addIngredientToVessel('assam_tea');
+  cooking.addIngredientToVessel('cane_sugar');
+  cooking.setFlameLevel(2);
+  for (let i = 0; i < 100; i++) {
+    cooking.update(0.2);
+    if (cooking.getCookingStage() === 'Ready') break;
+  }
+  assert.equal(cooking.getCookingStage(), 'Ready');
+
+  // Pick up hot Copper Patila and verify prompt + pour directly into Clay Kulhad sitting on counter
+  assert.equal(sys.executeAction({ kind: 'pickup', itemId: 'item_copper_patila' }, 'primary').ok, true);
+  const prompt = sys.describeTarget({ kind: 'pickup', itemId: 'item_kulhad_cup' });
+  assert.equal(prompt.available, true);
+  assert.equal(prompt.secondaryLabel, 'Pour Serving');
+
+  const pour = sys.executeAction({ kind: 'pickup', itemId: 'item_kulhad_cup' }, 'secondary');
+  assert.equal(pour.ok, true);
+  assert.equal(pour.feedback, 'pour');
+  assert.equal(sys.getItem('item_kulhad_cup')?.fillState, 'ready_chai');
 });

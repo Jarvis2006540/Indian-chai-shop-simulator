@@ -66,7 +66,7 @@ export interface RoamingResidentNpc {
   yaw: number;
   speed: number;
   walkCycle: number;
-  state: 'Walking' | 'Shopping';
+  state: 'Walking' | 'Entering' | 'Shopping' | 'Exiting';
   targetShopId: OtherShopId;
   waypointIndex: number;
   shopTimer: number;
@@ -81,15 +81,15 @@ export const OTHER_SHOP_DEFINITIONS: readonly OtherShopDefinition[] = [
     ownerName: 'Murugan Annan',
     ownerTitle: 'Kirana & Spice Merchant',
     ownerModel: 'man_dhoti',
-    centerX: -24.35,
-    centerZ: 17.0,
-    facingYaw: Math.PI,
-    width: 2.6,
-    depth: 2.4,
-    ownerX: -24.35,
-    ownerZ: 17.5,
-    visitorSpotX: -24.35,
-    visitorSpotZ: 15.3,
+    centerX: -16.5,
+    centerZ: -0.4,
+    facingYaw: 0,
+    width: 7.4,
+    depth: 7.8,
+    ownerX: -16.5,
+    ownerZ: -1.45,
+    visitorSpotX: -16.5,
+    visitorSpotZ: 0.65,
     themeColorHex: '#c87e32',
     greetingLine: 'Vanakkam! Fresh Assam tea dust, cane sugar & country spices ready for your kadai.',
     tradeItems: [
@@ -107,15 +107,15 @@ export const OTHER_SHOP_DEFINITIONS: readonly OtherShopDefinition[] = [
     ownerName: 'Kavitha Akka',
     ownerTitle: 'Dairy & Bakery Owner',
     ownerModel: 'woman_saree',
-    centerX: -28.85,
-    centerZ: 17.0,
-    facingYaw: Math.PI,
-    width: 2.6,
-    depth: 2.4,
-    ownerX: -28.85,
-    ownerZ: 17.5,
-    visitorSpotX: -28.85,
-    visitorSpotZ: 15.3,
+    centerX: 16.5,
+    centerZ: -0.4,
+    facingYaw: 0,
+    width: 7.4,
+    depth: 7.8,
+    ownerX: 16.5,
+    ownerZ: -1.45,
+    visitorSpotX: 16.5,
+    visitorSpotZ: 0.65,
     themeColorHex: '#3f8f7b',
     greetingLine: 'Morning farm milk just arrived from Pollachi! Need chilled milk or lemons?',
     tradeItems: [
@@ -128,22 +128,22 @@ export const OTHER_SHOP_DEFINITIONS: readonly OtherShopDefinition[] = [
   },
   {
     id: 'shop_rival',
-    shopName: 'Ukkadam Lakeside Tea Cafe',
+    shopName: 'Bazaar Corner Samovar',
     categoryLabel: 'Neighborhood Tea Kadai',
     ownerName: 'Selvam Master',
-    ownerTitle: 'Lakeside Cafe Owner',
+    ownerTitle: 'Rival Chai Shop Owner',
     ownerModel: 'man_sunglasses',
-    centerX: 22.0,
-    centerZ: 25.0,
+    centerX: 2.0,
+    centerZ: 19.4,
     facingYaw: Math.PI,
-    width: 3.4,
-    depth: 2.4,
-    ownerX: 22.0,
-    ownerZ: 25.2,
-    visitorSpotX: 22.0,
-    visitorSpotZ: 23.9,
+    width: 8.2,
+    depth: 7.2,
+    ownerX: 2.0,
+    ownerZ: 20.5,
+    visitorSpotX: 2.0,
+    visitorSpotZ: 18.2,
     themeColorHex: '#b85a38',
-    greetingLine: 'Good morning neighbor! Plenty of RS Puram commuters for both our samovars today.',
+    greetingLine: 'Good morning neighbor! Plenty of Coimbatore commuters for both our samovars today.',
     tradeItems: [
       { ingredientId: 'filter_coffee', label: 'Kumbakonam Coffee Roast', unitLabel: '500 g Tin', packQty: 10, priceRs: 140 },
       { ingredientId: 'green_tea', label: 'Nilgiri Green Tea Leaf', unitLabel: '250 g Tin', packQty: 10, priceRs: 130 },
@@ -153,20 +153,20 @@ export const OTHER_SHOP_DEFINITIONS: readonly OtherShopDefinition[] = [
   },
   {
     id: 'shop_tiffin',
-    shopName: 'Ukkadam Market Tiffin Stall',
+    shopName: 'Coimbatore Tiffin & Snacks',
     categoryLabel: 'Tiffin & Cold Bar',
     ownerName: 'Anand Chef',
     ownerTitle: 'Tiffin & Snack Shop Owner',
     ownerModel: 'man_kurta_2',
-    centerX: 2.8,
-    centerZ: 25.4,
+    centerX: -11.5,
+    centerZ: 19.6,
     facingYaw: Math.PI,
-    width: 2.4,
-    depth: 1.8,
-    ownerX: 2.8,
-    ownerZ: 25.7,
-    visitorSpotX: 2.8,
-    visitorSpotZ: 24.4,
+    width: 8.0,
+    depth: 7.2,
+    ownerX: -11.5,
+    ownerZ: 20.7,
+    visitorSpotX: -11.5,
+    visitorSpotZ: 18.4,
     themeColorHex: '#8d6e42',
     greetingLine: 'Hot vadas and chilled drinks ready! Grab extra bottled water or sugar anytime.',
     tradeItems: [
@@ -177,22 +177,22 @@ export const OTHER_SHOP_DEFINITIONS: readonly OtherShopDefinition[] = [
   },
   {
     id: 'shop_depot',
-    shopName: 'Heritage Arcade Wholesale Depot',
-    categoryLabel: 'Town Hall Supply Hub',
+    shopName: 'City Center Wholesale Depot',
+    categoryLabel: 'Downtown Supply Hub',
     ownerName: 'Deepa Madam',
-    ownerTitle: 'Heritage Arcade Manager',
+    ownerTitle: 'Downtown Depot Manager',
     ownerModel: 'office_woman',
-    centerX: 18.5,
-    centerZ: -19.2,
-    facingYaw: 0,
-    width: 3.6,
-    depth: 2.6,
-    ownerX: 18.5,
-    ownerZ: -19.5,
-    visitorSpotX: 18.5,
-    visitorSpotZ: -17.9,
+    centerX: 106.0,
+    centerZ: 19.8,
+    facingYaw: Math.PI,
+    width: 9.0,
+    depth: 7.6,
+    ownerX: 106.0,
+    ownerZ: 20.9,
+    visitorSpotX: 106.0,
+    visitorSpotZ: 18.5,
     themeColorHex: '#4f7c99',
-    greetingLine: 'Welcome to the Heritage Arcade! Best wholesale tea, sugar & dairy bulk rates right here.',
+    greetingLine: 'Welcome across the canal bridge! Best bulk rates in downtown Kovai Nagar right here.',
     tradeItems: [
       { ingredientId: 'assam_tea', label: 'Estate Bulk Assam Tea', unitLabel: '2 kg Sack', packQty: 25, priceRs: 310 },
       { ingredientId: 'fresh_milk', label: 'Dairy Tanker Milk', unitLabel: '12 L Crate', packQty: 24, priceRs: 350 },
@@ -203,7 +203,7 @@ export const OTHER_SHOP_DEFINITIONS: readonly OtherShopDefinition[] = [
 ];
 
 const RESIDENT_NAMES = [
-  'Suresh (RS Puram)',
+  'Suresh (Coimbatore)',
   'Nithya (Peelamedu)',
   'Ramesh Uncle',
   'Keerthana',
@@ -225,20 +225,17 @@ const RESIDENT_MODELS: readonly RoamingResidentNpc['modelKey'][] = [
 ];
 
 const SIDEWALK_LOOP: readonly { x: number; z: number }[] = [
-  { x: -28.0, z: 15.2 },
-  { x: -22.2, z: 15.2 },
-  { x: -10.5, z: 15.6 },
-  { x: 0.0, z: 15.6 },
-  { x: 10.5, z: 15.6 },
-  { x: 10.5, z: 7.8 },
-  { x: 0.0, z: 7.8 },
-  { x: -10.5, z: 7.8 },
-  { x: -10.5, z: -11.4 },
-  { x: 0.4, z: -16.8 },
-  { x: 10.5, z: -11.4 },
-  { x: 10.5, z: 25.2 },
-  { x: 2.8, z: 25.2 },
-  { x: 22.0, z: 25.2 },
+  { x: -24, z: 5.4 },
+  { x: -16.5, z: 5.4 },
+  { x: -7.5, z: 5.4 },
+  { x: 5.5, z: 5.4 },
+  { x: 16.5, z: 5.4 },
+  { x: 24, z: 5.4 },
+  { x: 24, z: 14.3 },
+  { x: 15.5, z: 14.3 },
+  { x: 2.0, z: 14.3 },
+  { x: -11.5, z: 14.3 },
+  { x: -24, z: 14.3 },
 ];
 
 export class OtherShopsSystem {
@@ -364,12 +361,23 @@ export class OtherShopsSystem {
 
     for (let i = 0; i < this.residents.length; i++) {
       const r = this.residents[i];
+      const targetShop = this.getShopDefinition(r.targetShopId)!;
+      const moveTowards = (tx: number, tz: number, speedMult = 1): boolean => {
+        const dx = tx - r.x;
+        const dz = tz - r.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= 0.16) return true;
+        const step = Math.min(dist, r.speed * speedMult * stepDt);
+        r.x += (dx / dist) * step;
+        r.z += (dz / dist) * step;
+        r.yaw = Math.atan2(dx, dz);
+        r.walkCycle += step * 3.1;
+        return dist - step <= 0.16;
+      };
+
       if (r.state === 'Shopping') {
         r.shopTimer -= stepDt;
-        const shop = this.getShopDefinition(r.targetShopId);
-        if (shop) {
-          r.yaw = Math.atan2(shop.ownerX - r.x, shop.ownerZ - r.z);
-        }
+        r.yaw = Math.atan2(targetShop.ownerX - r.x, targetShop.ownerZ - r.z);
         if (r.shopTimer <= 0) {
           const st = this.states.get(r.targetShopId);
           if (st) {
@@ -377,26 +385,17 @@ export class OtherShopsSystem {
             st.revenueToday += 35 + ((i * 15) % 60);
           }
           r.holdingParcel = true;
-          r.state = 'Walking';
-          const nextIdx = (OTHER_SHOP_DEFINITIONS.findIndex((s) => s.id === r.targetShopId) + 1) % 4;
-          r.targetShopId = OTHER_SHOP_DEFINITIONS[nextIdx].id;
+          r.state = 'Exiting';
         }
         continue;
       }
 
-      // Walk along sidewalk loop or directly to target shop entrance
-      const targetShop = this.getShopDefinition(r.targetShopId)!;
-      const wp = SIDEWALK_LOOP[r.waypointIndex];
-      const dx = wp.x - r.x;
-      const dz = wp.z - r.z;
-      const dist = Math.hypot(dx, dz);
-
-      if (dist < 0.45) {
-        // If near target shop along sidewalk, pop in to shop!
-        const distToShop = Math.hypot(targetShop.visitorSpotX - r.x, targetShop.visitorSpotZ - r.z);
-        if (distToShop < 7.2 && Math.abs(r.z - (targetShop.facingYaw === 0 ? 5.4 : 14.3)) < 1.2) {
-          r.x = targetShop.visitorSpotX;
-          r.z = targetShop.visitorSpotZ;
+      const thresholdZ = targetShop.facingYaw === 0 ? 4.85 : 14.85;
+      if (r.state === 'Entering') {
+        const doorTargetZ = targetShop.facingYaw === 0 ? Math.min(thresholdZ, r.z) : Math.max(thresholdZ, r.z);
+        if (Math.abs(r.z - thresholdZ) > 0.45 && Math.hypot(targetShop.centerX - r.x, thresholdZ - r.z) > 1.0 && Math.abs(r.x - targetShop.centerX) > 1.1) {
+          moveTowards(targetShop.centerX, thresholdZ);
+        } else if (moveTowards(targetShop.visitorSpotX, targetShop.visitorSpotZ)) {
           r.state = 'Shopping';
           r.shopTimer = 4.2 + (i % 3) * 1.4;
           const st = this.states.get(targetShop.id);
@@ -405,6 +404,30 @@ export class OtherShopsSystem {
             st.ownerBusyTimer = r.shopTimer;
             st.currentVisitorName = r.name;
           }
+        }
+        void doorTargetZ;
+        continue;
+      }
+
+      if (r.state === 'Exiting') {
+        if (moveTowards(targetShop.centerX, thresholdZ)) {
+          r.state = 'Walking';
+          const nextIdx = (OTHER_SHOP_DEFINITIONS.findIndex((s) => s.id === r.targetShopId) + 1) % 4;
+          r.targetShopId = OTHER_SHOP_DEFINITIONS[nextIdx].id;
+        }
+        continue;
+      }
+
+      // Walk along sidewalk loop and step naturally into nearby open shops
+      const wp = SIDEWALK_LOOP[r.waypointIndex];
+      const dx = wp.x - r.x;
+      const dz = wp.z - r.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist < 0.45) {
+        const distToShop = Math.hypot(targetShop.visitorSpotX - r.x, targetShop.visitorSpotZ - r.z);
+        if (distToShop < 7.2 && Math.abs(r.z - (targetShop.facingYaw === 0 ? 5.4 : 14.3)) < 1.2) {
+          r.state = 'Entering';
           continue;
         }
         r.waypointIndex = (r.waypointIndex + 1) % SIDEWALK_LOOP.length;

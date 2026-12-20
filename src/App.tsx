@@ -32,11 +32,13 @@ import { shouldForceCssLandscape } from './core/viewportOrientation';
 import { SoundEngine } from './engine/audio';
 import { OtherShopsSystem, type OtherShopId } from './core/otherShops';
 import { DrivableVehicleSystem } from './core/vehicles';
-import { ChaiShopEngine, type BuildPreviewHudState, type DrivingHudState } from './engine/ChaiShopEngine';
+import type { ChaiShopEngine, BuildPreviewHudState, DrivingHudState } from './engine/ChaiShopEngine';
 import { GameHud } from './components/GameHud';
-import { GameOverModal, PauseModal } from './components/GameModals';
+import { GameOverModal, MainMenuSettingsModal, PauseModal } from './components/GameModals';
 import { OtherShopModal } from './components/OtherShopModal';
 import { StationModal } from './components/StationModal';
+import { LoadingOverlay } from './components/LoadingOverlay';
+import { IntroOverlay } from './components/IntroOverlay';
 import { TitleOverlay } from './components/TitleOverlay';
 import {
   FullTutorialModal,
@@ -45,7 +47,6 @@ import {
   TutorialCoachCard,
   type TutorialLiveState,
 } from './components/TutorialOverlay';
-import { UnityBlueprintDrawer } from './components/UnityBlueprintDrawer';
 
 function computeViewportOrientationState(): {
   isCssRotatedLandscape: boolean;
@@ -248,8 +249,8 @@ export default function App() {
   const [afterHoursMode, setAfterHoursMode] = useState<boolean>(false);
   const [activeOtherShop, setActiveOtherShop] = useState<OtherShopId | null>(null);
   const [activeStation, setActiveStation] = useState<StationId | null>(null);
-  const [showUnityDrawer, setShowUnityDrawer] = useState<boolean>(false);
   const [showTutorialModal, setShowTutorialModal] = useState<boolean>(false);
+  const [showMainMenuSettings, setShowMainMenuSettings] = useState<boolean>(false);
   const [tutorialCoachVisible, setTutorialCoachVisible] = useState<boolean>(
     () => !isTutorialCompleted(),
   );
@@ -278,6 +279,27 @@ export default function App() {
   const [shopShutterOpen, setShopShutterOpen] = useState<boolean>(false);
   const [pointerLocked, setPointerLocked] = useState<boolean>(false);
   const [viewportOri, setViewportOri] = useState(() => computeViewportOrientationState());
+  const [introFinished, setIntroFinished] = useState<boolean>(
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('autostart') === '1',
+  );
+  const [loadingState, setLoadingState] = useState<{
+    percent: number;
+    label: string;
+    ready: boolean;
+  }>(() => ({
+    percent: 18,
+    label: 'Initializing 3D chai shop...',
+    ready: typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('autostart') === '1',
+  }));
+  const [loadingDismissed, setLoadingDismissed] = useState<boolean>(
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('autostart') === '1',
+  );
+
+  useEffect(() => {
+    if (!loadingState.ready || loadingDismissed) return;
+    const t = window.setTimeout(() => setLoadingDismissed(true), 180);
+    return () => window.clearTimeout(t);
+  }, [loadingState.ready, loadingDismissed]);
 
   useEffect(() => {
     const syncOrientation = () => setViewportOri(computeViewportOrientationState());
@@ -297,13 +319,14 @@ export default function App() {
 
   useEffect(() => {
     const blocking =
+      !introFinished ||
       activeStation !== null ||
       activeOtherShop !== null ||
-      showUnityDrawer ||
       showTutorialModal ||
+      showMainMenuSettings ||
       gameState !== 'Playing';
     engineRef.current?.setModalBlocking(blocking);
-  }, [activeStation, activeOtherShop, showUnityDrawer, showTutorialModal, gameState]);
+  }, [introFinished, activeStation, activeOtherShop, showTutorialModal, showMainMenuSettings, gameState]);
 
   useEffect(() => {
     document.body.dataset.state = mapStateToDataset(gameState);
@@ -316,8 +339,8 @@ export default function App() {
     tryLockNativeLandscape();
     setActiveStation(null);
     setActiveOtherShop(null);
+    setShowMainMenuSettings(false);
     setDrivingState(null);
-    setShowUnityDrawer(false);
     setShowTutorialModal(false);
     if (!isTutorialCompleted()) {
       setTutorialCoachVisible(true);
@@ -366,7 +389,6 @@ export default function App() {
       document.activeElement.blur();
     }
     setActiveStation(null);
-    setShowUnityDrawer(false);
     gm.loadProgress();
     const loaded = gm.getLastLoadedSaveData();
     supplySys.reset();
@@ -411,7 +433,6 @@ export default function App() {
   const callbacksRef = useRef({
     startFromTitle: () => {},
     togglePause: () => {},
-    toggleUnityDrawer: () => {},
     toggleRecipeBook: () => {},
     toggleSupplyStore: () => {},
     toggleFinanceDashboard: () => {},
@@ -436,10 +457,6 @@ export default function App() {
       setShowTutorialModal(false);
       return;
     }
-    if (showUnityDrawer) {
-      setShowUnityDrawer(false);
-      return;
-    }
     if (activeOtherShop !== null) {
       setActiveOtherShop(null);
       return;
@@ -456,44 +473,31 @@ export default function App() {
     }
   };
 
-  callbacksRef.current.toggleUnityDrawer = () => {
-    setShowTutorialModal(false);
-    setShowUnityDrawer((prev) => !prev);
-  };
   callbacksRef.current.toggleTutorial = () => {
-    setShowUnityDrawer(false);
     setShowTutorialModal((prev) => !prev);
   };
   callbacksRef.current.toggleRecipeBook = () => {
-    setShowUnityDrawer(false);
     setActiveStation((prev) => (prev === 'menu' ? null : 'menu'));
   };
   callbacksRef.current.toggleSupplyStore = () => {
-    setShowUnityDrawer(false);
     setActiveStation((prev) => (prev === 'pantry' ? null : 'pantry'));
   };
   callbacksRef.current.toggleFinanceDashboard = () => {
-    setShowUnityDrawer(false);
     setActiveStation((prev) => (prev === 'ledger' ? null : 'ledger'));
   };
   callbacksRef.current.toggleStaffModal = () => {
-    setShowUnityDrawer(false);
     setActiveStation((prev) => (prev === 'staff' ? null : 'staff'));
   };
   callbacksRef.current.toggleBuildModal = () => {
-    setShowUnityDrawer(false);
     setActiveStation((prev) => (prev === 'build' ? null : 'build'));
   };
   callbacksRef.current.toggleReviewsModal = () => {
-    setShowUnityDrawer(false);
     setActiveStation((prev) => (prev === 'reviews' ? null : 'reviews'));
   };
   callbacksRef.current.toggleDeliveryModal = () => {
-    setShowUnityDrawer(false);
     setActiveStation((prev) => (prev === 'delivery' ? null : 'delivery'));
   };
   callbacksRef.current.toggleCityModal = () => {
-    setShowUnityDrawer(false);
     setActiveStation((prev) => (prev === 'city' ? null : 'city'));
   };
 
@@ -534,91 +538,98 @@ export default function App() {
   useEffect(() => {
     const mount = canvasMountRef.current;
     if (!mount) return;
+    let cancelled = false;
+    let engine: ChaiShopEngine | null = null;
 
-    const engine = new ChaiShopEngine(
-      mount,
-      gm,
-      interactionSys,
-      soundRef.current!,
-      {
-        onPromptChange: (p) => setPrompt(p),
-        onHeldItemChange: (item) => setHeldItem(item),
-        onCookingChange: (vessel, order) => {
-          setVesselSnap(vessel);
-          setCurrentOrder(order);
+    setLoadingState({ percent: 26, label: 'Loading 3D engine...', ready: false });
+    void import('./engine/ChaiShopEngine').then(({ ChaiShopEngine: EngineCtor }) => {
+      if (cancelled) return;
+      engine = new EngineCtor(
+        mount,
+        gm,
+        interactionSys,
+        soundRef.current!,
+        {
+          onPromptChange: (p) => setPrompt(p),
+          onHeldItemChange: (item) => setHeldItem(item),
+          onCookingChange: (vessel, order) => {
+            setVesselSnap(vessel);
+            setCurrentOrder(order);
+          },
+          onOrdersChange: (orders, served) => {
+            setActiveOrders(orders);
+            setServedToday(served);
+          },
+          onSupplyChange: (alerts, deliveries) => {
+            setSupplyAlertCount(alerts);
+            setActiveDeliveriesCount(deliveries);
+          },
+          onStaffChange: (count) => setActiveStaffCount(count),
+          onExpansionTick: (onlineActive, wLabel, dName) => {
+            setOnlineOrdersCount(onlineActive);
+            setWeatherLabel(wLabel);
+            setActiveDistrictName(dName);
+          },
+          onBuildPreviewChange: (preview) => setBuildPreview(preview),
+          onDrivingChange: (driving) => setDrivingState(driving),
+          onOpenOtherShop: (shopId) => setActiveOtherShop(shopId),
+          onShopShutterChange: (isOpen) => setShopShutterOpen(isOpen),
+          onInteractStation: (stationId) => setActiveStation(stationId),
+          onTogglePause: () => callbacksRef.current.togglePause(),
+          onToggleRecipeBook: () => callbacksRef.current.toggleRecipeBook(),
+          onToggleSupplyStore: () => callbacksRef.current.toggleSupplyStore(),
+          onToggleFinanceDashboard: () => callbacksRef.current.toggleFinanceDashboard(),
+          onToggleStaffModal: () => callbacksRef.current.toggleStaffModal(),
+          onToggleBuildModal: () => callbacksRef.current.toggleBuildModal(),
+          onToggleReviewsModal: () => callbacksRef.current.toggleReviewsModal(),
+          onToggleDeliveryModal: () => callbacksRef.current.toggleDeliveryModal(),
+          onToggleCityModal: () => callbacksRef.current.toggleCityModal(),
+          onToggleTutorial: () => callbacksRef.current.toggleTutorial(),
+          onStartFromTitle: () => callbacksRef.current.startFromTitle(),
+          onPointerLockChange: (locked) => setPointerLocked(locked),
+          onLoadingProgress: (progress) => setLoadingState(progress),
         },
-        onOrdersChange: (orders, served) => {
-          setActiveOrders(orders);
-          setServedToday(served);
+        supplySys,
+        employeeSys,
+        {
+          construction: constructionSys,
+          reputation: reputationSys,
+          onlineDelivery: onlineDeliverySys,
+          cityWorld: cityWorldSys,
+          otherShops: otherShopsSys,
+          vehicles: vehiclesSys,
         },
-        onSupplyChange: (alerts, deliveries) => {
-          setSupplyAlertCount(alerts);
-          setActiveDeliveriesCount(deliveries);
-        },
-        onStaffChange: (count) => setActiveStaffCount(count),
-        onExpansionTick: (onlineActive, wLabel, dName) => {
-          setOnlineOrdersCount(onlineActive);
-          setWeatherLabel(wLabel);
-          setActiveDistrictName(dName);
-        },
-        onBuildPreviewChange: (preview) => setBuildPreview(preview),
-        onDrivingChange: (driving) => setDrivingState(driving),
-        onOpenOtherShop: (shopId) => setActiveOtherShop(shopId),
-        onShopShutterChange: (isOpen) => setShopShutterOpen(isOpen),
-        onInteractStation: (stationId) => setActiveStation(stationId),
-        onTogglePause: () => callbacksRef.current.togglePause(),
-        onToggleUnityDrawer: () => callbacksRef.current.toggleUnityDrawer(),
-        onToggleRecipeBook: () => callbacksRef.current.toggleRecipeBook(),
-        onToggleSupplyStore: () => callbacksRef.current.toggleSupplyStore(),
-        onToggleFinanceDashboard: () => callbacksRef.current.toggleFinanceDashboard(),
-        onToggleStaffModal: () => callbacksRef.current.toggleStaffModal(),
-        onToggleBuildModal: () => callbacksRef.current.toggleBuildModal(),
-        onToggleReviewsModal: () => callbacksRef.current.toggleReviewsModal(),
-        onToggleDeliveryModal: () => callbacksRef.current.toggleDeliveryModal(),
-        onToggleCityModal: () => callbacksRef.current.toggleCityModal(),
-        onToggleTutorial: () => callbacksRef.current.toggleTutorial(),
-        onStartFromTitle: () => callbacksRef.current.startFromTitle(),
-        onPointerLockChange: (locked) => setPointerLocked(locked),
-      },
-      supplySys,
-      employeeSys,
-      {
-        construction: constructionSys,
-        reputation: reputationSys,
-        onlineDelivery: onlineDeliverySys,
-        cityWorld: cityWorldSys,
-        otherShops: otherShopsSys,
-        vehicles: vehiclesSys,
-      },
-    );
-    engineRef.current = engine;
-    const qp = engine.getQualityProfile();
-    setQualityPreset(qp.preset);
-    setQualityLabel(`${qp.preset === 'auto' ? 'Auto · ' : ''}${qp.label}`);
-    setAfterHoursMode(gm.isAfterHoursMode());
+      );
+      engineRef.current = engine;
+      const qp = engine.getQualityProfile();
+      setQualityPreset(qp.preset);
+      setQualityLabel(`${qp.preset === 'auto' ? 'Auto · ' : ''}${qp.label}`);
+      setAfterHoursMode(gm.isAfterHoursMode());
 
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1') {
-      interactionSys.reset();
-      setShopShutterOpen(false);
-      gm.startNewGame();
-      supplySys.reset();
-      employeeSys.reset();
-      constructionSys.reset();
-      reputationSys.reset();
-      onlineDeliverySys.reset();
-      cityWorldSys.reset();
-      document.body.dataset.state = 'playing';
-      engine.snapToPlayerSpawn({ insideShop: false });
-      setCash(gm.economy.getBalance());
-      setProgression(gm.progression.getSnapshot());
-      setTimeSnap(gm.time.getSnapshot());
-    } else {
-      document.body.dataset.state = 'title';
-    }
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') {
+        interactionSys.reset();
+        setShopShutterOpen(false);
+        gm.startNewGame();
+        supplySys.reset();
+        employeeSys.reset();
+        constructionSys.reset();
+        reputationSys.reset();
+        onlineDeliverySys.reset();
+        cityWorldSys.reset();
+        document.body.dataset.state = 'playing';
+        engine.snapToPlayerSpawn({ insideShop: false });
+        setCash(gm.economy.getBalance());
+        setProgression(gm.progression.getSnapshot());
+        setTimeSnap(gm.time.getSnapshot());
+      } else {
+        document.body.dataset.state = 'title';
+      }
+    });
 
     return () => {
-      engine.dispose();
+      cancelled = true;
+      engine?.dispose();
       engineRef.current = null;
     };
   }, [
@@ -683,15 +694,61 @@ export default function App() {
       />
 
       {/* Title Screen */}
-      {gameState === 'MainMenu' && !showUnityDrawer && !showTutorialModal && (
+      {gameState === 'MainMenu' && !showTutorialModal && (
         <TitleOverlay
           hasSavedGame={hasSavedGame}
           onStartNew={startFreshShop}
           onContinueSave={continueSavedShop}
           onOpenTutorial={() => setShowTutorialModal(true)}
-          onOpenUnityPlan={() => setShowUnityDrawer(true)}
+          onOpenSettings={() => setShowMainMenuSettings(true)}
         />
       )}
+
+      {/* Main Menu Settings Modal */}
+      {gameState === 'MainMenu' && showMainMenuSettings && !showTutorialModal && (
+        <MainMenuSettingsModal
+          muted={muted}
+          onToggleMute={() => {
+            const next = soundRef.current?.toggleMute() ?? false;
+            setMuted(next);
+          }}
+          interactionDistance={interactionDistance}
+          forceTouchControls={forceTouchControls}
+          qualityPreset={qualityPreset}
+          qualityLabel={qualityLabel}
+          afterHoursMode={afterHoursMode}
+          onChangeInteractionDistance={(meters) => {
+            setInteractionDistance(meters);
+            engineRef.current?.setInteractionDistance(meters);
+          }}
+          onToggleForceTouchControls={() => setForceTouchControls((v) => !v)}
+          onChangeQualityPreset={(preset) => {
+            const prof = engineRef.current?.setQualityPreset(preset);
+            if (prof) {
+              setQualityPreset(prof.preset);
+              setQualityLabel(`${prof.preset === 'auto' ? 'Auto · ' : ''}${prof.label}`);
+            }
+          }}
+          onToggleAfterHours={() => {
+            const next = !gm.isAfterHoursMode();
+            gm.setAfterHoursMode(next);
+            setAfterHoursMode(next);
+          }}
+          onClose={() => setShowMainMenuSettings(false)}
+        />
+      )}
+
+      {/* Boot / Asset Loading Page (prevents initial white screen & asset pop-in) */}
+      {!loadingDismissed && (
+        <LoadingOverlay
+          percent={loadingState.percent}
+          label={loadingState.label}
+          ready={loadingState.ready}
+        />
+      )}
+
+      {/* Suryacs Websolutions Presents Intro */}
+      {!introFinished && <IntroOverlay onFinish={() => setIntroFinished(true)} />}
 
       {/* Playing HUD */}
       {gameState === 'Playing' && (
@@ -700,7 +757,7 @@ export default function App() {
           cash={cash}
           progression={progression}
           muted={muted}
-          prompt={activeStation || showUnityDrawer || showTutorialModal || buildPreview?.active ? null : prompt}
+          prompt={activeStation || showTutorialModal || buildPreview?.active ? null : prompt}
           heldItem={heldItem}
           vessel={vesselSnap}
           currentOrder={currentOrder}
@@ -712,8 +769,8 @@ export default function App() {
           onlineOrdersCount={onlineOrdersCount}
           activeDistrictName={activeDistrictName}
           weatherLabel={weatherLabel}
-          buildPreview={activeStation || activeOtherShop || showUnityDrawer || showTutorialModal ? null : buildPreview}
-          drivingState={activeStation || activeOtherShop || showUnityDrawer || showTutorialModal ? null : drivingState}
+          buildPreview={activeStation || activeOtherShop || showTutorialModal ? null : buildPreview}
+          drivingState={activeStation || activeOtherShop || showTutorialModal ? null : drivingState}
           onToggleDrivingCamera={() => engineRef.current?.toggleDrivingCamera()}
           onTriggerHorn={() => engineRef.current?.triggerVehicleHorn()}
           onExitVehicle={() => engineRef.current?.exitCurrentVehicle()}
@@ -750,7 +807,6 @@ export default function App() {
           }}
           onConfirmBuildMode={() => engineRef.current?.triggerFocusedAction('primary')}
           onOpenTutorial={() => setShowTutorialModal(true)}
-          onOpenUnityPlan={() => setShowUnityDrawer(true)}
           onPause={() => gm.pauseGame()}
           onTriggerAction={(action) => engineRef.current?.triggerFocusedAction(action)}
           onVirtualMove={(x, y) => engineRef.current?.setVirtualMove(x, y)}
@@ -762,7 +818,6 @@ export default function App() {
       {gameState === 'Playing' &&
         tutorialCoachVisible &&
         !activeStation &&
-        !showUnityDrawer &&
         !showTutorialModal &&
         !buildPreview?.active && (
           <TutorialCoachCard
@@ -780,7 +835,7 @@ export default function App() {
         )}
 
       {/* Interactive Other-Shop Owner Trade Modal */}
-      {gameState === 'Playing' && activeOtherShop && !showUnityDrawer && !showTutorialModal && (
+      {gameState === 'Playing' && activeOtherShop && !showTutorialModal && (
         <OtherShopModal
           shopId={activeOtherShop}
           otherShops={otherShopsSys}
@@ -795,7 +850,7 @@ export default function App() {
       )}
 
       {/* Interactive Station Panel (All 10 Shop, Business, Construction, Reviews, Delivery & City Modals) */}
-      {gameState === 'Playing' && activeStation && !showUnityDrawer && !showTutorialModal && (
+      {gameState === 'Playing' && activeStation && !showTutorialModal && (
         <StationModal
           stationId={activeStation}
           gameManager={gm}
@@ -830,7 +885,7 @@ export default function App() {
       )}
 
       {/* Paused Modal */}
-      {gameState === 'Paused' && !showUnityDrawer && !showTutorialModal && (
+      {gameState === 'Paused' && !showTutorialModal && (
         <PauseModal
           time={timeSnap}
           cash={cash}
@@ -862,7 +917,6 @@ export default function App() {
             soundRef.current?.playWoodTap();
           }}
           onOpenTutorial={() => setShowTutorialModal(true)}
-          onOpenUnityPlan={() => setShowUnityDrawer(true)}
           onEndDay={() => gm.endDay()}
           onMainMenu={() => gm.returnToMainMenu()}
         />
@@ -884,7 +938,7 @@ export default function App() {
       )}
 
       {/* Game Over / Day Complete Summary Modal */}
-      {gameState === 'GameOver' && daySummary && !showUnityDrawer && (
+      {gameState === 'GameOver' && daySummary && (
         <GameOverModal
           summary={daySummary}
           onNextDayOrRetry={() => {
@@ -900,11 +954,6 @@ export default function App() {
           }}
           onMainMenu={() => gm.returnToMainMenu()}
         />
-      )}
-
-      {/* Unity C# Implementation Blueprint Drawer (Phases 1 through 11) */}
-      {showUnityDrawer && (
-        <UnityBlueprintDrawer onClose={() => setShowUnityDrawer(false)} />
       )}
     </main>
   );

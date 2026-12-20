@@ -18,6 +18,7 @@ if (params.get('cinematic') === 'part1') {
     document.body.style.background = '#000';
 
     const rootEl = document.getElementById('root')!;
+    rootEl.innerHTML = '';
     rootEl.style.width = '100vw';
     rootEl.style.height = '100vh';
     rootEl.style.overflow = 'hidden';

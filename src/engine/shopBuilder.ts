@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import type { InteractableTargetRef } from '../core/interaction';
 import {
   poseSeatedDriverCharacter,
-  VEHICLE_MODEL_FORWARD_YAW,
   type ModelKey,
   type PropFitOptions,
   type RealAssetLibrary,
@@ -73,8 +72,7 @@ export interface ShopShutterVisual {
 export interface BuiltShopScene {
   root: THREE.Group;
   colliders: ColliderBox[];
-  upperColliders: ColliderBox[];
-  dynamicDoors: { doorId: string; collider: ColliderBox; isUpperFloor?: boolean }[];
+  dynamicDoors: { doorId: string; collider: ColliderBox }[];
   interactables: SceneInteractableHandle[];
   holdableProps: Map<string, HoldablePropVisual>;
   placementSlots: Map<string, PlacementSlotVisual>;
@@ -86,10 +84,12 @@ export interface BuiltShopScene {
   stoveFlameLight: THREE.PointLight;
   stoveKnobMesh: THREE.Mesh;
   patilaFrothMesh: THREE.Mesh;
+  mortarPestleStick: THREE.Object3D;
+  mortarFillMesh: THREE.Mesh;
   patilaVaporMesh: THREE.InstancedMesh;
   patilaVaporMat: THREE.MeshBasicMaterial;
   pendantBulbs: THREE.MeshStandardMaterial[];
-  pendantLights: THREE.PointLight[];
+  interiorLights: THREE.PointLight[];
   clockHourHand: THREE.Object3D;
   clockMinuteHand: THREE.Object3D;
   steamMesh: THREE.InstancedMesh;
@@ -97,10 +97,13 @@ export interface BuiltShopScene {
   palmCrowns: THREE.Object3D[];
   vilakkuFlame: THREE.Mesh;
   ceilingFanPivot: THREE.Object3D;
-  secondCeilingFanPivot: THREE.Object3D;
-  setPlayerPositionForVisibility?: (playerZ: number, playerY?: number) => void;
   dispose: () => void;
 }
+
+// Chai Adda interior surface heights (with chai-adda-shop.glb mounted at y=-0.02, z=-0.65)
+const FLOOR_Y = 0.34;
+const COUNTER_Y = 1.42;
+const BENCH_Y = 1.34;
 
 export function buildChaiShopWorld(
   textures: ProceduralTextureSet,
@@ -115,12 +118,13 @@ export function buildChaiShopWorld(
   const hingedDoors = new Map<string, HingedDoorVisual>();
   const shelfStockVisuals: ShelfStockVisual[] = [];
   const pendantBulbs: THREE.MeshStandardMaterial[] = [];
-  const pendantLights: THREE.PointLight[] = [];
+  const interiorLights: THREE.PointLight[] = [];
   const palmCrowns: THREE.Object3D[] = [];
   const disposableGeos: THREE.BufferGeometry[] = [];
   const disposableMats: THREE.Material[] = [];
   const assetListeners: (() => void)[] = [];
   let disposed = false;
+
   const staticGlbMount = new THREE.Group();
   staticGlbMount.name = 'ShopStaticPropsLayer';
   root.add(staticGlbMount);
@@ -128,6 +132,7 @@ export function buildChaiShopWorld(
   let rebatchTimer: ReturnType<typeof setTimeout> | null = null;
   let pantryGroupRef: THREE.Group | null = null;
   let fridgeGroupRef: THREE.Group | null = null;
+
   const scheduleRebatchStatic = () => {
     if (disposed || !staticRebatchReady || rebatchTimer !== null) return;
     rebatchTimer = setTimeout(() => {
@@ -225,136 +230,117 @@ export function buildChaiShopWorld(
     return m;
   };
 
-  // Shared PBR Materials with calibrated roughness & metalness contrast
+  // Shared PBR Materials calibrated for anti-glare interior lighting
   const floorMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xe6dcd0,
+      color: 0xd8cab8,
       map: textures.floorColor,
       bumpMap: textures.floorBump,
       bumpScale: 0.015,
-      roughness: 0.68,
-      metalness: 0.03,
-    }),
-  );
-
-  const plasterMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xd4bfa2,
-      map: textures.plasterColor,
-      bumpMap: textures.plasterBump,
-      bumpScale: 0.02,
-      roughness: 0.92,
+      roughness: 0.88,
       metalness: 0.0,
     }),
   );
 
   const teakMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0xf2e6d6,
       map: textures.teakColor,
       bumpMap: textures.teakBump,
       bumpScale: 0.015,
-      roughness: 0.48,
-      metalness: 0.06,
+      roughness: 0.7,
+      metalness: 0.02,
     }),
   );
 
   const darkTeakMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x351f13,
+      color: 0x5c3822,
       bumpMap: textures.teakBump,
       bumpScale: 0.012,
-      roughness: 0.54,
-      metalness: 0.05,
+      roughness: 0.72,
+      metalness: 0.02,
     }),
   );
 
   const marbleMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xbcb09b,
-      roughness: 0.45,
-      metalness: 0.03,
-    }),
-  );
-
-  const tileApronMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: textures.tileApronColor,
-      roughness: 0.35,
-      metalness: 0.05,
+      color: 0xc2b6a4,
+      roughness: 0.82,
+      metalness: 0.0,
     }),
   );
 
   const brassMat = trackMat(
     isSoftwareGl
       ? new THREE.MeshStandardMaterial({
-          color: 0xd9a13b,
+          color: 0xd9a23b,
           bumpMap: textures.brassBump,
           bumpScale: 0.018,
-          roughness: 0.24,
-          metalness: 0.88,
+          roughness: 0.34,
+          metalness: 0.55,
         })
       : new THREE.MeshPhysicalMaterial({
-          color: 0xd9a13b,
+          color: 0xd9a23b,
           bumpMap: textures.brassBump,
           bumpScale: 0.018,
-          roughness: 0.22,
-          metalness: 0.9,
-          clearcoat: 0.35,
-          clearcoatRoughness: 0.2,
-          anisotropy: 0.55,
+          roughness: 0.32,
+          metalness: 0.56,
+          clearcoat: 0.15,
+          clearcoatRoughness: 0.32,
+          anisotropy: 0.35,
         }),
   );
 
   const copperMat = trackMat(
     isSoftwareGl
       ? new THREE.MeshStandardMaterial({
-          color: 0xb86239,
+          color: 0xc26539,
           bumpMap: textures.brassBump,
           bumpScale: 0.015,
-          roughness: 0.28,
-          metalness: 0.84,
+          roughness: 0.36,
+          metalness: 0.52,
         })
       : new THREE.MeshPhysicalMaterial({
-          color: 0xb86239,
+          color: 0xc26539,
           bumpMap: textures.brassBump,
           bumpScale: 0.015,
-          roughness: 0.26,
-          metalness: 0.86,
-          clearcoat: 0.28,
-          clearcoatRoughness: 0.25,
-          anisotropy: 0.5,
+          roughness: 0.34,
+          metalness: 0.54,
+          clearcoat: 0.12,
+          clearcoatRoughness: 0.35,
+          anisotropy: 0.35,
         }),
   );
 
   const steelMat = trackMat(
     isSoftwareGl
       ? new THREE.MeshStandardMaterial({
-          color: 0xd2d6da,
-          roughness: 0.25,
-          metalness: 0.9,
+          color: 0xbcc4cc,
+          roughness: 0.38,
+          metalness: 0.52,
         })
       : new THREE.MeshPhysicalMaterial({
-          color: 0xd2d6da,
-          roughness: 0.22,
-          metalness: 0.92,
-          anisotropy: 0.65,
-          clearcoat: 0.2,
+          color: 0xbcc4cc,
+          roughness: 0.36,
+          metalness: 0.54,
+          anisotropy: 0.4,
+          clearcoat: 0.1,
+          clearcoatRoughness: 0.35,
         }),
   );
 
   const castIronMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x262424,
-      roughness: 0.72,
-      metalness: 0.45,
+      color: 0x363434,
+      roughness: 0.68,
+      metalness: 0.42,
     }),
   );
 
   const terracottaMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xb45b38,
+      color: 0xbe623d,
       bumpMap: textures.plasterBump,
       bumpScale: 0.012,
       roughness: 0.84,
@@ -364,28 +350,28 @@ export function buildChaiShopWorld(
 
   const shutterGreenMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x254c44,
+      color: 0x28544b,
       bumpMap: textures.shutterBump,
       bumpScale: 0.028,
-      roughness: 0.46,
-      metalness: 0.42,
+      roughness: 0.5,
+      metalness: 0.36,
     }),
   );
 
   const fridgeBodyMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x1e4a44,
-      roughness: 0.32,
-      metalness: 0.28,
+      color: 0x265e54,
+      roughness: 0.38,
+      metalness: 0.22,
     }),
   );
 
   const fridgeInteriorMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd2e4e1,
-      emissive: 0x5c9691,
-      emissiveIntensity: 0.07,
-      roughness: 0.52,
+      color: 0xc8deda,
+      emissive: 0x2a4540,
+      emissiveIntensity: 0.12,
+      roughness: 0.72,
     }),
   );
 
@@ -422,7 +408,7 @@ export function buildChaiShopWorld(
   const proxyMat = trackMat(new THREE.MeshBasicMaterial({ visible: false }));
   const shadowDiscGeo = trackGeo(new THREE.CircleGeometry(1, 20));
 
-  const addContactShadow = (x: number, z: number, rx: number, rz: number, y = 0.012) => {
+  const addContactShadow = (x: number, z: number, rx: number, rz: number, y = FLOOR_Y + 0.012) => {
     const disc = new THREE.Mesh(shadowDiscGeo, contactShadowMat);
     disc.rotation.x = -Math.PI / 2;
     disc.position.set(x, y, z);
@@ -439,7 +425,6 @@ export function buildChaiShopWorld(
     });
   };
 
-  // Clone material for per-object emissive highlighting so highlighting one cup doesn't tint every prop
   const cloneForHighlight = (base: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial =>
     trackMat(base.clone());
 
@@ -492,146 +477,50 @@ export function buildChaiShopWorld(
   };
 
   // =========================================================================
-  // 1. ARCHITECTURAL SHELL (ENLARGED REAL-WORLD SHOP + VERANDA + AVENUE)
+  // 1. SINGLE-STORY CHAI ADDA ARCHITECTURAL SHELL (`chai-adda-shop.glb`)
   // =========================================================================
-  const interiorFloor = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11.0, 8.7)), floorMat);
-  interiorFloor.rotation.x = -Math.PI / 2;
-  interiorFloor.position.set(0, 0.004, -0.55);
-  interiorFloor.receiveShadow = true;
-  root.add(interiorFloor);
+  const shellResult = buildFlagshipExpansion({
+    root,
+    textures,
+    assets,
+    isLowPower: isSoftwareGl,
+    hingedDoors,
+    pendantBulbs,
+    floorMat,
+    teakMat,
+    darkTeakMat,
+    brassMat,
+    terracottaMat,
+    proxyMat,
+    trackGeo,
+    trackMat,
+    cloneForHighlight,
+    registerInteractable,
+  });
+  colliders.push(...shellResult.colliders);
 
-  const verandaMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xebe3d5,
-      map: textures.paverColor,
-      bumpMap: textures.paverBump,
-      bumpScale: 0.018,
-      roughness: 0.85,
-      metalness: 0.02,
-    }),
-  );
-  const veranda = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(20.8, 0.12, 3.0)), verandaMat);
-  veranda.position.set(0, -0.075, 5.15);
-  veranda.receiveShadow = true;
-  root.add(veranda);
+  // =========================================================================
+  // 2. FRONT ROLLING SHOP SHUTTER (center bay between pillars x: -0.43..3.69, z: 2.93)
+  // =========================================================================
+  const shutterCenterX = 1.63;
+  const shutterZ = 2.93;
+  const shutterWidth = 4.12;
 
-  // Clean stone-paved rear service walkway strictly inside Chai Empire plot (never overlaps surrounding roads)
-  const alleyMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x8f8272, roughness: 0.9, metalness: 0.02 }),
-  );
-  const rearLane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(21.2, 3.2)), alleyMat);
-  rearLane.rotation.x = -Math.PI / 2;
-  rearLane.position.set(0, -0.048, -9.8);
-  rearLane.receiveShadow = true;
-  root.add(rearLane);
-
-  const wallHeight = 4.08;
-  // Core wall colliders leaving real openings for Rear Pantry Door (x: -1.4..-0.3), West Patio Door (z: -0.6..0.5),
-  // East Dining Archway (z: -3.2..-0.4), and Front Rolling Shutter (x: -2.0..2.0)
-  colliders.push(
-    { minX: -5.65, maxX: -1.45, minZ: -5.05, maxZ: -4.65 }, // Back wall left of pantry door
-    { minX: -0.25, maxX: 5.65, minZ: -5.05, maxZ: -4.65 }, // Back wall right of pantry door
-    { minX: -5.65, maxX: -5.25, minZ: -5.05, maxZ: -0.65 }, // Left wall back of patio door
-    { minX: -5.65, maxX: -5.25, minZ: 0.55, maxZ: 3.85 }, // Left wall front of patio door
-    { minX: 5.25, maxX: 5.65, minZ: -5.05, maxZ: -3.25 }, // Right wall back of east archway
-    { minX: 5.25, maxX: 5.65, minZ: -0.35, maxZ: 3.85 }, // Right wall front of east archway
-    { minX: -5.65, maxX: -2.05, minZ: 3.54, maxZ: 3.88 }, // Front left jamb
-    { minX: 2.05, maxX: 5.65, minZ: 3.54, maxZ: 3.88 }, // Front right jamb
-  );
-
-  // Back wall split around Rear Pantry Service Door (x: -1.4..-0.3)
-  const backWallL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.15, wallHeight, 0.24)), plasterMat);
-  backWallL.position.set(-3.48, wallHeight / 2, -4.85);
-  const backWallR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.85, wallHeight, 0.24)), plasterMat);
-  backWallR.position.set(2.62, wallHeight / 2, -4.85);
-  const backDoorHdr = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.2, 1.55, 0.24)), plasterMat);
-  backDoorHdr.position.set(-0.85, 3.3, -4.85);
-  enableShadow(backWallL, true, true);
-  enableShadow(backWallR, true, true);
-  root.add(backWallL, backWallR, backDoorHdr);
-
-  const backWainscotL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.9, 1.15, 0.06)), teakMat);
-  backWainscotL.position.set(-3.45, 0.575, -4.71);
-  const backWainscotR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.5, 1.15, 0.06)), teakMat);
-  backWainscotR.position.set(2.6, 0.575, -4.71);
-  root.add(backWainscotL, backWainscotR);
-
-  // Left wall split around West Patio Hinged Door (z: -0.6..0.5)
-  const leftWallBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, wallHeight, 4.3)), plasterMat);
-  leftWallBack.position.set(-5.45, wallHeight / 2, -2.75);
-  const leftWallFront = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, wallHeight, 3.3)), plasterMat);
-  leftWallFront.position.set(-5.45, wallHeight / 2, 2.2);
-  const leftDoorHdr = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 1.55, 1.2)), plasterMat);
-  leftDoorHdr.position.set(-5.45, 3.3, -0.05);
-  enableShadow(leftWallBack, true, true);
-  enableShadow(leftWallFront, true, true);
-  root.add(leftWallBack, leftWallFront, leftDoorHdr);
-
-  const leftWainscot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 1.15, 4.1)), teakMat);
-  leftWainscot.position.set(-5.3, 0.575, -2.75);
-  root.add(leftWainscot);
-
-  // Right partition between Core Hall and East Dining Hall: wide open archway (z: -3.2..-0.4) + glazed pass-through window (z: -0.4..1.6)
-  const rightWallBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, wallHeight, 1.75)), plasterMat);
-  rightWallBack.position.set(5.45, wallHeight / 2, -4.05);
-  const rightArchHdr = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 1.25, 2.9)), plasterMat);
-  rightArchHdr.position.set(5.45, 3.45, -1.8);
-  const rightWinLow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 1.18, 2.4)), plasterMat);
-  rightWinLow.position.set(5.45, 0.59, 0.6);
-  const rightWinTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 1.08, 2.4)), plasterMat);
-  rightWinTop.position.set(5.45, 3.54, 0.6);
-  const rightWallFront = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, wallHeight, 2.15)), plasterMat);
-  rightWallFront.position.set(5.45, wallHeight / 2, 2.75);
-  enableShadow(rightWallBack, true, true);
-  enableShadow(rightWinLow, true, true);
-  enableShadow(rightWallFront, true, true);
-  root.add(rightWallBack, rightArchHdr, rightWinLow, rightWinTop, rightWallFront);
-
-  const winFrame = new THREE.Group();
-  winFrame.position.set(5.45, 2.08, 0.6);
-  const sill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.08, 2.4)), darkTeakMat);
-  sill.position.y = -0.9;
-  const header = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.08, 2.4)), darkTeakMat);
-  header.position.y = 0.9;
-  const passGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.03, 1.72, 2.25)), jarGlassMat);
-  winFrame.add(sill, header, passGlass);
-  root.add(winFrame);
-
-  // Front Left & Right Jambs carved with real open Glazed Window bays (window frames added by flagshipExpansion)
-  for (const fx of [-3.8, 3.8]) {
-    const low = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, 1.02, 0.28)), plasterMat);
-    low.position.set(fx, 0.51, 3.7);
-    const top = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, 1.4, 0.28)), plasterMat);
-    top.position.set(fx, 3.38, 3.7);
-    const sideIn = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.65, 1.7, 0.28)), plasterMat);
-    sideIn.position.set(fx + (fx < 0 ? 1.38 : -1.38), 1.85, 3.7);
-    const sideOut = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.65, 1.7, 0.28)), plasterMat);
-    sideOut.position.set(fx + (fx < 0 ? -1.38 : 1.38), 1.85, 3.7);
-    enableShadow(low, true, true);
-    enableShadow(top, true, true);
-    root.add(low, top, sideIn, sideOut);
-  }
-  const frontHeader = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.4, 1.26, 0.28)), plasterMat);
-  frontHeader.position.set(0, 3.45, 3.7);
-  enableShadow(frontHeader, true, true);
-  root.add(frontHeader);
-
-  const shutterBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.35, 0.36, 0.38)), shutterGreenMat);
-  shutterBox.position.set(0, 2.95, 3.76);
-  const shutterLip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.28, 0.05, 0.06)), brassMat);
-  shutterLip.position.set(0, 2.75, 3.72);
+  const shutterBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(shutterWidth + 0.14, 0.34, 0.34)), shutterGreenMat);
+  shutterBox.position.set(shutterCenterX, 3.24, shutterZ + 0.04);
+  const shutterLip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(shutterWidth + 0.06, 0.05, 0.06)), brassMat);
+  shutterLip.position.set(shutterCenterX, 3.06, shutterZ);
   root.add(shutterBox, shutterLip);
 
-  // Interactive Corrugated Steel Rolling Shop Shutter Door (starts closed; rolls up to open day)
   const shutterCurtainPivot = new THREE.Group();
-  shutterCurtainPivot.position.set(0, 2.76, 3.72);
+  shutterCurtainPivot.position.set(shutterCenterX, 3.08, shutterZ);
 
   const shutterPanelMat = cloneForHighlight(shutterGreenMat);
   const shutterSheet = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(4.24, 2.78, 0.045)),
+    trackGeo(new THREE.BoxGeometry(shutterWidth, 2.74, 0.045)),
     shutterPanelMat,
   );
-  shutterSheet.position.set(0, -1.39, 0);
+  shutterSheet.position.set(0, -1.37, 0);
   shutterCurtainPivot.add(shutterSheet);
 
   const slatMat = trackMat(
@@ -641,22 +530,20 @@ export function buildChaiShopWorld(
       metalness: 0.55,
     }),
   );
-  const slatGeo = trackGeo(new THREE.BoxGeometry(4.22, 0.042, 0.072));
+  const slatGeo = trackGeo(new THREE.BoxGeometry(shutterWidth - 0.04, 0.042, 0.07));
   for (let i = 0; i < 15; i++) {
     const slat = new THREE.Mesh(slatGeo, slatMat);
-    slat.position.set(0, -0.14 - i * 0.175, 0.008);
+    slat.position.set(0, -0.14 - i * 0.172, 0.008);
     shutterCurtainPivot.add(slat);
   }
 
-  // Side guide rails fixed to left and right jambs
-  const guideRailGeo = trackGeo(new THREE.BoxGeometry(0.08, 2.8, 0.12));
+  const guideRailGeo = trackGeo(new THREE.BoxGeometry(0.08, 2.76, 0.12));
   const leftGuide = new THREE.Mesh(guideRailGeo, castIronMat);
-  leftGuide.position.set(-2.12, 1.4, 3.73);
+  leftGuide.position.set(shutterCenterX - shutterWidth * 0.5, 1.72, shutterZ);
   const rightGuide = new THREE.Mesh(guideRailGeo, castIronMat);
-  rightGuide.position.set(2.12, 1.4, 3.73);
+  rightGuide.position.set(shutterCenterX + shutterWidth * 0.5, 1.72, shutterZ);
   root.add(leftGuide, rightGuide);
 
-  // Eye-level painted notice plaque on the exterior face of the closed shutter
   const noticeCanvas = document.createElement('canvas');
   noticeCanvas.width = 512;
   noticeCanvas.height = 192;
@@ -668,9 +555,9 @@ export function buildChaiShopWorld(
     nctx.lineWidth = 8;
     nctx.strokeRect(10, 10, 492, 172);
     nctx.fillStyle = '#f5cb78';
-    nctx.font = 'bold 42px Georgia, serif';
+    nctx.font = 'bold 40px Georgia, serif';
     nctx.textAlign = 'center';
-    nctx.fillText('SHOP CLOSED', 256, 78);
+    nctx.fillText('CHAI ADDA · CLOSED', 256, 76);
     nctx.fillStyle = '#e7f5f0';
     nctx.font = 'bold 26px sans-serif';
     nctx.fillText('PRESS SHUTTER TO OPEN SHOP', 256, 126);
@@ -683,23 +570,25 @@ export function buildChaiShopWorld(
   const noticeMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: noticeTex,
-      roughness: 0.42,
-      metalness: 0.12,
+      roughness: 0.55,
+      metalness: 0.08,
       emissive: 0x2a1c0a,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.08,
     }),
   );
   const noticePlaque = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.92, 0.7, 0.03)), noticeMat);
   noticePlaque.position.set(0, -1.24, 0.056);
   shutterCurtainPivot.add(noticePlaque);
   enableShadow(shutterCurtainPivot, true, true);
+  shutterCurtainPivot.traverse((c) => {
+    c.userData.preserveShadow = true;
+  });
   root.add(shutterCurtainPivot);
 
-  // Heavy bottom brass lock bar + pull handles (translates upward cleanly without squashing)
   const shutterBottomBar = new THREE.Group();
-  shutterBottomBar.position.set(0, 0.06, 3.74);
+  shutterBottomBar.position.set(shutterCenterX, 0.38, shutterZ + 0.02);
   const lockBarMat = cloneForHighlight(brassMat);
-  const lockBarMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.24, 0.11, 0.09)), lockBarMat);
+  const lockBarMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(shutterWidth, 0.11, 0.09)), lockBarMat);
   shutterBottomBar.add(lockBarMesh);
   for (const hx of [-0.95, 0.95]) {
     const handleBar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.26, 10)), steelMat);
@@ -716,15 +605,14 @@ export function buildChaiShopWorld(
   shutterBottomBar.add(centerPadlock);
   root.add(shutterBottomBar);
 
-  // Raycast proxy covering the closed shutter doorway
-  const shutterProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.22, 2.74, 0.28)), proxyMat);
-  shutterProxy.position.set(0, 1.38, 3.78);
+  const shutterProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(shutterWidth, 2.74, 0.3)), proxyMat);
+  shutterProxy.position.set(shutterCenterX, 1.72, shutterZ + 0.04);
   root.add(shutterProxy);
   registerInteractable(
     'door:shop_shutter',
     { kind: 'shop_shutter' },
     shutterProxy,
-    [0, 0.03, 4.18],
+    [shutterCenterX, 0.25, 3.6],
     0.85,
     [shutterSheet, lockBarMesh],
   );
@@ -736,154 +624,27 @@ export function buildChaiShopWorld(
     openProgress: 0,
   };
 
-  // Grand veranda overhang spanning the flagship facade (x: -10..10)
-  const canopy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(20.0, 0.14, 2.7)), terracottaMat);
-  canopy.position.set(0, 3.55, 4.95);
-  canopy.rotation.x = 0.22;
-  enableShadow(canopy, true, true);
-  root.add(canopy);
-
-  for (const px of [-9.4, -5.0, 5.0, 9.4]) {
-    const pillarGroup = new THREE.Group();
-    pillarGroup.position.set(px, -0.02, 5.9);
-    const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.22, 0.32)), marbleMat);
-    base.position.y = 0.11;
-    const shaft = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 3.12, 0.18)), teakMat);
-    shaft.position.y = 1.72;
-    const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.3, 0.14, 0.3)), darkTeakMat);
-    cap.position.y = 3.28;
-    pillarGroup.add(base, shaft, cap);
-    enableShadow(pillarGroup, true, true);
-    root.add(pillarGroup);
-    addContactShadow(px, 5.9, 0.35, 0.35, -0.01);
-    colliders.push({ minX: px - 0.2, maxX: px + 0.2, minZ: 5.7, maxZ: 6.1 });
+  // Two cozy warm amber interior pendant PointLights (brewing galley + chai seating hall)
+  for (const [lx, ly, lz] of [
+    [-3.4, 2.8, -0.35],
+    [3.15, 2.8, -1.85],
+  ] as const) {
+    const pt = new THREE.PointLight(0xffbe68, isSoftwareGl ? 0 : 1.05, 8.8, 1.85);
+    pt.castShadow = false;
+    pt.position.set(lx, ly, lz);
+    root.add(pt);
+    interiorLights.push(pt);
   }
 
-  // Potted terracotta veranda planters with lush multi-frond South Indian hibiscus plants
-  const plantLeafMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2a693d, roughness: 0.64, side: THREE.DoubleSide }));
-  const plantLeafLightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3d844b, roughness: 0.6, side: THREE.DoubleSide }));
-  const soilMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 0.95 }));
-  const blossomMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe6532c, roughness: 0.55 }));
-  const stamenMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf7c948, roughness: 0.5 }));
-  const frondBladeGeo = trackGeo(new THREE.ConeGeometry(0.055, 0.34, 5));
-  frondBladeGeo.scale(1.0, 1.0, 0.18);
-  frondBladeGeo.translate(0, 0.17, 0);
-  for (const fx of [-3.68, 3.68]) {
-    const planter = new THREE.Group();
-    planter.position.set(fx, -0.02, 4.28);
-    const pot = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.16, 0.42, 16)), terracottaMat);
-    pot.position.y = 0.21;
-    const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.24, 0.026, 8, 18)), terracottaMat);
-    rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.41;
-    const soil = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.22, 14)), soilMat);
-    soil.rotation.x = -Math.PI / 2;
-    soil.position.y = 0.39;
-    planter.add(pot, rim, soil);
-
-    // Layered arching botanical fronds radiating organically from the pot
-    for (let ring = 0; ring < 2; ring++) {
-      const count = ring === 0 ? 9 : 7;
-      for (let k = 0; k < count; k++) {
-        const ang = (k / count) * Math.PI * 2 + ring * 0.38;
-        const leafPivot = new THREE.Group();
-        leafPivot.position.set(Math.cos(ang) * (0.04 + ring * 0.03), 0.38 + ring * 0.06, Math.sin(ang) * (0.04 + ring * 0.03));
-        leafPivot.rotation.y = -ang;
-        leafPivot.rotation.z = ring === 0 ? -(0.62 + (k % 3) * 0.14) : -(0.24 + (k % 2) * 0.14);
-        const blade = new THREE.Mesh(frondBladeGeo, (k + ring) % 2 === 0 ? plantLeafMat : plantLeafLightMat);
-        blade.scale.setScalar(ring === 0 ? 1.08 : 0.88);
-        leafPivot.add(blade);
-        planter.add(leafPivot);
-      }
-    }
-
-    // Small tropical hibiscus blooms peeking out of the foliage
-    const bloomCoords: [number, number, number][] = [
-      [-0.1, 0.68, 0.13],
-      [0.14, 0.62, 0.07],
-      [0.02, 0.72, -0.09],
-    ];
-    for (const [bx, by, bz] of bloomCoords) {
-      const petal = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.042, 0.014, 0.022, 7)), blossomMat);
-      petal.position.set(bx, by, bz);
-      petal.rotation.set(0.45, bx * 4, -bz * 3);
-      const center = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.012, 6, 6)), stamenMat);
-      center.position.set(bx, by + 0.012, bz);
-      planter.add(petal, center);
-    }
-
-    root.add(planter);
-    colliders.push({ minX: fx - 0.26, maxX: fx + 0.26, minZ: 4.02, maxZ: 4.54 });
-  }
-
-  // Traditional South Indian Marigold & Mango-Leaf Toran draped cleanly across the shop entrance lintel
-  const toranGroup = new THREE.Group();
-  const marigoldMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xea8318, roughness: 0.72 }));
-  const marigoldGoldMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf4bc28, roughness: 0.68 }));
-  const mangoLeafMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x296633, roughness: 0.58 }));
-  const flowerGeo = trackGeo(new THREE.SphereGeometry(0.032, 8, 6));
-  const leafGeo = trackGeo(new THREE.ConeGeometry(0.028, 0.115, 5));
-  leafGeo.scale(1.0, 1.0, 0.22);
-  for (let i = 0; i <= 22; i++) {
-    const t = i / 22;
-    const x = -2.04 + t * 4.08;
-    const sag = Math.sin(t * Math.PI) * 0.11;
-    const y = 2.88 - sag;
-    const flower = new THREE.Mesh(flowerGeo, i % 2 === 0 ? marigoldMat : marigoldGoldMat);
-    flower.position.set(x, y, 4.04);
-    toranGroup.add(flower);
-    if (i % 2 === 1) {
-      const leaf = new THREE.Mesh(leafGeo, mangoLeafMat);
-      leaf.rotation.x = Math.PI;
-      leaf.position.set(x, y - 0.068, 4.03);
-      toranGroup.add(leaf);
-    }
-  }
-  root.add(toranGroup);
-
-  // Hanging yellow Cavendish banana bunch on a brass hook near the front right pillar (iconic Tamil chai kadai touch!)
-  const bananaGroup = new THREE.Group();
-  bananaGroup.position.set(3.62, 2.38, 5.56);
-  const bananaHook = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.01, 0.01, 0.68, 6)), castIronMat);
-  bananaHook.position.y = 0.36;
-  const bananaStem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.032, 0.022, 0.44, 8)), mangoLeafMat);
-  const bananaMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe8be2e, roughness: 0.48 }));
-  const bananaGeo = trackGeo(new THREE.CapsuleGeometry(0.016, 0.085, 4, 6));
-  for (let row = 0; row < 4; row++) {
-    for (let k = 0; k < 6; k++) {
-      const ang = (k / 6) * Math.PI * 2 + row * 0.35;
-      const b = new THREE.Mesh(bananaGeo, bananaMat);
-      b.position.set(Math.cos(ang) * 0.068, 0.12 - row * 0.095, Math.sin(ang) * 0.068);
-      b.rotation.z = Math.cos(ang) * 0.55;
-      b.rotation.x = -Math.sin(ang) * 0.55;
-      bananaGroup.add(b);
-    }
-  }
-  bananaGroup.add(bananaHook, bananaStem);
-  root.add(bananaGroup);
-
-  const ceiling = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11.1, 8.8)), plasterMat);
-  ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.set(0, 4.06, -0.55);
-  enableShadow(ceiling, true, true);
-  root.add(ceiling);
-
-  const rafterGeo = trackGeo(new THREE.BoxGeometry(10.9, 0.16, 0.14));
-  for (let rz = -4.1; rz <= 3.2; rz += 1.46) {
-    const rafter = new THREE.Mesh(rafterGeo, darkTeakMat);
-    rafter.position.set(0, 3.96, rz);
-    root.add(rafter);
-  }
-
-  // Authentic Rotating South Indian Brass-Trimmed Ceiling Fan
+  // Overhead Brass-Trimmed Ceiling Fan inside main dining hall
   const fanMount = new THREE.Group();
-  fanMount.position.set(0, 3.96, 0.65);
-  const fanRod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.52, 8)), castIronMat);
-  fanRod.position.y = -0.26;
+  fanMount.position.set(1.2, 4.15, -1.65);
+  const fanRod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.56, 8)), castIronMat);
+  fanRod.position.y = -0.28;
   const fanCanopy = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.04, 0.08, 12)), brassMat);
   fanCanopy.position.y = -0.04;
   const ceilingFanPivot = new THREE.Group();
-  ceilingFanPivot.position.y = -0.52;
+  ceilingFanPivot.position.y = -0.56;
   const fanHub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.07, 16)), darkTeakMat);
   const fanBrassRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.14, 0.012, 8, 20)), brassMat);
   fanBrassRing.rotation.x = Math.PI / 2;
@@ -904,73 +665,11 @@ export function buildChaiShopWorld(
   root.add(fanMount);
 
   // =========================================================================
-  // 2. HANGING BRASS PENDANT LAMPS
+  // 3. L-COUNTER STATIONS: BRASS SAMOVAR, GAS STOVE, LPG & STEAM
   // =========================================================================
-  const lampPositions: [number, number][] = [
-    [-1.4, -1.5],
-    [1.1, -1.5],
-    [0.0, 1.2],
-  ];
-  lampPositions.forEach(([lx, lz], idx) => {
-    const lamp = new THREE.Group();
-    lamp.position.set(lx, 3.96, lz);
-    const cord = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 1.02, 8)), castIronMat);
-    cord.position.y = -0.51;
-    const shade = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.24, 0.18, 18, 1, true)), brassMat);
-    shade.position.y = -1.02;
-    const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.24, 0.012, 8, 20)), copperMat);
-    rim.rotation.x = Math.PI / 2;
-    rim.position.y = -1.11;
-
-    const bulbMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xffe4b3,
-        emissive: 0xffa640,
-        emissiveIntensity: 0.78,
-        roughness: 0.25,
-      }),
-    );
-    pendantBulbs.push(bulbMat);
-    const bulb = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.06, 12, 10)), bulbMat);
-    bulb.position.y = -1.08;
-    lamp.add(cord, shade, rim, bulb);
-    root.add(lamp);
-
-    if (idx < 2) {
-      const pt = new THREE.PointLight(0xffb45c, 0.95, 8.2, 2.0);
-      pt.position.set(lx, 2.68, lz);
-      root.add(pt);
-      pendantLights.push(pt);
-    }
-  });
-
-  // =========================================================================
-  // 3. SERVING COUNTER, BRASS SAMOVAR BOILER & INTERACTIVE GAS STOVE
-  // =========================================================================
-  const counterGroup = new THREE.Group();
-  counterGroup.position.set(-0.1, 0, -1.75);
-
-  const counterBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.1, 0.9, 1.05)), tileApronMat);
-  counterBody.position.y = 0.45;
-  const counterTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.26, 0.07, 1.18)), marbleMat);
-  counterTop.position.y = 0.935;
-  const counterPlinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.06, 0.09, 1.0)), darkTeakMat);
-  counterPlinth.position.y = 0.045;
-  const brassRail = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 4.0, 10)), brassMat);
-  brassRail.rotation.z = Math.PI / 2;
-  brassRail.position.set(0, 0.22, 0.6);
-  const glassGuard = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.3, 0.32, 0.03)), jarGlassMat);
-  glassGuard.position.set(1.3, 1.13, 0.48);
-  counterGroup.add(counterBody, counterTop, counterPlinth, brassRail, glassGuard);
-  enableShadow(counterGroup, true, true);
-  root.add(counterGroup);
-  addContactShadow(-0.1, -1.75, 2.45, 0.95);
-  colliders.push({ minX: -2.35, maxX: 2.15, minZ: -2.42, maxZ: -1.05 });
-
-  // Composite Hand-Hammered Brass Samovar Boiler
   const samovarBrassMat = cloneForHighlight(brassMat);
   const samovarGroup = new THREE.Group();
-  samovarGroup.position.set(-0.55, 0.97, -1.72);
+  samovarGroup.position.set(-5.58, COUNTER_Y, -0.25);
 
   const samovarPoints = [
     new THREE.Vector2(0.0, 0.0),
@@ -1021,18 +720,17 @@ export function buildChaiShopWorld(
   root.add(samovarGroup);
 
   const samovarProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 1.04, 0.84)), proxyMat);
-  samovarProxy.position.set(-0.55, 1.48, -1.66);
+  samovarProxy.position.set(-5.58, COUNTER_Y + 0.51, -0.2);
   root.add(samovarProxy);
   registerInteractable(
     'equip:samovar_boiler',
     { kind: 'samovar_boiler' },
     samovarProxy,
-    [-0.55, 0.985, -1.72],
+    [-5.58, COUNTER_Y + 0.015, -0.25],
     0.42,
     [samovarBody],
   );
 
-  // Upgrade with Real Vintage Copper Tea Boiler 3D model when loaded
   whenModelReady('tea_boiler', () => {
     const boiler = assets!.instantiateStaticModel('tea_boiler', {
       targetHeight: 0.92,
@@ -1049,22 +747,23 @@ export function buildChaiShopWorld(
     }
   });
 
-  // Interactive Gas Stove + Live Blue Flame Ring
+  // Interactive Gas Stove + Live Blue Flame Ring on Front L-Counter
+  const stoveX = -4.45;
+  const stoveZ = -0.25;
   const stoveSteelMat = cloneForHighlight(steelMat);
   const stoveGroup = new THREE.Group();
-  stoveGroup.position.set(0.55, 0.97, -1.78);
-  const stoveBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.1, 0.5)), stoveSteelMat);
+  stoveGroup.position.set(stoveX, COUNTER_Y, stoveZ);
+  const stoveBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.74, 0.1, 0.48)), stoveSteelMat);
   stoveBase.position.y = 0.05;
   const burnerRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.11, 0.015, 8, 18)), castIronMat);
   burnerRing.rotation.x = Math.PI / 2;
   burnerRing.position.set(0.0, 0.11, 0);
   const knob1 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.03, 10)), castIronMat);
   knob1.rotation.x = Math.PI / 2;
-  knob1.position.set(-0.16, 0.05, 0.26);
+  knob1.position.set(-0.16, 0.05, -0.25); // facing -Z toward player behind counter
   const knob2 = knob1.clone();
   knob2.position.x = 0.16;
 
-  // Blue Gas Flame Ring (toggled live via stoveBurnerOn)
   const stoveFlameGroup = new THREE.Group();
   stoveFlameGroup.position.set(0.0, 0.125, 0);
   const flameOuterMat = trackMat(
@@ -1087,42 +786,42 @@ export function buildChaiShopWorld(
   const stoveFlameLight = new THREE.PointLight(0x4cb0ff, 0, 2.4, 2);
   stoveFlameLight.position.set(0, 0.24, 0);
   const knobPointer = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.01, 0.036, 0.014)), brassMat);
-  knobPointer.position.set(0, 0.014, 0.014);
+  knobPointer.position.set(0, 0.014, -0.014);
   knob1.add(knobPointer);
   stoveGroup.add(stoveBase, burnerRing, knob1, knob2, stoveFlameGroup, stoveFlameLight);
   root.add(stoveGroup);
   const stoveKnobMesh = knob1;
 
-  const stoveProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.78, 0.22, 0.56)), proxyMat);
-  stoveProxy.position.set(0.55, 1.07, -1.78);
+  const stoveProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.22, 0.54)), proxyMat);
+  stoveProxy.position.set(stoveX, COUNTER_Y + 0.1, stoveZ);
   root.add(stoveProxy);
   registerInteractable(
     'equip:stove_burner',
     { kind: 'stove_burner' },
     stoveProxy,
-    [0.55, 1.09, -1.78],
+    [stoveX, COUNTER_Y + 0.12, stoveZ],
     0.22,
     [stoveBase],
   );
 
-  // Real 3D Indian LPG Gas Cylinder + Black Rubber Gas Hose feeding the Gas Stove
+  // Real Indian LPG Cylinder tucked neatly under counter behind stove + connecting gas hose
   {
     const lpgMount = new THREE.Group();
-    lpgMount.position.set(1.48, 0, -2.55);
+    lpgMount.position.set(stoveX + 0.2, FLOOR_Y, -1.05);
     root.add(lpgMount);
-    addContactShadow(1.48, -2.55, 0.28, 0.28);
+    addContactShadow(stoveX + 0.2, -1.05, 0.26, 0.26);
     const hoseCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(1.48, 0.64, -2.55),
-      new THREE.Vector3(1.32, 0.72, -2.35),
-      new THREE.Vector3(0.95, 0.86, -2.14),
-      new THREE.Vector3(0.72, 1.01, -1.96),
+      new THREE.Vector3(stoveX + 0.2, FLOOR_Y + 0.64, -1.05),
+      new THREE.Vector3(stoveX + 0.15, FLOOR_Y + 0.85, -0.82),
+      new THREE.Vector3(stoveX + 0.08, COUNTER_Y - 0.04, -0.52),
+      new THREE.Vector3(stoveX, COUNTER_Y + 0.04, stoveZ - 0.22),
     ]);
     const hoseMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1e2022, roughness: 0.76, metalness: 0.08 }));
     const hoseMesh = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(hoseCurve, 14, 0.013, 8, false)), hoseMat);
     root.add(hoseMesh);
     whenModelReady('lpg_cylinder', () => {
       const cyl = assets!.instantiateStaticModel('lpg_cylinder', {
-        targetHeight: 0.66,
+        targetHeight: 0.64,
         castShadow: true,
         receiveShadow: true,
       });
@@ -1130,20 +829,7 @@ export function buildChaiShopWorld(
     });
   }
 
-  // Decorative extra clay kulhads stacked at far right edge of counter
-  const decorKulhadGeo = trackGeo(new THREE.CylinderGeometry(0.04, 0.028, 0.08, 12));
-  const decorCups: [number, number, number][] = [
-    [1.62, 1.01, -1.96],
-    [1.72, 1.01, -1.94],
-    [1.67, 1.09, -1.95],
-  ];
-  for (const [kx, ky, kz] of decorCups) {
-    const cup = new THREE.Mesh(decorKulhadGeo, terracottaMat);
-    cup.position.set(kx, ky, kz);
-    root.add(cup);
-  }
-
-  // Soft Feathered Volumetric Steam Wisps above Samovar chimney
+  // Samovar Steam Wisps
   const steamCount = 24;
   const steamGeo = trackGeo(new THREE.PlaneGeometry(0.26, 0.26));
   const steamMat = trackMat(
@@ -1159,39 +845,34 @@ export function buildChaiShopWorld(
   const steamMesh = new THREE.InstancedMesh(steamGeo, steamMat, steamCount);
   steamMesh.frustumCulled = false;
   root.add(steamMesh);
-  const steamOrigin = new THREE.Vector3(-0.68, 1.94, -1.82);
+  const steamOrigin = new THREE.Vector3(-5.7, COUNTER_Y + 0.96, -0.35);
 
   // =========================================================================
-  // 4. DAIRY REFRIGERATOR WITH HINGED SWINGING DOOR ('fridge_door')
+  // 4. DAIRY REFRIGERATOR IN GLB RECESS ('fridge_door', facing +Z into kitchen)
   // =========================================================================
+  const fridgeX = -1.43;
+  const fridgeZ = -4.58;
   const fridgeGroup = new THREE.Group();
   fridgeGroup.name = 'ShopFridge';
   fridgeGroupRef = fridgeGroup;
-  fridgeGroup.position.set(-4.82, 0, 0.45);
-  // Facing +X toward the center of the shop!
-  const fridgeCabinet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 1.98, 0.96)), fridgeBodyMat);
+  fridgeGroup.position.set(fridgeX, FLOOR_Y, fridgeZ);
+  fridgeGroup.rotation.y = -Math.PI / 2;
+
+  const fridgeCabinet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.74, 1.98, 0.94)), fridgeBodyMat);
   fridgeCabinet.position.set(-0.08, 0.99, 0);
-  // Hollowed interior visual recess on +X front face
-  const fridgeCavity = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 1.56, 0.78)), fridgeInteriorMat);
+  const fridgeCavity = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 1.56, 0.76)), fridgeInteriorMat);
   fridgeCavity.position.set(0.25, 1.02, 0);
-  const fridgeShelfMid = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.03, 0.78)), steelMat);
+  const fridgeShelfMid = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.03, 0.76)), steelMat);
   fridgeShelfMid.position.set(0.16, 0.88, 0);
-  const fridgeShelfTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.03, 0.78)), steelMat);
+  const fridgeShelfTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.03, 0.76)), steelMat);
   fridgeShelfTop.position.set(0.16, 1.44, 0);
-  const fridgeCrown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.8, 0.14, 1.0)), brassMat);
+  const fridgeCrown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.78, 0.14, 0.98)), brassMat);
   fridgeCrown.position.set(-0.06, 2.02, 0);
 
-  // Chilled Refrigerator Inventory Visuals (3D Glass Milk Bottles + Ginger + Lemons)
   const amulTex = assets?.loadTexture('/models/textures/products/amul_taaza.jpg', true) ?? null;
   const chilledMilkPack = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(0.22, 0.28, 0.24)),
-    trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        map: amulTex,
-        roughness: 0.42,
-      }),
-    ),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xf0ede6, map: amulTex, roughness: 0.52 })),
   );
   chilledMilkPack.position.set(0.16, 1.6, -0.2);
   shelfStockVisuals.push({
@@ -1201,7 +882,6 @@ export function buildChaiShopWorld(
     halfHeight: 0.14,
   });
 
-  // Extra chilled 3D glass milk bottles on middle fridge shelf (Potato keeps hero item_milk_can inside fridge)
   if (!isSoftwareGl) {
     for (const bz of [-0.18, 0.02, 0.22]) {
       mountReplacementGlb(
@@ -1250,39 +930,35 @@ export function buildChaiShopWorld(
     chilledLemonCrate,
   );
 
-  // Hinged Glass-Front Door pivoting around left edge (+X, -Z corner)
   const fridgeDoorMat = cloneForHighlight(fridgeBodyMat);
   const fridgePivot = new THREE.Group();
   fridgePivot.position.set(0.32, 0, -0.45);
-
-  const doorFrameTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.14, 0.9)), fridgeDoorMat);
-  doorFrameTop.position.set(0, 1.82, 0.45);
-  const doorFrameBot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.24, 0.9)), fridgeDoorMat);
-  doorFrameBot.position.set(0, 0.22, 0.45);
+  const doorFrameTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.14, 0.88)), fridgeDoorMat);
+  doorFrameTop.position.set(0, 1.82, 0.44);
+  const doorFrameBot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 0.24, 0.88)), fridgeDoorMat);
+  doorFrameBot.position.set(0, 0.22, 0.44);
   const doorFrameL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 1.72, 0.09)), fridgeDoorMat);
   doorFrameL.position.set(0, 1.04, 0.045);
   const doorFrameR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.06, 1.72, 0.09)), fridgeDoorMat);
-  doorFrameR.position.set(0, 1.04, 0.855);
-  const doorGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.025, 1.42, 0.72)), jarGlassMat);
-  doorGlass.position.set(0, 1.04, 0.45);
+  doorFrameR.position.set(0, 1.04, 0.835);
+  const doorGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.025, 1.42, 0.7)), jarGlassMat);
+  doorGlass.position.set(0, 1.04, 0.44);
   const doorHandle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.48, 10)), steelMat);
-  doorHandle.position.set(0.065, 1.15, 0.82);
+  doorHandle.position.set(0.065, 1.15, 0.8);
 
   fridgePivot.add(doorFrameTop, doorFrameBot, doorFrameL, doorFrameR, doorGlass, doorHandle);
   fridgeGroup.add(fridgePivot);
   enableShadow(fridgeGroup, true, true);
   root.add(fridgeGroup);
-  addContactShadow(-4.82, 0.45, 0.55, 0.65);
-  colliders.push({ minX: -5.38, maxX: -4.28, minZ: -0.1, maxZ: 1.02 });
 
-  const fridgeDoorProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 1.75, 0.92)), proxyMat);
-  fridgeDoorProxy.position.set(0.04, 1.04, 0.45);
+  const fridgeDoorProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 1.75, 0.9)), proxyMat);
+  fridgeDoorProxy.position.set(0.04, 1.04, 0.44);
   fridgePivot.add(fridgeDoorProxy);
   registerInteractable(
     'door:fridge_door',
     { kind: 'storage_door', doorId: 'fridge_door' },
     fridgeDoorProxy,
-    [-4.22, 0.025, 0.45],
+    [fridgeX, FLOOR_Y + 0.025, -4.0],
     0.55,
     isSoftwareGl ? [doorFrameTop] : [doorFrameTop, doorFrameBot, doorFrameL, doorFrameR],
   );
@@ -1290,74 +966,74 @@ export function buildChaiShopWorld(
     doorId: 'fridge_door',
     pivot: fridgePivot,
     closedAngleY: 0,
-    openAngleY: 1.75, // Swings outward ~100 deg
+    openAngleY: 2.08,
     currentAngleY: 0,
   });
 
   // =========================================================================
-  // 5. TEAKWOOD SPICE CABINET WITH HINGED DOOR ('cabinet_door')
+  // 5. TEAKWOOD SPICE CABINET ATOP REAR PREP BENCH ('cabinet_door')
   // =========================================================================
+  const cabX = -3.56;
+  const cabZ = -4.64;
   const cabinetGroup = new THREE.Group();
-  cabinetGroup.position.set(2.95, 0, -4.1);
+  cabinetGroup.position.set(cabX, BENCH_Y, cabZ);
 
-  const cabBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 1.15, 0.08)), darkTeakMat);
-  cabBack.position.set(0, 0.575, -0.34);
-  const cabTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.07, 0.78)), marbleMat);
-  cabTop.position.set(0, 1.16, 0);
-  const cabBot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.12, 0.08, 0.72)), darkTeakMat);
-  cabBot.position.set(0, 0.04, 0);
-  const cabL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 1.12, 0.72)), teakMat);
-  cabL.position.set(-0.52, 0.58, 0);
+  const cabBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.02, 0.92, 0.06)), darkTeakMat);
+  cabBack.position.set(0, 0.46, -0.24);
+  const cabTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.08, 0.06, 0.56)), marbleMat);
+  cabTop.position.set(0, 0.93, 0);
+  const cabBot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.04, 0.06, 0.52)), darkTeakMat);
+  cabBot.position.set(0, 0.03, 0);
+  const cabL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.07, 0.9, 0.52)), teakMat);
+  cabL.position.set(-0.48, 0.46, 0);
   const cabR = cabL.clone();
-  cabR.position.x = 0.52;
-  const cabShelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.98, 0.04, 0.64)), teakMat);
-  cabShelf.position.set(0, 0.56, -0.02);
+  cabR.position.x = 0.48;
+  const cabShelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.92, 0.04, 0.46)), teakMat);
+  cabShelf.position.set(0, 0.46, -0.02);
   cabinetGroup.add(cabBack, cabTop, cabBot, cabL, cabR, cabShelf);
 
   const cabDoorMat = cloneForHighlight(teakMat);
   const cabPivot = new THREE.Group();
-  cabPivot.position.set(0.48, 0.08, 0.34);
-  const cabDoorPanel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.96, 1.02, 0.055)), cabDoorMat);
-  cabDoorPanel.position.set(-0.48, 0.51, 0);
-  const cabKnob = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.032, 12, 10)), brassMat);
-  cabKnob.position.set(-0.84, 0.56, 0.05);
+  cabPivot.position.set(0.45, 0.06, 0.25);
+  const cabDoorPanel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.9, 0.84, 0.05)), cabDoorMat);
+  cabDoorPanel.position.set(-0.45, 0.42, 0);
+  const cabKnob = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.03, 12, 10)), brassMat);
+  cabKnob.position.set(-0.8, 0.44, 0.045);
   cabPivot.add(cabDoorPanel, cabKnob);
   cabinetGroup.add(cabPivot);
   enableShadow(cabinetGroup, true, true);
   root.add(cabinetGroup);
-  addContactShadow(2.95, -4.1, 0.7, 0.55);
-  colliders.push({ minX: 2.32, maxX: 3.58, minZ: -4.55, maxZ: -3.62 });
 
-  const cabDoorProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.98, 1.04, 0.14)), proxyMat);
-  cabDoorProxy.position.set(-0.48, 0.51, 0.03);
+  const cabDoorProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.94, 0.88, 0.14)), proxyMat);
+  cabDoorProxy.position.set(-0.45, 0.42, 0.03);
   cabPivot.add(cabDoorProxy);
 
-  // Authentic Whole Spice Display on Marble Top of Teak Spice Cabinet (Cinnamon, Cloves, Black Peppercorns)
   const spiceTopGroup = new THREE.Group();
   spiceTopGroup.name = 'ShopSpiceTop';
-  spiceTopGroup.position.set(2.95, 1.195, -4.1);
+  spiceTopGroup.position.set(cabX, BENCH_Y + 0.96, cabZ);
   staticGlbMount.add(spiceTopGroup);
-  mountReplacementGlb('cinnamon_sticks', spiceTopGroup, { targetMaxDim: 0.17 }, [], undefined, [-0.36, 0, 0.06], 0.42);
-  mountReplacementGlb('cloves_pile', spiceTopGroup, { targetMaxDim: 0.12 }, [], undefined, [-0.08, 0, 0.12]);
-  mountReplacementGlb('black_pepper', spiceTopGroup, { targetMaxDim: 0.11 }, [], undefined, [0.22, 0, 0.08]);
+  mountReplacementGlb('cinnamon_sticks', spiceTopGroup, { targetMaxDim: 0.16 }, [], undefined, [-0.32, 0, 0.05], 0.42);
+  mountReplacementGlb('cloves_pile', spiceTopGroup, { targetMaxDim: 0.11 }, [], undefined, [-0.04, 0, 0.1]);
+  mountReplacementGlb('black_pepper', spiceTopGroup, { targetMaxDim: 0.1 }, [], undefined, [0.24, 0, 0.06]);
+
   registerInteractable(
     'door:cabinet_door',
     { kind: 'storage_door', doorId: 'cabinet_door' },
     cabDoorProxy,
-    [2.95, 0.025, -3.52],
-    0.52,
+    [cabX, BENCH_Y + 0.02, cabZ + 0.34],
+    0.46,
     [cabDoorPanel],
   );
   hingedDoors.set('cabinet_door', {
     doorId: 'cabinet_door',
     pivot: cabPivot,
     closedAngleY: 0,
-    openAngleY: 1.72,
+    openAngleY: 2.08,
     currentAngleY: 0,
   });
 
   // =========================================================================
-  // 6. PHYSICAL PLACEMENT SLOTS & PICKUPABLE OBJECTS (PHASE 2)
+  // 6. PHYSICAL PLACEMENT SLOTS & PICKUPABLE UTENSILS ON L-COUNTER & PREP BENCH
   // =========================================================================
   const registerSlot = (
     slotId: string,
@@ -1385,21 +1061,24 @@ export function buildChaiShopWorld(
     });
   };
 
-  registerSlot('slot_counter_left', [-1.72, 0.97, -1.62], 0.18);
-  registerSlot('slot_counter_water', [-1.26, 0.97, -1.52], 0.18);
-  registerSlot('slot_counter_sugar', [-1.26, 0.97, -1.96], 0.17);
-  registerSlot('slot_counter_ginger', [-0.04, 0.97, -1.5], 0.16);
-  registerSlot('slot_counter_specialty', [-0.04, 0.97, -1.96], 0.17);
-  registerSlot('slot_counter_strainer', [1.02, 0.97, -1.95], 0.15);
-  registerSlot('slot_counter_right', [1.28, 0.97, -1.54], 0.16);
-  registerSlot('slot_counter_glass', [1.56, 0.97, -1.54], 0.15);
-  registerSlot('slot_stove_burner', [0.55, 1.08, -1.78], 0.18);
-  registerSlot('slot_fridge_shelf', [-4.62, 0.9, 0.45], 0.22);
-  registerSlot('slot_cabinet_shelf', [2.76, 0.59, -4.06], 0.18);
-  registerSlot('slot_cabinet_masala', [3.14, 0.59, -4.06], 0.18);
+  // Left return L-counter line (x = -5.75, COUNTER_Y = 1.42)
+  registerSlot('slot_counter_water', [-5.75, COUNTER_Y, -1.05], 0.18);
+  registerSlot('slot_counter_left', [-5.75, COUNTER_Y, -1.55], 0.18);
+  registerSlot('slot_counter_sugar', [-5.75, COUNTER_Y, -2.02], 0.17);
+  registerSlot('slot_counter_ginger', [-5.75, COUNTER_Y, -2.5], 0.16);
+  // Front bar L-counter line (z ~ -0.25, COUNTER_Y = 1.42)
+  registerSlot('slot_stove_burner', [stoveX, COUNTER_Y + 0.11, stoveZ], 0.18);
+  registerSlot('slot_counter_ladle', [-3.98, COUNTER_Y, 0.02], 0.14);
+  registerSlot('slot_counter_strainer', [-3.02, COUNTER_Y, -0.25], 0.15);
+  registerSlot('slot_counter_right', [-2.35, COUNTER_Y, -0.15], 0.16);
+  registerSlot('slot_counter_glass', [-1.88, COUNTER_Y, -0.15], 0.15);
+  // Rear kitchen bench & storage slots (BENCH_Y = 1.34)
+  registerSlot('slot_counter_specialty', [-5.65, BENCH_Y, -4.58], 0.17);
+  registerSlot('slot_fridge_shelf', [fridgeX, FLOOR_Y + 0.9, fridgeZ + 0.18], 0.22);
+  registerSlot('slot_cabinet_shelf', [cabX - 0.19, BENCH_Y + 0.48, cabZ + 0.04], 0.17);
+  registerSlot('slot_cabinet_masala', [cabX + 0.19, BENCH_Y + 0.48, cabZ + 0.04], 0.17);
 
-  // Build Multi-Part Pickupable Physical Objects (Phase 2 + Phase 3 Cooking Containers)
-  // (A) Assam Tea Canister ('item_tea_tin') -> Upgraded with `tea_jar.glb`
+  // (A) Assam Tea Canister ('item_tea_tin')
   {
     const g = new THREE.Group();
     const tinMat = cloneForHighlight(shutterGreenMat);
@@ -1471,7 +1150,7 @@ export function buildChaiShopWorld(
     });
   }
 
-  // (A3) Country Cane Sugar Jar ('item_sugar_jar') -> Upgraded with `sugar_jar.glb`
+  // (A3) Country Cane Sugar Jar ('item_sugar_jar')
   {
     const g = new THREE.Group();
     const sugarFillMat = cloneForHighlight(
@@ -1507,7 +1186,7 @@ export function buildChaiShopWorld(
     mountReplacementGlb('sugar_jar', g, { targetHeight: 0.22 }, [fill, glass, lid], sugarHighlights);
   }
 
-  // (A4) Crushed Ginger Bowl ('item_ginger_bowl') -> Real 3D `ginger_root.glb` inside brass bowl
+  // (A4) Fresh Ginger Bowl ('item_ginger_bowl')
   {
     const g = new THREE.Group();
     const bowlMat = cloneForHighlight(brassMat);
@@ -1541,7 +1220,7 @@ export function buildChaiShopWorld(
     });
   }
 
-  // (A5) Specialty Spice / Beverage Tin ('item_specialty_tin' — cycles Lemon/Green/Coffee/Sukku/Horlicks/Badam/Saffron)
+  // (A5) Specialty Spice / Beverage Tin ('item_specialty_tin')
   {
     const g = new THREE.Group();
     const specMat = cloneForHighlight(
@@ -1611,7 +1290,7 @@ export function buildChaiShopWorld(
     });
   }
 
-  // (B) Clay Kulhad Cup ('item_kulhad_cup') with live fillable chai surface
+  // (B) Clay Kulhad Cup ('item_kulhad_cup')
   {
     const g = new THREE.Group();
     const cupMat = cloneForHighlight(terracottaMat);
@@ -1649,7 +1328,7 @@ export function buildChaiShopWorld(
     });
   }
 
-  // (B2) Cutting Chai Glass ('item_tea_glass') with authentic fluted glass, condensation & smudges
+  // (B2) Cutting Chai Glass ('item_tea_glass')
   {
     const g = new THREE.Group();
     const dropletNormal = assets?.loadTexture('/models/textures/chai_glass/WaterDropletsMixedBubbled001_NRM16_1K.png', false) ?? null;
@@ -1705,7 +1384,7 @@ export function buildChaiShopWorld(
     });
   }
 
-  // (C) Copper Tea Vessel / Patila ('item_copper_patila') on Gas Stove + Froth Collar + Boiling/Burn Plume
+  // (C) Copper Tea Vessel / Patila ('item_copper_patila') + Froth + Boil Vapor
   let patilaFrothMesh!: THREE.Mesh;
   {
     const g = new THREE.Group();
@@ -1726,7 +1405,6 @@ export function buildChaiShopWorld(
     liquid.position.y = 0.122;
     liquid.visible = false;
 
-    // Rising milk froth / boil-over rim collar
     patilaFrothMesh = new THREE.Mesh(
       trackGeo(new THREE.TorusGeometry(0.122, 0.022, 8, 20)),
       trackMat(new THREE.MeshStandardMaterial({ color: 0xf7ecd7, roughness: 0.65 })),
@@ -1757,7 +1435,6 @@ export function buildChaiShopWorld(
     });
   }
 
-  // Soft Feathered Volumetric Boiling Steam / Burnt Smoke rising from Copper Patila
   const patilaVaporMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: 0xfff4e0,
@@ -1776,10 +1453,12 @@ export function buildChaiShopWorld(
   patilaVaporMesh.frustumCulled = false;
   root.add(patilaVaporMesh);
 
-  // Customer Service Counter Bell & Brass Serving Tray ('equip:serve_bell')
+  // Customer Service Counter Bell & Brass Serving Tray ('equip:serve_bell') on right end of L-counter
   {
+    const bx = -1.32;
+    const bz = 0.02;
     const g = new THREE.Group();
-    g.position.set(1.18, 0.97, -1.28);
+    g.position.set(bx, COUNTER_Y, bz);
     const trayMat = cloneForHighlight(brassMat);
     const tray = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.13, 0.016, 18)), trayMat);
     tray.position.y = 0.008;
@@ -1794,15 +1473,17 @@ export function buildChaiShopWorld(
     root.add(g);
 
     const serveProxy = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.24, 12)), proxyMat);
-    serveProxy.position.set(1.18, 1.09, -1.28);
+    serveProxy.position.set(bx, COUNTER_Y + 0.12, bz);
     root.add(serveProxy);
-    registerInteractable('equip:serve_bell', { kind: 'serve_bell' }, serveProxy, [1.18, 0.985, -1.28], 0.18, [tray, bellDome]);
+    registerInteractable('equip:serve_bell', { kind: 'serve_bell' }, serveProxy, [bx, COUNTER_Y + 0.015, bz], 0.18, [tray, bellDome]);
   }
 
-  // Brass Rinse Basin ('equip:rinse_basin') at left back edge of counter
+  // Brass Rinse Basin ('equip:rinse_basin') at back end of Left Return L-counter
   {
+    const rx = -5.75;
+    const rz = -3.02;
     const g = new THREE.Group();
-    g.position.set(-1.82, 0.97, -2.02);
+    g.position.set(rx, COUNTER_Y, rz);
     const basinMat = cloneForHighlight(steelMat);
     const rim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.36, 0.05, 0.32)), basinMat);
     rim.position.y = 0.025;
@@ -1813,17 +1494,146 @@ export function buildChaiShopWorld(
     waterDisc.rotation.x = -Math.PI / 2;
     waterDisc.position.y = 0.052;
     const tap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.18, 8)), brassMat);
-    tap.position.set(0, 0.11, -0.14);
+    tap.position.set(-0.14, 0.11, 0);
     g.add(rim, waterDisc, tap);
     root.add(g);
 
     const rinseProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.4, 0.24, 0.36)), proxyMat);
-    rinseProxy.position.set(-1.82, 1.08, -2.02);
+    rinseProxy.position.set(rx, COUNTER_Y + 0.11, rz);
     root.add(rinseProxy);
-    registerInteractable('equip:rinse_basin', { kind: 'rinse_basin' }, rinseProxy, [-1.82, 0.985, -2.02], 0.22, [rim]);
+    registerInteractable('equip:rinse_basin', { kind: 'rinse_basin' }, rinseProxy, [rx, COUNTER_Y + 0.015, rz], 0.22, [rim]);
   }
 
-  // (D) Chilled Farm Milk Bottle ('item_milk_can') inside Dairy Refrigerator -> `milk_bottle.glb`
+  // (C2) Stone Mortar & Pestle ('equip:mortar_pestle') between Stove (-4.45) and Strainer (-3.02)
+  let mortarPestleStick!: THREE.Object3D;
+  let mortarFillMesh!: THREE.Mesh;
+  {
+    const mx = -3.58;
+    const mz = -0.25;
+    const g = new THREE.Group();
+    g.position.set(mx, COUNTER_Y, mz);
+    const stoneMat = cloneForHighlight(
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x524c46,
+          roughness: 0.9,
+          metalness: 0.05,
+        }),
+      ),
+    );
+    const stoneBaseGeo = trackGeo(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0, 0),
+          new THREE.Vector2(0.072, 0),
+          new THREE.Vector2(0.068, 0.036),
+          new THREE.Vector2(0.098, 0.142),
+          new THREE.Vector2(0.096, 0.16),
+          new THREE.Vector2(0.076, 0.16),
+          new THREE.Vector2(0.064, 0.068),
+          new THREE.Vector2(0, 0.056),
+        ],
+        20,
+      ),
+    );
+    const mortarCup = new THREE.Mesh(stoneBaseGeo, stoneMat);
+
+    mortarFillMesh = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.056, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xc2984b, roughness: 0.85, metalness: 0.02 })),
+    );
+    mortarFillMesh.position.y = 0.068;
+    mortarFillMesh.scale.set(1, 0.55, 1);
+    mortarFillMesh.visible = false;
+
+    const pestlePivot = new THREE.Group();
+    pestlePivot.position.set(0.016, 0.135, 0);
+    pestlePivot.rotation.set(0.24, 0, -0.32);
+    const pestleHead = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.024, 0.016, 0.21, 14)),
+      stoneMat,
+    );
+    pestleHead.position.y = 0.04;
+    const pestleBulb = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.024, 12, 10)), stoneMat);
+    pestleBulb.position.y = 0.145;
+    pestlePivot.add(pestleHead, pestleBulb);
+    mortarPestleStick = pestlePivot;
+
+    // Fresh ginger knot & green cardamom accent right beside the stone mortar base
+    const gingerMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xc79e5e, roughness: 0.78 }));
+    const gingerPiece = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.014, 0.032, 4, 8)), gingerMat);
+    gingerPiece.rotation.set(Math.PI * 0.48, 0.4, 0.2);
+    gingerPiece.position.set(0.115, 0.016, 0.05);
+    const cardamomMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6f8c4d, roughness: 0.7 }));
+    const pod1 = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.008, 6, 6)), cardamomMat);
+    pod1.scale.set(1.4, 0.8, 0.9);
+    pod1.position.set(-0.108, 0.008, 0.055);
+    const pod2 = pod1.clone();
+    pod2.position.set(-0.095, 0.008, 0.072);
+
+    g.add(mortarCup, mortarFillMesh, pestlePivot, gingerPiece, pod1, pod2);
+    enableShadow(g, false, true);
+    root.add(g);
+
+    const mortarProxy = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.24, 12)), proxyMat);
+    mortarProxy.position.set(mx, COUNTER_Y + 0.12, mz);
+    root.add(mortarProxy);
+    registerInteractable(
+      'equip:mortar_pestle',
+      { kind: 'mortar_pestle' },
+      mortarProxy,
+      [mx, COUNTER_Y + 0.015, mz],
+      0.17,
+      [mortarCup, pestleHead],
+    );
+  }
+
+  // (C3) Holdable Steel Tea Ladle ('item_tea_ladle') for Step 3 Rolling Boil Stirring
+  {
+    const g = new THREE.Group();
+    const ladleSteelMat = cloneForHighlight(steelMat);
+    const bowlMat = cloneForHighlight(steelMat);
+    bowlMat.side = THREE.DoubleSide;
+    const ladleCup = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.042, 14, 10, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5)),
+      bowlMat,
+    );
+    ladleCup.position.set(0, 0.042, -0.075);
+    const stem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.006, 0.007, 0.26, 8)), ladleSteelMat);
+    stem.rotation.x = Math.PI * 0.44;
+    stem.position.set(0, 0.052, 0.05);
+    const handleGrip = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.011, 0.01, 0.085, 8)), castIronMat);
+    handleGrip.rotation.x = Math.PI * 0.44;
+    handleGrip.position.set(0, 0.078, 0.165);
+    g.add(ladleCup, stem, handleGrip);
+
+    const anchor = placementSlots.get('slot_counter_ladle')!.anchorPosition;
+    g.position.copy(anchor);
+    enableShadow(g, false, true);
+    root.add(g);
+
+    const proxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.11, 0.34)), proxyMat);
+    proxy.position.set(0, 0.055, 0.04);
+    g.add(proxy);
+
+    registerInteractable(
+      'pickup:item_tea_ladle',
+      { kind: 'pickup', itemId: 'item_tea_ladle' },
+      proxy,
+      [anchor.x, anchor.y + 0.01, anchor.z],
+      0.13,
+      [ladleCup, stem],
+    );
+    holdableProps.set('item_tea_ladle', {
+      itemId: 'item_tea_ladle',
+      group: g,
+      proxyMesh: proxy,
+      holdLocalOffset: new THREE.Vector3(0.28, -0.22, -0.46),
+      holdLocalEuler: new THREE.Euler(0.32, -0.25, 0.12),
+    });
+  }
+
+  // (D) Chilled Farm Milk Bottle ('item_milk_can') inside Dairy Refrigerator
   {
     const g = new THREE.Group();
     const canMat = cloneForHighlight(steelMat);
@@ -1856,7 +1666,7 @@ export function buildChaiShopWorld(
     });
   }
 
-  // (E) Green Cardamom Jar ('item_spice_jar') inside Teak Spice Cabinet -> `cardamom_pods.glb` inside crystal jar
+  // (E) Green Cardamom Jar ('item_spice_jar') inside Teak Spice Cabinet
   {
     const g = new THREE.Group();
     const spiceMat = cloneForHighlight(
@@ -1891,7 +1701,7 @@ export function buildChaiShopWorld(
     });
   }
 
-  // (F) Whole Chai Masala Bowl ('item_masala_box') inside Teak Spice Cabinet -> `masala_bowl.glb`
+  // (F) Whole Chai Masala Bowl ('item_masala_box') inside Teak Spice Cabinet
   {
     const g = new THREE.Group();
     const masalaMat = cloneForHighlight(
@@ -1927,31 +1737,30 @@ export function buildChaiShopWorld(
   }
 
   // =========================================================================
-  // 7. PHASE 1 PRESERVED STATIONS (PANTRY -> `wooden_shelf.glb` + packets/jars, LEDGER DESK, CLOCK, MENU)
+  // 7. REAR PREP BENCH STATIONS (SPICE PANTRY RACK, KHATA LEDGER, CLOCK & MENU)
   // =========================================================================
+  const pantryX = -4.75;
+  const pantryZ = -4.65;
   const pantryGroup = new THREE.Group();
   pantryGroup.name = 'ShopPantry';
   pantryGroupRef = pantryGroup;
-  pantryGroup.position.set(-4.88, 0, -2.2);
+  pantryGroup.position.set(pantryX, BENCH_Y, pantryZ);
   pantryGroup.userData.noMerge = true;
   const pantryTeakMat = cloneForHighlight(teakMat);
-  const pantryFallbackMeshes: THREE.Object3D[] = [];
-  const pantryBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 2.25, 2.3)), darkTeakMat);
-  pantryBack.position.set(-0.26, 1.125, 0);
-  const pantryLeft = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 2.25, 0.08)), pantryTeakMat);
-  pantryLeft.position.set(0, 1.125, -1.12);
+  const pantryBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.88, 0.05)), darkTeakMat);
+  pantryBack.position.set(0, 0.44, -0.22);
+  const pantryLeft = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.88, 0.44)), pantryTeakMat);
+  pantryLeft.position.set(-0.56, 0.44, 0);
   const pantryRight = pantryLeft.clone();
-  pantryRight.position.z = 1.12;
-  const pantryCrown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.66, 0.1, 2.42)), darkTeakMat);
-  pantryCrown.position.set(0.02, 2.28, 0);
+  pantryRight.position.x = 0.56;
+  const pantryCrown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.24, 0.06, 0.48)), darkTeakMat);
+  pantryCrown.position.set(0, 0.9, 0);
   pantryGroup.add(pantryBack, pantryLeft, pantryRight, pantryCrown);
-  pantryFallbackMeshes.push(pantryBack, pantryLeft, pantryRight, pantryCrown);
 
-  for (const sy of [0.12, 0.68, 1.24, 1.78]) {
-    const shelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.54, 0.05, 2.22)), pantryTeakMat);
+  for (const sy of [0.04, 0.46]) {
+    const shelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.12, 0.04, 0.42)), pantryTeakMat);
     shelf.position.set(0, sy, 0);
     pantryGroup.add(shelf);
-    pantryFallbackMeshes.push(shelf);
   }
 
   const jarColors = [0x5c3317, 0xc9a66b, 0x6f8f54, 0x3b2416, 0xb85d38, 0xe0b564];
@@ -1963,114 +1772,61 @@ export function buildChaiShopWorld(
     'chai_masala',
     'badam_mix',
   ];
-  const jarGlbKeys: ModelKey[] = [
-    'tea_jar',
-    'sugar_jar',
-    'cardamom_pods',
-    'tea_packet',
-    'masala_bowl',
-    'sugar_packet',
-  ];
-  const jarGeo = trackGeo(new THREE.CylinderGeometry(0.092, 0.092, 0.23, 14));
-  const lidGeo = trackGeo(new THREE.CylinderGeometry(0.098, 0.098, 0.034, 14));
-  const pantryHighlightMeshes: THREE.Mesh[] = [pantryLeft];
+  const jarGeo = trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 0.16, 12));
+  const lidGeo = trackGeo(new THREE.CylinderGeometry(0.07, 0.07, 0.025, 12));
+  const pantryHighlightMeshes: THREE.Mesh[] = [pantryLeft, pantryRight];
   for (let i = 0; i < 6; i++) {
-    const row = i < 3 ? 1.24 : 1.78;
-    const zOff = -0.72 + (i % 3) * 0.72;
+    const row = i < 3 ? 0.06 : 0.48;
+    const xOff = -0.34 + (i % 3) * 0.34;
     const content = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.078, 0.078, 0.17, 12)),
+      trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.12, 10)),
       trackMat(new THREE.MeshStandardMaterial({ color: jarColors[i], roughness: 0.78 })),
     );
-    content.position.set(0.04, row + 0.12, zOff);
+    content.position.set(xOff, row + 0.08, 0.04);
     const jar = new THREE.Mesh(jarGeo, jarGlassMat);
-    jar.position.set(0.04, row + 0.14, zOff);
+    jar.position.set(xOff, row + 0.1, 0.04);
     const lid = new THREE.Mesh(lidGeo, brassMat);
-    lid.position.set(0.04, row + 0.27, zOff);
+    lid.position.set(xOff, row + 0.19, 0.04);
     pantryGroup.add(content, jar, lid);
-
-    const stockHolder = new THREE.Group();
-    stockHolder.position.set(0.06, row + 0.03, zOff);
-    pantryGroup.add(stockHolder);
-    const itemKey = jarGlbKeys[i];
-    if (!isSoftwareGl || itemKey === 'tea_packet' || itemKey === 'sugar_packet') {
-      const visualFallback: THREE.Mesh | null = null;
-      mountReplacementGlb(
-        itemKey,
-        stockHolder,
-        itemKey === 'tea_packet' || itemKey === 'sugar_packet' ? { targetHeight: 0.24 } : { targetMaxDim: 0.22 },
-        [content, jar, lid],
-        undefined,
-        [0, 0, 0],
-        Math.PI / 2,
-        (inst) => {
-          shelfStockVisuals.push({
-            ingredientId: jarIngredientIds[i],
-            mesh: inst,
-            baseY: 0,
-            halfHeight: 0,
-          });
-        },
-      );
-      void visualFallback;
-    } else {
-      shelfStockVisuals.push({
-        ingredientId: jarIngredientIds[i],
-        mesh: content,
-        baseY: row + 0.035,
-        halfHeight: 0.085,
-      });
-    }
+    shelfStockVisuals.push({
+      ingredientId: jarIngredientIds[i],
+      mesh: content,
+      baseY: row + 0.02,
+      halfHeight: 0.06,
+    });
   }
 
-  // Upgrade wooden pantry shelves with prebuilt `wooden_shelf.glb` racks
-  for (const sz of isSoftwareGl ? [0] : [-0.62, 0.62]) {
-    mountReplacementGlb(
-      'wooden_shelf',
-      pantryGroup,
-      { targetHeight: 2.15 },
-      pantryFallbackMeshes,
-      pantryHighlightMeshes,
-      [-0.08, 0, sz],
-      Math.PI / 2,
-      (inst) => {
-        if (isSoftwareGl) inst.scale.x *= 1.48;
-      },
-    );
-  }
-
-  // Lower Shelf Bulk Water Drum & Terracotta Packaging Stack (scale with water & clay_kulhad stock)
+  // Bulk Water Can & Kulhad Carton stored under rear kitchen prep bench
   const waterDrum = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.36, 14)),
     trackMat(new THREE.MeshStandardMaterial({ color: 0x3e8fb5, roughness: 0.35 })),
   );
-  waterDrum.position.set(0.04, 0.88, -0.58);
+  waterDrum.position.set(-0.3, -0.78, 0.04);
   shelfStockVisuals.push({
     ingredientId: 'water',
     mesh: waterDrum,
-    baseY: 0.7,
+    baseY: -0.96,
     halfHeight: 0.18,
   });
 
   const kulhadCarton = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.36, 0.32, 0.56)),
+    trackGeo(new THREE.BoxGeometry(0.38, 0.32, 0.38)),
     trackMat(new THREE.MeshStandardMaterial({ color: 0xb0683c, roughness: 0.85 })),
   );
-  kulhadCarton.position.set(0.04, 0.86, 0.48);
+  kulhadCarton.position.set(0.28, -0.8, 0.04);
   shelfStockVisuals.push({
     ingredientId: 'clay_kulhad',
     mesh: kulhadCarton,
-    baseY: 0.7,
+    baseY: -0.96,
     halfHeight: 0.16,
   });
   pantryGroup.add(waterDrum, kulhadCarton);
 
   enableShadow(pantryGroup, false, true);
   root.add(pantryGroup);
-  addContactShadow(-4.88, -2.2, 0.55, 1.32);
-  colliders.push({ minX: -5.38, maxX: -4.4, minZ: -3.45, maxZ: -0.95 });
 
-  const pantryProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.85, 2.2, 2.3)), proxyMat);
-  pantryProxy.position.set(-4.82, 1.22, -2.2);
+  const pantryProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.22, 0.96, 0.56)), proxyMat);
+  pantryProxy.position.set(pantryX, BENCH_Y + 0.48, pantryZ);
   root.add(pantryProxy);
   registerInteractable(
     'panel:pantry',
@@ -2081,159 +1837,54 @@ export function buildChaiShopWorld(
       subtitle: 'IInventoryService · Bulk Restock',
     },
     pantryProxy,
-    [-4.3, 0.025, -2.2],
-    0.58,
+    [pantryX, FLOOR_Y + 0.025, -4.0],
+    0.52,
     pantryHighlightMeshes,
   );
 
-  // Cash Ledger Desk
+  // Cash Box & Khata Ledger Desk on Rear Prep Bench (right of Spice Cabinet, clear of Fridge)
+  const ledgerX = -2.56;
+  const ledgerZ = -4.6;
   const ledgerGroup = new THREE.Group();
-  ledgerGroup.position.set(4.65, 0, -1.2);
-  const deskMat = cloneForHighlight(teakMat);
-  const deskBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.88, 0.94, 1.56)), deskMat);
-  deskBody.position.y = 0.47;
-  const deskTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.98, 0.06, 1.66)), darkTeakMat);
-  deskTop.position.y = 0.97;
-  const cashBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.36, 0.16, 0.46)), brassMat);
-  cashBox.position.set(0.06, 1.08, -0.32);
+  ledgerGroup.position.set(ledgerX, BENCH_Y, ledgerZ);
+  const deskMat = cloneForHighlight(darkTeakMat);
+  const deskPad = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.76, 0.04, 0.54)), deskMat);
+  deskPad.position.y = 0.02;
+  const cashBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.3, 0.14, 0.32)), brassMat);
+  cashBox.position.set(0.14, 0.11, -0.06);
   const khataBook = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.34, 0.04, 0.42)),
+    trackGeo(new THREE.BoxGeometry(0.28, 0.04, 0.34)),
     trackMat(new THREE.MeshStandardMaterial({ color: 0x8a2420, roughness: 0.72 })),
   );
-  khataBook.position.set(-0.08, 1.02, 0.25);
+  khataBook.position.set(-0.18, 0.06, 0.06);
   khataBook.rotation.y = 0.14;
-  const bellBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.06, 0.02, 14)), castIronMat);
-  bellBase.position.set(-0.24, 1.01, -0.45);
-  const bellDome = new THREE.Mesh(
-    trackGeo(new THREE.SphereGeometry(0.05, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2)),
-    brassMat,
-  );
-  bellDome.position.set(-0.24, 1.02, -0.45);
-  const vilakkuBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.03, 0.075, 0.26, 12)), brassMat);
-  vilakkuBase.position.set(0.18, 1.13, 0.54);
+  const vilakkuBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.03, 0.065, 0.22, 12)), brassMat);
+  vilakkuBase.position.set(0.24, 0.15, 0.16);
   const vilakkuFlame = new THREE.Mesh(
-    trackGeo(new THREE.ConeGeometry(0.022, 0.065, 8)),
+    trackGeo(new THREE.ConeGeometry(0.02, 0.06, 8)),
     trackMat(new THREE.MeshBasicMaterial({ color: 0xffc857 })),
   );
-  vilakkuFlame.position.set(0.18, 1.3, 0.54);
-  ledgerGroup.add(deskBody, deskTop, cashBox, khataBook, bellBase, bellDome, vilakkuBase, vilakkuFlame);
+  vilakkuFlame.position.set(0.24, 0.29, 0.16);
+  ledgerGroup.add(deskPad, cashBox, khataBook, vilakkuBase, vilakkuFlame);
   enableShadow(ledgerGroup, true, true);
   root.add(ledgerGroup);
-  addContactShadow(4.65, -1.2, 0.65, 0.98);
-  colliders.push({ minX: 4.05, maxX: 5.3, minZ: -2.1, maxZ: -0.3 });
 
-  // Real Indian Rupee Cash Bundle Pack on the Cash Ledger Desk
   whenModelReady('rupees', () => {
     const rupeeStack = assets!.instantiateStaticModel('rupees', {
-      targetMaxDim: 0.24,
+      targetMaxDim: 0.2,
       rotationY: 0.32,
       castShadow: !isSoftwareGl,
       receiveShadow: true,
     });
     if (rupeeStack) {
-      rupeeStack.position.set(4.83, 1.0, -1.18);
+      rupeeStack.position.set(ledgerX - 0.12, BENCH_Y + 0.06, ledgerZ - 0.08);
       staticGlbMount.add(rupeeStack);
       scheduleRebatchStatic();
     }
   });
 
-  // Real Stocked Commercial Cold-Drink Fridge (Coke, Pepsi, Sprite) + Tapri Snack Rack (Parle-G, Dark Fantasy, Maggi, Wafers)
-  {
-    const coldFridgeMount = new THREE.Group();
-    coldFridgeMount.position.set(4.78, 0, 0.65);
-    coldFridgeMount.userData.noMerge = true;
-    root.add(coldFridgeMount);
-    addContactShadow(4.78, 0.65, 0.55, 0.55);
-    colliders.push({ minX: 4.18, maxX: 5.35, minZ: 0.12, maxZ: 1.18 });
-    whenModelReady('fridge', () => {
-      const fModel = assets!.instantiateStaticModel('fridge', {
-        targetHeight: 1.94,
-        rotationY: -Math.PI / 2,
-        castShadow: true,
-        receiveShadow: true,
-      });
-      if (fModel) {
-        fModel.traverse((obj) => {
-          const m = (obj as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-          if (m && m.name === 'Material.001') {
-            m.transparent = true;
-            m.opacity = 0.24;
-            m.roughness = 0.12;
-            m.depthWrite = false;
-          }
-        });
-        coldFridgeMount.add(fModel);
-      }
-    });
-
-    // Prebuilt 3D Tapri Bakery & Snack Display on Countertop (`biscuit_jar`, `rusk_jar`, `bread_loaf`, `parle_g_pack`)
-    const snackStand = new THREE.Group();
-    snackStand.name = 'ShopSnackStand';
-    snackStand.position.set(1.86, 0.97, -1.26);
-    const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.68, 8)), steelMat);
-    pole.position.y = 0.34;
-    const basePlate = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.1, 0.11, 0.02, 12)), castIronMat);
-    basePlate.position.y = 0.01;
-    snackStand.add(pole, basePlate);
-
-    const pouchSpecs: { file: string; y: number; rotY: number; w: number; h: number }[] = [
-      { file: '/models/textures/products/parle_g.jpg', y: 0.56, rotY: 0.12, w: 0.14, h: 0.18 },
-      { file: '/models/textures/products/dark_fantasy.jpg', y: 0.36, rotY: -0.08, w: 0.15, h: 0.14 },
-      { file: '/models/textures/products/maggi.jpg', y: 0.17, rotY: 0.16, w: 0.15, h: 0.17 },
-    ];
-    const fallbackPouches: THREE.Object3D[] = [pole, basePlate];
-    for (const ps of pouchSpecs) {
-      const pTex = assets?.loadTexture(ps.file, true) ?? null;
-      const pouch = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(ps.w, ps.h, 0.042)),
-        trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: pTex, roughness: 0.42 })),
-      );
-      pouch.position.set(0, ps.y, 0.032);
-      pouch.rotation.y = ps.rotY;
-      snackStand.add(pouch);
-      fallbackPouches.push(pouch);
-    }
-    enableShadow(snackStand, false, true);
-    staticGlbMount.add(snackStand);
-
-    const counterDisplay = new THREE.Group();
-    counterDisplay.name = 'ShopCounterDisplay';
-    counterDisplay.position.set(0, 0.97, 0);
-    staticGlbMount.add(counterDisplay);
-    mountReplacementGlb('parle_g_pack', snackStand, { targetMaxDim: 0.19 }, fallbackPouches, undefined, [-0.04, 0, -0.02], 0.25);
-    mountReplacementGlb('biscuit_jar', counterDisplay, { targetHeight: 0.24 }, [], undefined, [1.42, 0, -2.08], 0.15);
-    mountReplacementGlb('rusk_jar', counterDisplay, { targetHeight: 0.25 }, [], undefined, [1.68, 0, -2.08], -0.2);
-    mountReplacementGlb('bread_loaf', counterDisplay, { targetMaxDim: 0.24 }, [], undefined, [1.86, 0, -1.84], 0.35);
-
-    // Extra counter display `metal_rack.glb` against back-right wall (clear of cabinet & ledger desk)
-    mountReplacementGlb('metal_rack', staticGlbMount, { targetHeight: 1.55 }, [], undefined, [4.45, 0, -4.2], 0, (inst) => {
-      inst.name = 'ShopCounterMetalRack';
-    });
-    colliders.push({ minX: 3.7, maxX: 5.2, minZ: -4.55, maxZ: -3.85 });
-
-    // Real-World Sized Individual Packaged Wafers / Chips Bags on counter right edge
-    whenModelReady('wafers', () => {
-      const bagParts = assets!.instantiateNormalizedParts('wafers', 3, 0.26);
-      bagParts.forEach((bag, idx) => {
-        bag.position.set(1.52 + idx * 0.14, 0.97, -1.32);
-        bag.rotation.y = (idx - 1) * 0.22;
-        root.add(bag);
-      });
-    });
-
-    // Fortune Refined Oil Pouch on Pantry Lower Shelf
-    const fortuneTex = assets?.loadTexture('/models/textures/products/fortune_oil.jpg', true) ?? null;
-    const fortunePack = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.18, 0.28, 0.07)),
-      trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, map: fortuneTex, roughness: 0.38 })),
-    );
-    fortunePack.position.set(-4.84, 0.85, -2.2);
-    fortunePack.rotation.y = Math.PI / 2;
-    root.add(fortunePack);
-  }
-
-  const ledgerProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.05, 1.35, 1.65)), proxyMat);
-  ledgerProxy.position.set(4.62, 1.05, -1.2);
+  const ledgerProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.84, 0.45, 0.62)), proxyMat);
+  ledgerProxy.position.set(ledgerX, BENCH_Y + 0.22, ledgerZ);
   root.add(ledgerProxy);
   registerInteractable(
     'panel:ledger',
@@ -2244,39 +1895,70 @@ export function buildChaiShopWorld(
       subtitle: 'IEconomyService · Finances & Rank',
     },
     ledgerProxy,
-    [3.95, 0.025, -1.2],
-    0.56,
-    [deskBody],
+    [ledgerX, FLOOR_Y + 0.025, -4.0],
+    0.48,
+    [deskPad],
   );
 
-  // Live Analog Wall Clock
-  const clockGroup = new THREE.Group();
-  clockGroup.position.set(-2.35, 2.65, -4.7);
-  const clockRimMat = cloneForHighlight(brassMat);
-  const clockRim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.32, 0.036, 12, 28)), clockRimMat);
-  const clockFace = new THREE.Mesh(
-    trackGeo(new THREE.CircleGeometry(0.3, 24)),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0xd6cab3, roughness: 0.75 })),
+  // Tapri Bakery & Snacks display grounded cleanly atop East Booth Bar (node#311 top y=0.825, z=-4.52)
+  const counterDisplay = new THREE.Group();
+  counterDisplay.name = 'ShopCounterDisplay';
+  counterDisplay.position.set(0, 0.825, 0);
+  const boothCloth = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(1.75, 0.012, 0.44)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x9b2d22, roughness: 0.88 })),
   );
-  clockFace.position.z = 0.01;
+  boothCloth.position.set(2.85, 0.006, -4.52);
+  counterDisplay.add(boothCloth);
+  staticGlbMount.add(counterDisplay);
+  mountReplacementGlb('biscuit_jar', counterDisplay, { targetHeight: 0.24 }, [], undefined, [2.2, 0.012, -4.52], 0.15);
+  mountReplacementGlb('rusk_jar', counterDisplay, { targetHeight: 0.25 }, [], undefined, [2.6, 0.012, -4.52], -0.2);
+  mountReplacementGlb('bread_loaf', counterDisplay, { targetMaxDim: 0.24 }, [], undefined, [3.05, 0.012, -4.52], 0.35);
+  mountReplacementGlb('parle_g_pack', counterDisplay, { targetMaxDim: 0.2 }, [], undefined, [3.48, 0.012, -4.52], 0.2);
+
+  // Live Analog Wall Clock mounted on clean transom above rear kitchen doorway (clear of menu boards)
+  const clockGroup = new THREE.Group();
+  clockGroup.position.set(-0.07, 3.32, -4.98);
+  const clockBacking = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.03, 24)),
+    darkTeakMat,
+  );
+  clockBacking.rotation.x = Math.PI / 2;
+  clockBacking.position.z = -0.02;
+  const clockRimMat = cloneForHighlight(brassMat);
+  const clockRim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.3, 0.032, 12, 28)), clockRimMat);
+  clockRim.position.z = 0.015;
+  const clockFace = new THREE.Mesh(
+    trackGeo(new THREE.CircleGeometry(0.285, 24)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xf4ecd8, roughness: 0.78 })),
+  );
+  clockFace.position.z = 0.008;
+  const markerGeo = trackGeo(new THREE.BoxGeometry(0.018, 0.04, 0.008));
+  for (let m = 0; m < 12; m++) {
+    const ang = (m / 12) * Math.PI * 2;
+    const mark = new THREE.Mesh(markerGeo, m % 3 === 0 ? castIronMat : brassMat);
+    mark.position.set(Math.sin(ang) * 0.235, Math.cos(ang) * 0.235, 0.016);
+    mark.rotation.z = -ang;
+    clockGroup.add(mark);
+  }
   const clockHourHand = new THREE.Group();
-  clockHourHand.position.z = 0.032;
-  const hourBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.024, 0.16, 0.01)), castIronMat);
-  hourBar.position.y = 0.065;
+  clockHourHand.position.z = 0.028;
+  const hourBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.022, 0.145, 0.01)), castIronMat);
+  hourBar.position.y = 0.058;
   clockHourHand.add(hourBar);
   const clockMinuteHand = new THREE.Group();
-  clockMinuteHand.position.z = 0.04;
-  const minBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.016, 0.23, 0.01)), castIronMat);
-  minBar.position.y = 0.095;
+  clockMinuteHand.position.z = 0.038;
+  const minBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.015, 0.205, 0.01)), castIronMat);
+  minBar.position.y = 0.086;
   clockMinuteHand.add(minBar);
-  const clockPin = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.03, 10)), brassMat);
+  const clockPin = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.026, 10)), brassMat);
   clockPin.rotation.x = Math.PI / 2;
-  clockPin.position.z = 0.042;
-  clockGroup.add(clockRim, clockFace, clockHourHand, clockMinuteHand, clockPin);
+  clockPin.position.z = 0.044;
+  clockGroup.add(clockBacking, clockRim, clockFace, clockHourHand, clockMinuteHand, clockPin);
   root.add(clockGroup);
 
-  const clockProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.95, 0.55)), proxyMat);
-  clockProxy.position.set(-2.35, 2.65, -4.52);
+  const clockProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.85, 0.85, 0.45)), proxyMat);
+  clockProxy.position.set(-0.07, 3.32, -4.82);
   root.add(clockProxy);
   registerInteractable(
     'panel:clock',
@@ -2287,35 +1969,59 @@ export function buildChaiShopWorld(
       subtitle: 'GameTimeManager · Speed & End Shift',
     },
     clockProxy,
-    [-2.35, 0.025, -4.0],
+    [-0.07, FLOOR_Y + 0.025, -4.1],
     0.46,
     [clockRim],
   );
 
-  // Coimbatore Menu Chalkboard
-  const menuGroup = new THREE.Group();
-  menuGroup.position.set(0.35, 2.48, -4.7);
-  const menuMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xd4cec2,
-      map: textures.chalkboardColor,
-      roughness: 0.88,
-      metalness: 0.01,
-    }),
-  );
-  const menuBoard = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.3, 1.42, 0.06)), [
-    darkTeakMat,
-    darkTeakMat,
-    darkTeakMat,
-    darkTeakMat,
-    menuMat,
-    darkTeakMat,
-  ]);
-  menuGroup.add(menuBoard);
-  root.add(menuGroup);
+  // Coimbatore Cutting-Chai Steel Glass Carrying Crate (`Tea Koodu`) + Vintage Kadai Radio + Wall Art
+  {
+    const koodu = new THREE.Group();
+    koodu.position.set(-2.72, COUNTER_Y, 0.09);
+    const frameMat = steelMat;
+    const baseTray = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.018, 0.17)), frameMat);
+    baseTray.position.y = 0.009;
+    const postGeo = trackGeo(new THREE.CylinderGeometry(0.005, 0.005, 0.16, 6));
+    for (const [px, pz] of [[-0.11, -0.075], [0.11, -0.075], [-0.11, 0.075], [0.11, 0.075]]) {
+      const p = new THREE.Mesh(postGeo, frameMat);
+      p.position.set(px, 0.088, pz);
+      koodu.add(p);
+    }
+    const arch = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.11, 0.006, 6, 14, Math.PI)), frameMat);
+    arch.position.set(0, 0.17, 0);
+    const miniGlassGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.022, 0.088, 10));
+    for (const [gx, gz] of [[-0.055, -0.032], [0.055, -0.032], [-0.055, 0.032], [0.055, 0.032]]) {
+      const gl = new THREE.Mesh(miniGlassGeo, jarGlassMat);
+      gl.position.set(gx, 0.056, gz);
+      koodu.add(gl);
+    }
+    koodu.add(baseTray, arch);
+    root.add(koodu);
 
-  const menuProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 1.5, 0.55)), proxyMat);
-  menuProxy.position.set(0.35, 2.48, -4.52);
+    // Vintage wooden transistor radio humming on left rear bench beside Pantry
+    const radio = new THREE.Group();
+    radio.position.set(-5.78, BENCH_Y, -4.64);
+    const radioCase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.2, 0.15)), darkTeakMat);
+    radioCase.position.y = 0.1;
+    const radioGrille = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.19, 0.13, 0.015)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0xc2a87a, roughness: 0.88 })),
+    );
+    radioGrille.position.set(-0.04, 0.1, 0.076);
+    const dial = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.02, 10)), brassMat);
+    dial.rotation.x = Math.PI / 2;
+    dial.position.set(0.095, 0.12, 0.078);
+    const antenna = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.003, 0.005, 0.28, 6)), steelMat);
+    antenna.rotation.z = -0.22;
+    antenna.position.set(-0.11, 0.32, -0.03);
+    radio.add(radioCase, radioGrille, dial, antenna);
+    enableShadow(radio, false, true);
+    root.add(radio);
+  }
+
+  // Interactive raycast proxy mapped over the GLB's baked CHAI ADDA / FRESH BITES / COLD DRINKS menu boards
+  const menuProxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.7, 1.52, 0.34)), proxyMat);
+  menuProxy.position.set(-3.72, 2.73, -4.86);
   root.add(menuProxy);
   registerInteractable(
     'panel:menu',
@@ -2326,92 +2032,14 @@ export function buildChaiShopWorld(
       subtitle: 'RecipeData ScriptableObjects',
     },
     menuProxy,
-    [0.35, 0.025, -3.95],
-    0.6,
+    [-3.72, FLOOR_Y + 0.025, -3.9],
+    0.58,
     [],
   );
 
   // =========================================================================
-  // 8. CUSTOMER SEATING & OUTDOOR COIMBATORE STREET SCENERY
+  // 8. OUTDOOR COCONUT PALMS & VERANDA LAMP POST
   // =========================================================================
-  const buildCafeTable = (x: number, z: number) => {
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const pedestal = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.06, 0.72, 10)), castIronMat);
-    pedestal.position.y = 0.36;
-    const foot = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.26, 0.04, 14)), castIronMat);
-    foot.position.y = 0.02;
-    const top = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 0.036, 20)), steelMat);
-    top.position.y = 0.74;
-    const davara = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.052, 0.042, 0.036, 12)), brassMat);
-    davara.position.set(0.08, 0.775, 0.04);
-    const tumbler = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.028, 0.085, 12)), brassMat);
-    tumbler.position.set(0.08, 0.815, 0.04);
-    g.add(pedestal, foot, top, davara, tumbler);
-    enableShadow(g, true, true);
-    root.add(g);
-    addContactShadow(x, z, 0.85, 0.65);
-    // Exact footprint of pluta_table (1.8m x 1.3m) so chairs never clip walls/fridges
-    colliders.push({ minX: x - 0.88, maxX: x + 0.88, minZ: z - 0.65, maxZ: z + 0.65 });
-
-    // Low-poly teak & brass chairs flanking the cafe table (replaces heavy 149k-tri pluta_table GLB)
-    const chairSeatGeo = trackGeo(new THREE.BoxGeometry(0.38, 0.04, 0.38));
-    const chairBackGeo = trackGeo(new THREE.BoxGeometry(0.38, 0.36, 0.04));
-    const chairLegGeo = trackGeo(new THREE.CylinderGeometry(0.018, 0.016, 0.44, 6));
-    for (const side of [-1, 1]) {
-      const chair = new THREE.Group();
-      chair.position.set(side * 0.62, 0, 0);
-      chair.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-      const cSeat = new THREE.Mesh(chairSeatGeo, teakMat);
-      cSeat.position.y = 0.44;
-      const cBack = new THREE.Mesh(chairBackGeo, teakMat);
-      cBack.position.set(0, 0.64, -0.17);
-      for (const [lx, lz] of [
-        [-0.15, -0.15],
-        [0.15, -0.15],
-        [-0.15, 0.15],
-        [0.15, 0.15],
-      ]) {
-        const leg = new THREE.Mesh(chairLegGeo, castIronMat);
-        leg.position.set(lx, 0.22, lz);
-        chair.add(leg);
-      }
-      chair.add(cSeat, cBack);
-      enableShadow(chair, true, true);
-      g.add(chair);
-    }
-  };
-  buildCafeTable(-3.35, 2.05);
-  buildCafeTable(3.35, 2.05);
-
-  const benchGroup = new THREE.Group();
-  benchGroup.position.set(-2.2, -0.02, 5.0);
-  const seat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 0.07, 0.44)), teakMat);
-  seat.position.y = 0.45;
-  const backrest = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 0.26, 0.05)), teakMat);
-  backrest.position.set(0, 0.78, -0.2);
-  for (const bx of [-0.72, 0.72]) {
-    const leg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.44, 0.38)), darkTeakMat);
-    leg.position.set(bx, 0.22, 0);
-    benchGroup.add(leg);
-  }
-  benchGroup.add(seat, backrest);
-  enableShadow(benchGroup, true, true);
-  root.add(benchGroup);
-  addContactShadow(-2.2, 5.0, 1.0, 0.35, -0.01);
-  colliders.push({ minX: -3.12, maxX: -1.28, minZ: 4.74, maxZ: 5.28 });
-
-  // Rear neighborhood garden wall & neem-shaded back lane backdrop (behind enlarged shop & neighbors)
-  const rearCompoundMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xbda588, roughness: 0.9 }),
-  );
-  const rearCompoundWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(58, 2.2, 0.28)), rearCompoundMat);
-  rearCompoundWall.position.set(0, 0.95, -13.2);
-  root.add(rearCompoundWall);
-  const rearCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(58.2, 0.14, 0.36)), terracottaMat);
-  rearCap.position.set(0, 2.1, -13.2);
-  root.add(rearCap);
-
   const trunkMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x6f5742,
@@ -2425,10 +2053,10 @@ export function buildChaiShopWorld(
   const frondBrightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x458044, roughness: 0.62, side: THREE.DoubleSide }));
   const coconutMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x4e7b31, roughness: 0.56 }));
   const palmPositions: [number, number, number][] = [
-    [-10.1, 6.2, 1.0],
-    [10.1, 6.2, 0.98],
-    [-8.2, -10.0, 1.04],
-    [8.2, -10.0, 0.96],
+    [-11.2, 6.2, 1.0],
+    [11.2, 6.2, 0.98],
+    [-9.5, -10.2, 1.04],
+    [9.5, -10.2, 0.96],
   ];
   const palmBaseSegGeo = trackGeo(new THREE.CylinderGeometry(0.19, 0.25, 1.8, 10));
   const palmMidSegGeo = trackGeo(new THREE.CylinderGeometry(0.15, 0.19, 1.8, 10));
@@ -2445,7 +2073,6 @@ export function buildChaiShopWorld(
     palm.scale.setScalar(sc);
     palm.rotation.y = pIdx * 1.1;
 
-    // Gentle organic South Indian coconut trunk curvature (3 tapered segments + bark rings)
     const seg1 = new THREE.Mesh(palmBaseSegGeo, trunkMat);
     seg1.position.set(0, 0.9, 0);
     seg1.rotation.z = 0.04;
@@ -2466,14 +2093,12 @@ export function buildChaiShopWorld(
 
     const crown = new THREE.Group();
     crown.position.set(-0.2, 5.18, 0);
-    // Tender green coconut cluster nestled under the fronds
     for (let c = 0; c < 5; c++) {
       const cAng = (c / 5) * Math.PI * 2;
       const nut = new THREE.Mesh(coconutGeo, coconutMat);
       nut.position.set(Math.cos(cAng) * 0.16, -0.14 - (c % 2) * 0.06, Math.sin(cAng) * 0.16);
       crown.add(nut);
     }
-    // 10 gracefully arching multi-segment coconut fronds
     for (let f = 0; f < 10; f++) {
       const ang = (f / 10) * Math.PI * 2 + (f % 2) * 0.14;
       const lift = f % 2 === 0 ? 0.34 : 0.08;
@@ -2495,7 +2120,7 @@ export function buildChaiShopWorld(
   }
 
   const streetLamp = new THREE.Group();
-  streetLamp.position.set(10.1, -0.04, 5.2);
+  streetLamp.position.set(10.8, -0.04, 5.2);
   const slPole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.09, 4.4, 8)), castIronMat);
   slPole.position.y = 2.2;
   const slArm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.06, 0.06)), castIronMat);
@@ -2513,7 +2138,7 @@ export function buildChaiShopWorld(
   slHead.position.set(-0.84, 4.24, 0);
   streetLamp.add(slPole, slArm, slHead);
   root.add(streetLamp);
-  colliders.push({ minX: 9.95, maxX: 10.25, minZ: 5.05, maxZ: 5.35 });
+  colliders.push({ minX: 10.65, maxX: 10.95, minZ: 5.05, maxZ: 5.35 });
 
   // =========================================================================
   // 9. COMPOSITE 3D COIMBATORE GOODS DELIVERY AUTO-RICKSHAW (PHASE 5)
@@ -2543,7 +2168,6 @@ export function buildChaiShopWorld(
 
   const chassis = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.65, 0.22, 1.32)), castIronMat);
   chassis.position.set(0, 0.34, 0);
-  // Front driver cab (+X forward)
   const cabLower = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 0.68, 1.24)), autoYellowMat);
   cabLower.position.set(0.86, 0.78, 0);
   const cabRoof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.02, 0.12, 1.26)), autoGreenMat);
@@ -2557,7 +2181,6 @@ export function buildChaiShopWorld(
   headlamp.rotation.z = Math.PI / 2;
   headlamp.position.set(1.36, 0.76, 0);
 
-  // Rear Wholesale Cargo Bay with Milk Cans & Spice Sacks
   const cargoBed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.58, 0.66, 1.3)), autoGreenMat);
   cargoBed.position.set(-0.54, 0.78, 0);
   const cargoFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.54, 0.08, 1.28)), autoYellowMat);
@@ -2589,7 +2212,6 @@ export function buildChaiShopWorld(
     cargoCrate,
   );
 
-  // 3 Wheels (1 front center, 2 rear axle)
   const wheelGeo = trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.16, 16));
   wheelGeo.rotateX(Math.PI / 2);
   const wheelCoords: [number, number, number][] = [
@@ -2610,39 +2232,34 @@ export function buildChaiShopWorld(
   enableShadow(deliveryGroup, true, true);
   root.add(deliveryGroup);
 
-  // Local +Z-forward sub-group aligned to +X driving direction for real 3D auto-rickshaw + seated NPC driver
   const deliveryCabGroup = new THREE.Group();
   deliveryCabGroup.rotation.y = Math.PI / 2;
   deliveryGroup.add(deliveryCabGroup);
 
-  // Seated fallback driver (shown until rigged character GLB finishes streaming)
   const fallbackDriver = new THREE.Group();
   const driverShirtMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x355c7d, roughness: 0.78 }));
   const driverSkinMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x9b6440, roughness: 0.72 }));
   const dTorso = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.44, 0.2)), driverShirtMat);
-  dTorso.position.set(0, 0.86, 0.2);
-  const dHead = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.11, 10, 10)), driverSkinMat);
-  dHead.position.set(0, 1.2, 0.22);
+  dTorso.position.set(0.86, 1.08, 0);
+  const dHead = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.12, 10, 10)), driverSkinMat);
+  dHead.position.set(0.86, 1.44, 0);
   fallbackDriver.add(dTorso, dHead);
-  deliveryCabGroup.add(fallbackDriver);
+  deliveryGroup.add(fallbackDriver);
 
-  // Upgrade wholesale delivery vehicle with real 3D Indian Auto-Rickshaw (facing +Z inside deliveryCabGroup -> +X world)
   whenModelReady('autorikshaw', () => {
     const realAuto = assets!.instantiateStaticModel('autorikshaw', {
-      targetHeight: 1.72,
-      rotationY: VEHICLE_MODEL_FORWARD_YAW.autorikshaw,
+      targetMaxDim: 3.15,
       castShadow: !isSoftwareGl,
       receiveShadow: true,
     });
     if (realAuto) {
-      for (const child of [...deliveryGroup.children]) {
-        if (child !== deliveryCabGroup) child.visible = false;
+      for (const c of [chassis, cabLower, cabRoof, windshield, bumper, headlamp, cargoBed, cargoFrame, ...deliveryWheels]) {
+        c.visible = false;
       }
       deliveryCabGroup.add(realAuto);
     }
   });
 
-  // Mount real rigged Indian driver seated cleanly on the auto-rickshaw driver bench
   whenModelReady('man_kurta_2', () => {
     const driverChar = assets!.instantiateCharacter('man_kurta_2', 1.64, true);
     if (driverChar) {
@@ -2658,34 +2275,7 @@ export function buildChaiShopWorld(
     wheels: deliveryWheels,
   };
 
-  // Build Expanded Multi-Wing & 2nd-Floor Flagship Architecture (East Dining, West Patio & Stairs, Rear Pantry, Rooftop Terrace)
-  const expansion = buildFlagshipExpansion({
-    root,
-    textures,
-    assets,
-    isLowPower: isSoftwareGl,
-    hingedDoors,
-    pendantBulbs,
-    floorMat,
-    plasterMat,
-    teakMat,
-    darkTeakMat,
-    marbleMat,
-    brassMat,
-    steelMat,
-    castIronMat,
-    terracottaMat,
-    glassMat: jarGlassMat,
-    proxyMat,
-    trackGeo,
-    trackMat,
-    cloneForHighlight,
-    registerInteractable,
-  });
-  colliders.push(...expansion.groundColliders);
-
-  // Compact sub-batches on hinged doors, ceiling fans, shutter slats & small tabletop holdables
-  for (const dynGroup of [shutterCurtainPivot, shutterBottomBar, ceilingFanPivot, expansion.secondCeilingFanPivot, ...palmCrowns]) {
+  for (const dynGroup of [shutterCurtainPivot, shutterBottomBar, ceilingFanPivot, ...palmCrowns]) {
     if (dynGroup instanceof THREE.Group) {
       const sub = mergeStaticMeshesWithVertexColors(dynGroup, disposableMats);
       disposableGeos.push(...sub.createdGeos);
@@ -2704,29 +2294,32 @@ export function buildChaiShopWorld(
     const sub = mergeStaticMeshesWithVertexColors(h.group, disposableMats, 0, isSoftwareGl);
     disposableGeos.push(...sub.createdGeos);
   }
-  for (const fanPivot of [ceilingFanPivot, expansion.secondCeilingFanPivot]) {
-    const prevNoMerge = fanPivot.userData.noMerge;
-    fanPivot.userData.noMerge = false;
-    const fBatch = mergeStaticMeshesWithVertexColors(fanPivot, disposableMats, 0, isSoftwareGl);
-    fanPivot.userData.noMerge = prevNoMerge;
+  {
+    const prevNoMerge = ceilingFanPivot.userData.noMerge;
+    ceilingFanPivot.userData.noMerge = false;
+    const fBatch = mergeStaticMeshesWithVertexColors(ceilingFanPivot, disposableMats, 0, isSoftwareGl);
+    ceilingFanPivot.userData.noMerge = prevNoMerge;
     disposableGeos.push(...fBatch.createdGeos);
-  }
-  // Indoor shelves, bottles, shutter slats & floor stools do not need shadow-map passes
-  for (const obj of [shutterCurtainPivot, ceilingFanPivot, expansion.secondCeilingFanPivot]) {
-    obj.traverse((c) => {
+    ceilingFanPivot.traverse((c) => {
       if ((c as THREE.Mesh).isMesh) c.castShadow = false;
     });
   }
+  shutterCurtainPivot.traverse((c) => {
+    if ((c as THREE.Mesh).isMesh) {
+      c.castShadow = true;
+      c.userData.preserveShadow = true;
+    }
+  });
 
-  // Preserve dynamic, hinged, animated, holdable & interactive nodes; batch static architecture into 1 draw per material
   const preserveDynamic: THREE.Object3D[] = [
     shutterCurtainPivot,
     shutterBottomBar,
     ceilingFanPivot,
-    expansion.secondCeilingFanPivot,
     stoveFlameGroup,
     stoveKnobMesh,
     patilaFrothMesh,
+    mortarPestleStick,
+    mortarFillMesh,
     patilaVaporMesh,
     steamMesh,
     vilakkuFlame,
@@ -2750,14 +2343,12 @@ export function buildChaiShopWorld(
     }
   }
 
-  // On low-power/Potato GPUs, strip shadow casting from small/medium pre-merge furniture & props BEFORE batching
-  // so small props merge cleanly with interior geometry and skip redundant shadow-map passes.
   if (isSoftwareGl) {
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.receiveShadow = true;
-      if (!mesh.castShadow) return;
+      if (!mesh.castShadow || mesh.userData.preserveShadow) return;
       if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
       const bs = mesh.geometry.boundingSphere;
       if (bs) {
@@ -2778,8 +2369,7 @@ export function buildChaiShopWorld(
   return {
     root,
     colliders,
-    upperColliders: expansion.upperColliders,
-    dynamicDoors: expansion.dynamicDoors,
+    dynamicDoors: shellResult.dynamicDoors,
     interactables,
     holdableProps,
     placementSlots,
@@ -2791,10 +2381,12 @@ export function buildChaiShopWorld(
     stoveFlameLight,
     stoveKnobMesh,
     patilaFrothMesh,
+    mortarPestleStick,
+    mortarFillMesh,
     patilaVaporMesh,
     patilaVaporMat,
     pendantBulbs,
-    pendantLights,
+    interiorLights,
     clockHourHand,
     clockMinuteHand,
     steamMesh,
@@ -2802,15 +2394,13 @@ export function buildChaiShopWorld(
     palmCrowns,
     vilakkuFlame,
     ceilingFanPivot,
-    secondCeilingFanPivot: expansion.secondCeilingFanPivot,
-    setPlayerPositionForVisibility: expansion.setPotatoVisibility,
     dispose: () => {
       disposed = true;
       if (rebatchTimer !== null) {
         clearTimeout(rebatchTimer);
         rebatchTimer = null;
       }
-      expansion.dispose();
+      shellResult.dispose();
       for (const unsub of assetListeners) unsub();
       noticeTex.dispose();
       for (const g of disposableGeos) g.dispose();

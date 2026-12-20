@@ -230,7 +230,7 @@ export const SupplyStoreModal: React.FC<SupplyStoreModalProps> = ({
                   ))}
                 </div>
                 <span className="text-[11px] text-[#bfa788]">
-                  RS Puram Daily Grocery Mart · Instant Counter Pickup (4% off 4+ packs)
+                  Coimbatore Daily Grocery Mart · Instant Counter Pickup (4% off 4+ packs)
                 </span>
               </div>
 
@@ -558,7 +558,7 @@ export const SupplyStoreModal: React.FC<SupplyStoreModalProps> = ({
                 <h3 className="text-xs font-semibold text-[#d6bc98] mb-2">Purchase Order History</h3>
                 {history.length === 0 ? (
                   <p className="text-xs text-[#9c876e] py-4">
-                    No purchase orders placed yet. Buy urgent supplies from RS Puram Grocery or dispatch a discounted Wholesale Purchase Order.
+                    No purchase orders placed yet. Buy urgent supplies from Coimbatore Grocery or dispatch a discounted Wholesale Purchase Order.
                   </p>
                 ) : (
                   <div className="divide-y divide-white/10 rounded-lg border border-white/10 overflow-hidden">

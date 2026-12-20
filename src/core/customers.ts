@@ -139,7 +139,7 @@ export const CUSTOMER_ARCHETYPES: readonly CustomerArchetype[] = [
 ];
 
 const CUSTOMER_POOL_NAMES = [
-  'Karthik (RS Puram)',
+  'Karthik (Coimbatore)',
   'Meenakshi Amma',
   'Senthil (Mill Rd)',
   'Priya (PSG Tech)',
@@ -155,70 +155,60 @@ const CUSTOMER_POOL_NAMES = [
 
 const SKIN_TONES = ['#c58c63', '#b3764d', '#9c623d', '#d19d74', '#8d5533'];
 
-// Baked Shop Waypoints matching enlarged real-world ChaiShop 3D geometry (shopBuilder.ts)
+// Baked Shop Waypoints matching single-story Chai Adda GLB geometry (y=-0.02, z=-0.65)
 export const SHOP_SPAWN_POINTS: readonly Vec2[] = [
-  { x: -6.4, z: 6.4 },
-  { x: 6.4, z: 6.4 },
-  { x: 0.45, z: 6.7 },
+  { x: -7.2, z: 6.5 },
+  { x: 7.4, z: 6.5 },
+  { x: 1.6, z: 6.75 },
 ];
 
-export const SHOP_DOORWAY_WAYPOINT: Vec2 = { x: 0.45, z: 3.7 };
+export const SHOP_DOORWAY_WAYPOINT: Vec2 = { x: 1.6, z: 3.1 };
 
-// Queue stands clearly on the right-front side of the service counter bell
-// without obstructing player spawn or Samovar/Stove sightlines.
+// Queue stands clearly on the front (+Z) side of the Chai Adda L-counter near the serving bell
 export const COUNTER_QUEUE_SPOTS: readonly { pos: Vec2; faceYaw: number }[] = [
-  { pos: { x: 0.85, z: -0.62 }, faceYaw: Math.PI }, // Front of counter facing -Z
-  { pos: { x: 1.24, z: 0.58 }, faceYaw: Math.PI },
-  { pos: { x: 1.15, z: 1.62 }, faceYaw: Math.PI },
+  { pos: { x: -1.45, z: 0.78 }, faceYaw: Math.PI },
+  { pos: { x: -0.55, z: 1.25 }, faceYaw: Math.PI },
+  { pos: { x: 0.45, z: 1.68 }, faceYaw: Math.PI },
 ];
 
 export const SIPPING_SPOTS: readonly { pos: Vec2; faceYaw: number; label: string }[] = [
-  { pos: { x: -2.15, z: 2.05 }, faceYaw: Math.PI / 2, label: 'West Cafe Table' },
-  { pos: { x: 2.15, z: 2.05 }, faceYaw: -Math.PI / 2, label: 'East Cafe Table' },
-  { pos: { x: -2.1, z: 4.55 }, faceYaw: Math.PI, label: 'Veranda Teak Bench' },
-  { pos: { x: 7.35, z: 1.5 }, faceYaw: -Math.PI / 2, label: 'East Dining Hall Table' },
-  { pos: { x: 7.35, z: -2.2 }, faceYaw: -Math.PI / 2, label: 'East Lounge Table' },
-  { pos: { x: -6.2, z: 2.6 }, faceYaw: Math.PI / 2, label: 'West Veranda Patio' },
+  { pos: { x: 1.32, z: -2.9 }, faceYaw: Math.PI / 2, label: 'Center Cafe Table' },
+  { pos: { x: 3.48, z: -2.9 }, faceYaw: -Math.PI / 2, label: 'Center Lounge Seat' },
+  { pos: { x: 5.1, z: -2.02 }, faceYaw: 0, label: 'East Cafe Table' },
+  { pos: { x: 5.65, z: -3.35 }, faceYaw: 0, label: 'East Lounge Table' },
+  { pos: { x: 3.85, z: -3.72 }, faceYaw: Math.PI, label: 'Rear Chai Bar' },
+  { pos: { x: 7.45, z: 5.35 }, faceYaw: 0, label: 'Veranda Teak Bench' },
 ];
 
-// Default obstacle boxes matching expanded multi-wing shopBuilder.ts colliders + doorway jamb walls
+// Obstacle boxes matching playable Chai Adda GLB floorplan (L-counter, tables, walls & veranda)
 export const DEFAULT_SHOP_NAV_OBSTACLES: readonly NavObstacleBox[] = [
-  // Serving counter
-  { minX: -2.45, maxX: 2.35, minZ: -2.42, maxZ: -1.05 },
-  // Dairy refrigerator (left wall)
-  { minX: -5.35, maxX: -4.25, minZ: -0.15, maxZ: 1.05 },
-  // Teak spice cabinet (back right)
-  { minX: 2.25, maxX: 3.65, minZ: -4.55, maxZ: -3.55 },
-  // Spice pantry (left wall)
-  { minX: -5.35, maxX: -4.35, minZ: -3.45, maxZ: -0.95 },
-  // Cash ledger desk (right wall)
-  { minX: 4.05, maxX: 5.3, minZ: -2.1, maxZ: -0.3 },
-  // Commercial cold drink fridge (right wall)
-  { minX: 4.15, maxX: 5.35, minZ: 0.15, maxZ: 1.15 },
-  // West & East cafe tables
-  { minX: -4.25, maxX: -2.45, minZ: 1.4, maxZ: 2.7 },
-  { minX: 2.45, maxX: 4.25, minZ: 1.4, maxZ: 2.7 },
-  // Front shop wall left & right jambs (doorway open from x = -2.0..2.0) + East Dining front wall
-  { minX: -5.6, maxX: -2.0, minZ: 3.35, maxZ: 4.05 },
-  { minX: 2.0, maxX: 6.3, minZ: 3.35, maxZ: 4.05 },
-  { minX: 7.9, maxX: 9.6, minZ: 3.35, maxZ: 4.05 },
-  // Partition between core bay and West Patio (door open at z: -0.6..0.5)
-  { minX: -5.75, maxX: -5.15, minZ: -5.0, maxZ: -0.75 },
-  { minX: -5.75, maxX: -5.15, minZ: 0.65, maxZ: 3.9 },
-  // Partition between core bay and East Dining (archway open z: -3.2..-0.4)
-  { minX: 5.15, maxX: 5.75, minZ: -5.0, maxZ: -3.35 },
-  { minX: 5.15, maxX: 5.75, minZ: -0.25, maxZ: 3.9 },
-  // Outer East & West wing walls
-  { minX: -9.7, maxX: -9.1, minZ: -5.0, maxZ: 3.9 },
-  { minX: 9.1, maxX: 9.7, minZ: -5.0, maxZ: 3.9 },
-  // West Patio stair column & dining wing tables
-  { minX: -8.5, maxX: -6.1, minZ: -4.9, maxZ: 2.1 },
-  { minX: 7.9, maxX: 9.0, minZ: 0.9, maxZ: 2.2 },
-  { minX: 7.9, maxX: 9.0, minZ: -2.9, maxZ: -1.6 },
-  // Back wall
-  { minX: -9.6, maxX: 9.6, minZ: -5.15, maxZ: -4.55 },
-  // Veranda bench
-  { minX: -3.15, maxX: -1.25, minZ: 4.75, maxZ: 5.3 },
+  // L-shaped Serving Counter (front bar + left return)
+  { minX: -6.32, maxX: -0.86, minZ: -0.82, maxZ: 0.28 },
+  { minX: -6.34, maxX: -5.22, minZ: -3.35, maxZ: -0.6 },
+  // Interior wooden pillar at L-counter corner (`node#95/96`) & kitchen partition wall (`node#54`)
+  { minX: -0.86, maxX: -0.4, minZ: -0.02, maxZ: 0.48 },
+  { minX: -0.82, maxX: -0.44, minZ: -5.22, maxZ: -3.58 },
+  // Rear Prep Bench, Spice Cabinet & Dairy Fridge
+  { minX: -6.75, maxX: -0.88, minZ: -5.15, maxZ: -4.15 },
+  // Back wall split around Rear Alley Exit Door (x: -0.55..0.41)
+  { minX: -7.15, maxX: -0.6, minZ: -5.5, maxZ: -4.92 },
+  { minX: 0.46, maxX: 7.55, minZ: -5.5, maxZ: -4.92 },
+  // Left wall
+  { minX: -7.1, maxX: -6.58, minZ: -5.4, maxZ: 0.5 },
+  // East wall & counter bench
+  { minX: 6.15, maxX: 8.2, minZ: -5.1, maxZ: 3.1 },
+  { minX: 0.9, maxX: 6.9, minZ: -4.95, maxZ: -4.15 },
+  // Front veranda left & right benches/parapets leaving main entrance open (-0.42..3.69)
+  { minX: -6.85, maxX: -0.42, minZ: 2.7, maxZ: 3.6 },
+  { minX: 3.68, maxX: 7.95, minZ: 2.7, maxZ: 3.6 },
+  // Two interior round cafe tables + stools
+  { minX: 1.72, maxX: 3.12, minZ: -3.55, maxZ: -2.25 },
+  { minX: 4.45, maxX: 5.75, minZ: -1.55, maxZ: -0.25 },
+  { minX: 3.88, maxX: 4.46, minZ: -1.75, maxZ: -1.18 },
+  { minX: 3.88, maxX: 4.46, minZ: -0.82, maxZ: -0.24 },
+  // Outdoor veranda snack display tables
+  { minX: 4.05, maxX: 7.25, minZ: 4.05, maxZ: 4.91 },
+  { minX: -5.27, maxX: -3.22, minZ: 4.05, maxZ: 4.91 },
 ];
 
 /**
@@ -228,7 +218,7 @@ export const DEFAULT_SHOP_NAV_OBSTACLES: readonly NavObstacleBox[] = [
 export class ShopNavMesh {
   public readonly minX = -9.6;
   public readonly maxX = 9.6;
-  public readonly minZ = -4.9;
+  public readonly minZ = -5.4;
   public readonly maxZ = 7.6;
   public readonly cellSize = 0.4;
   public readonly agentRadius = 0.24;
@@ -250,8 +240,8 @@ export class ShopNavMesh {
       const wz = this.minZ + (r + 0.5) * this.cellSize;
       for (let c = 0; c < this.cols; c++) {
         const wx = this.minX + (c + 0.5) * this.cellSize;
-        // Block exterior flanks beside the expanded shop wings (keep street & veranda z >= 4.05 open)
-        if (wz < 3.9 && (wx < -9.15 || wx > 9.15)) {
+        // Block exterior side flanks outside Chai Adda walls (keep front veranda & street open)
+        if (wz < 2.8 && (wx < -7.0 || wx > 7.5)) {
           this.walkable[r * this.cols + c] = 0;
           continue;
         }
@@ -851,6 +841,9 @@ export class CustomerAISystem {
     if (matchedOrder && drink.qualityScore >= 60) {
       const qualityFactor = (drink.qualityScore - 50) / 50; // 0.2..1.0
       tip = Math.max(0, Math.round(agent.archetype.maxTipBonus * (0.5 * speedFactor + 0.5 * qualityFactor)));
+    }
+    if (matchedOrder && (drink.brewMethodBonus ?? 0) > 0) {
+      tip += Math.max(2, Math.round((drink.brewMethodBonus ?? 0) * 0.6));
     }
     if (options?.extraTip && options.extraTip > 0 && matchedOrder) {
       tip += Math.round(options.extraTip);

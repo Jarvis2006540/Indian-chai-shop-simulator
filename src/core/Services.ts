@@ -47,7 +47,7 @@ export const LOAN_OFFERS: readonly LoanOffer[] = [
   {
     id: 'loan_samovar_5000',
     name: 'Samovar & Kitchen Expansion Loan',
-    lender: 'RS Puram Merchants Credit Union',
+    lender: 'Coimbatore Merchants Credit Union',
     principal: 5000,
     interestRatePct: 12,
     termDays: 8,
@@ -561,7 +561,7 @@ export class EconomyService implements IEconomyService {
     if (available >= this.dailyRent) {
       const paid = this.deductFromCashOrBank(
         this.dailyRent,
-        'Daily Shop Rent (RS Puram)',
+        'Daily Shop Rent (Coimbatore)',
         day,
         formattedTime,
         'Rent',
@@ -713,7 +713,7 @@ export class EconomyService implements IEconomyService {
       },
       {
         id: 'ms_bank_3000',
-        title: 'RS Puram Expansion Reserve',
+        title: 'Coimbatore Expansion Reserve',
         requirementLabel: 'Hold ₹3,000 in Business Bank Account',
         currentValue: this.bankBalance,
         targetValue: 3000,

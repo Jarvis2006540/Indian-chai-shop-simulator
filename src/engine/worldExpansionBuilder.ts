@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sampleCityGroundElevation } from '../core/cityMapLayout';
 import type { CityDistrictDefinition, WeatherState } from '../core/cityWorld';
 import type {
   ConstructionSystem,
@@ -107,17 +108,17 @@ export class WorldExpansionVisuals {
     this.ghostGroup.visible = false;
     this.root.add(this.ghostGroup);
 
-    // 2. Unified Dynamic Custom Shop Signboard mounted proudly on the front veranda fascia
+    // 2. Unified Dynamic Custom Shop Signboard mounted neatly on Chai Adda left front fascia (-6.6..-0.63, y=3.08, z=2.96)
     this.signboardMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.18 }),
     );
     const signFrame = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(4.5, 0.86, 0.14)),
+      this.trackGeo(new THREE.BoxGeometry(3.4, 0.72, 0.12)),
       this.trackMat(new THREE.MeshStandardMaterial({ color: 0x3a2416, roughness: 0.55, metalness: 0.25 })),
     );
-    signFrame.position.set(0, 3.46, 6.18);
-    const signFace = new THREE.Mesh(this.trackGeo(new THREE.PlaneGeometry(4.32, 0.72)), this.signboardMat);
-    signFace.position.set(0, 3.46, 6.26);
+    signFrame.position.set(-3.6, 3.06, 2.98);
+    const signFace = new THREE.Mesh(this.trackGeo(new THREE.PlaneGeometry(3.24, 0.58)), this.signboardMat);
+    signFace.position.set(-3.6, 3.06, 3.05);
     signFace.userData.noMerge = true;
     this.root.add(signFrame, signFace);
 
@@ -206,10 +207,9 @@ export class WorldExpansionVisuals {
     busSign.rotation.y = Math.PI;
     busSign.userData.noMerge = true;
     busGroup.add(roof, bench, busSign);
-    // Cleanly sited along East Stadium promenade south curb (clear of Road #12 z=9..15 and Lake Rd z=21.2)
-    busGroup.position.set(22.0, 0.04, 16.0);
+    busGroup.position.set(-23.5, 0.04, 14.3);
     this.cityGroup.add(busGroup);
-    this.streetColliders.push({ minX: 20.1, maxX: 23.9, minZ: 15.6, maxZ: 16.7 });
+    this.streetColliders.push({ minX: -25.35, maxX: -21.65, minZ: 14.1, maxZ: 14.8 });
 
     // Distant Western Ghats / Nilgiri Foothill Horizon Ridge far outside city_map.glb (radius 520..620m)
     const buildMountainRing = (
@@ -582,7 +582,7 @@ export class WorldExpansionVisuals {
       stem.position.y = 0.78;
       const glow = new THREE.Mesh(
         this.trackGeo(new THREE.SphereGeometry(0.16, 12, 12)),
-        this.trackMat(new THREE.MeshStandardMaterial({ color: 0xffe4a0, emissive: 0xffb347, emissiveIntensity: 0.9 })),
+        this.trackMat(new THREE.MeshStandardMaterial({ color: 0xffe4a0, emissive: 0xffb347, emissiveIntensity: 0.48 })),
       );
       glow.position.y = 1.56;
       g.add(base, stem, glow);
@@ -726,7 +726,8 @@ export class WorldExpansionVisuals {
         this.placedMeshes.set(inst.instanceId, entry);
         this.placedGroup.add(entry.group);
       }
-      entry.group.position.set(inst.x, inst.floorY ?? 0, inst.z);
+      const groundY = Math.max(0, sampleCityGroundElevation(inst.x, inst.z));
+      entry.group.position.set(inst.x, groundY, inst.z);
       entry.group.rotation.y = (inst.rotationDeg * Math.PI) / 180;
       entry.brokenBeacon.visible = inst.isBroken;
       if (inst.isBroken) {
@@ -803,11 +804,11 @@ export class WorldExpansionVisuals {
 
   public updateAmbient(dt: number, sunElevation: number, weather: WeatherState): void {
     // Emissive street lamps & opposite warm shop windows glow softly at dusk/night
-    const lampGlow = sunElevation < 0.35 ? 1.85 : 0.1;
+    const lampGlow = sunElevation < 0.35 ? 1.25 : 0.04;
     for (const mat of this.streetLampBulbs) {
       mat.emissiveIntensity = lampGlow;
     }
-    const winGlow = sunElevation < 0.38 ? 0.85 : 0.06;
+    const winGlow = sunElevation < 0.38 ? 0.65 : 0.02;
     for (const mat of this.duskWindowMats) {
       mat.emissiveIntensity = winGlow;
     }

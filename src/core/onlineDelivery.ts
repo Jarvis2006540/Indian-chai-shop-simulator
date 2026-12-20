@@ -76,7 +76,7 @@ export interface OnlineDeliverySaveData {
   stats: OnlineDeliveryStats;
 }
 
-// Compact local delivery neighborhood directly surrounding the RS Puram / Central Market shop
+// Compact local delivery neighborhood directly surrounding the Coimbatore / Central Market shop
 export const LOCAL_DELIVERY_DESTINATIONS: readonly DeliveryDestination[] = [
   {
     id: 'dest_clock_tower',
@@ -143,7 +143,7 @@ export const RIDER_RECRUIT_POOL: readonly RiderCandidate[] = [
     speedMultiplier: 1.05,
     perDeliveryWage: 12,
     hiringFee: 280,
-    bio: 'Knows every RS Puram shortcut; insulated brass flask box keeps chai piping hot.',
+    bio: 'Knows every Coimbatore shortcut; insulated brass flask box keeps chai piping hot.',
   },
   {
     id: 'rider_deepak',

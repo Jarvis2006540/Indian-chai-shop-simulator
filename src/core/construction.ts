@@ -131,8 +131,8 @@ export const SHOP_TIERS: readonly ShopTierDefinition[] = [
     maxSeats: 4,
     trafficBonusPct: 0,
     comfortBase: 52,
-    bounds: { minX: -4.4, maxX: 4.4, minZ: -4.1, maxZ: 4.9 },
-    summary: 'Humble Kovai corner stall with brass samovar, stove, and 4 stools.',
+    bounds: { minX: -6.2, maxX: 6.5, minZ: -4.2, maxZ: 5.2 },
+    summary: 'Flagship Kovai Chai Adda shop with L-counter, tea tables, and sunny veranda.',
   },
   {
     id: 'small_tea_shop',
@@ -145,8 +145,8 @@ export const SHOP_TIERS: readonly ShopTierDefinition[] = [
     maxSeats: 7,
     trafficBonusPct: 12,
     comfortBase: 64,
-    bounds: { minX: -4.5, maxX: 4.5, minZ: -4.2, maxZ: 5.0 },
-    summary: 'Expanded tiled shop floor, extra prep stations, and shaded benches.',
+    bounds: { minX: -6.5, maxX: 6.8, minZ: -4.4, maxZ: 5.2 },
+    summary: 'Expanded Chai Adda floor with extra prep stations and veranda seating.',
   },
   {
     id: 'chai_cafe',
@@ -158,9 +158,8 @@ export const SHOP_TIERS: readonly ShopTierDefinition[] = [
     maxPlacedEquipment: 15,
     maxSeats: 11,
     trafficBonusPct: 26,
-    comfortBonus: undefined,
     comfortBase: 76,
-    bounds: { minX: -4.6, maxX: 4.6, minZ: -4.2, maxZ: 5.2 },
+    bounds: { minX: -6.8, maxX: 7.0, minZ: -4.6, maxZ: 5.4 },
     summary: 'Modern brass-and-teak café with water filtration, milk boilers & warm lighting.',
   } as ShopTierDefinition,
   {
@@ -174,8 +173,8 @@ export const SHOP_TIERS: readonly ShopTierDefinition[] = [
     maxSeats: 16,
     trafficBonusPct: 42,
     comfortBase: 86,
-    bounds: { minX: -4.7, maxX: 4.7, minZ: -4.2, maxZ: 5.3 },
-    summary: 'Upscale heritage dining lounge attracting VIP connoisseurs and high tips.',
+    bounds: { minX: -7.0, maxX: 7.2, minZ: -4.8, maxZ: 5.5 },
+    summary: 'Heritage Kovai tea house attracting connoisseurs and high tips.',
   },
   {
     id: 'chai_empire',
@@ -188,8 +187,8 @@ export const SHOP_TIERS: readonly ShopTierDefinition[] = [
     maxSeats: 24,
     trafficBonusPct: 60,
     comfortBase: 95,
-    bounds: { minX: -3.8, maxX: 3.8, minZ: -3.2, maxZ: 5.4 },
-    summary: 'Flagship Kovai Nagar institution with full automation and citywide renown.',
+    bounds: { minX: -7.2, maxX: 7.5, minZ: -5.0, maxZ: 5.5 },
+    summary: 'Flagship Kovai Nagar Chai Adda institution with full automation and citywide renown.',
   },
 ];
 
@@ -388,12 +387,11 @@ export const EQUIPMENT_CATALOG: readonly EquipmentBlueprint[] = [
   },
 ];
 
-// Core existing shop obstacles that construction placement must NEVER overlap
+// Core existing Chai Adda shop obstacles that construction placement must NEVER overlap
 const RESERVED_ZONES: readonly { minX: number; maxX: number; minZ: number; maxZ: number; label: string }[] = [
-  { minX: -2.55, maxX: 2.55, minZ: -1.1, maxZ: 0.4, label: 'Existing Main Counter' },
-  { minX: -1.25, maxX: 1.25, minZ: 3.9, maxZ: 5.6, label: 'Front Shop Entrance' },
-  { minX: -5.4, maxX: -4.2, minZ: -3.6, maxZ: 1.2, label: 'Existing Pantry & Dairy Fridge' },
-  { minX: 4.0, maxX: 5.4, minZ: -2.2, maxZ: 1.3, label: 'Existing Cash Desk & Cold Fridge' },
+  { minX: -6.45, maxX: -0.75, minZ: -3.45, maxZ: 0.45, label: 'Existing L-Counter & Brew Station' },
+  { minX: -1.85, maxX: 3.85, minZ: -0.95, maxZ: 5.5, label: 'Counter Queue & Main Entrance' },
+  { minX: -6.8, maxX: -0.8, minZ: -5.4, maxZ: -4.1, label: 'Rear Prep Bench & Dairy Fridge' },
 ];
 
 export class ConstructionSystem {
@@ -401,7 +399,7 @@ export class ConstructionSystem {
   private tierIndex = 0;
   private branding: ShopBrandingConfig = {
     shopName: 'KOVAI BRASS CHAI',
-    tagline: 'RS Puram · Est. 1998 · Siruvani Brew',
+    tagline: 'Coimbatore · Est. 1998 · Siruvani Brew',
     signboardTheme: 'kovai_brass',
     lightingPreset: 'warm_kadai',
   };
@@ -420,7 +418,7 @@ export class ConstructionSystem {
     this.tierIndex = 0;
     this.branding = {
       shopName: 'KOVAI BRASS CHAI',
-      tagline: 'RS Puram · Est. 1998 · Siruvani Brew',
+      tagline: 'Coimbatore · Est. 1998 · Siruvani Brew',
       signboardTheme: 'kovai_brass',
       lightingPreset: 'warm_kadai',
     };
@@ -518,15 +516,16 @@ export class ConstructionSystem {
     const halfW = (rotated ? bp.footprintD : bp.footprintW) / 2;
     const halfD = (rotated ? bp.footprintW : bp.footprintD) / 2;
 
-    const isUpperFloor = floorY >= 3.5;
-    const activeBounds = isUpperFloor
-      ? { minX: -8.6, maxX: 8.6, minZ: -7.6, maxZ: 3.3 }
-      : {
-          minX: Math.min(tier.bounds.minX, -8.8),
-          maxX: Math.max(tier.bounds.maxX, 8.8),
-          minZ: Math.min(tier.bounds.minZ, -7.8),
-          maxZ: Math.max(tier.bounds.maxZ, 5.4),
-        };
+    if (floorY >= 1.5) {
+      return { valid: false, snappedX, snappedZ, reason: 'Chai Adda is a single-story shop — place items on the main floor or veranda.' };
+    }
+
+    const activeBounds = {
+      minX: Math.min(tier.bounds.minX, -6.5),
+      maxX: Math.max(tier.bounds.maxX, 7.2),
+      minZ: Math.min(tier.bounds.minZ, -5.0),
+      maxZ: Math.max(tier.bounds.maxZ, 5.5),
+    };
 
     if (
       snappedX - halfW < activeBounds.minX ||
@@ -537,16 +536,14 @@ export class ConstructionSystem {
       return { valid: false, snappedX, snappedZ, reason: 'Outside buildable shop floor area.' };
     }
 
-    if (!isUpperFloor) {
-      for (const zone of RESERVED_ZONES) {
-        if (
-          snappedX + halfW > zone.minX &&
-          snappedX - halfW < zone.maxX &&
-          snappedZ + halfD > zone.minZ &&
-          snappedZ - halfD < zone.maxZ
-        ) {
-          return { valid: false, snappedX, snappedZ, reason: `Blocked by ${zone.label}.` };
-        }
+    for (const zone of RESERVED_ZONES) {
+      if (
+        snappedX + halfW > zone.minX &&
+        snappedX - halfW < zone.maxX &&
+        snappedZ + halfD > zone.minZ &&
+        snappedZ - halfD < zone.maxZ
+      ) {
+        return { valid: false, snappedX, snappedZ, reason: `Blocked by ${zone.label}.` };
       }
     }
 
@@ -876,7 +873,9 @@ export class ConstructionSystem {
         };
       }
       if (Array.isArray(parsed.placed)) {
-        this.placed = parsed.placed.map((p) => ({ ...p }));
+        this.placed = parsed.placed
+          .filter((p) => (p.floorY ?? 0) < 1.5)
+          .map((p) => ({ ...p, floorY: 0 }));
         this.instanceSeq = this.placed.length + 1;
       }
     } catch {

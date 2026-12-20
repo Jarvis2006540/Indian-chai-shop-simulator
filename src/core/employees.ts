@@ -159,7 +159,7 @@ export const EMPLOYEE_ROLES: Record<EmployeeRole, EmployeeRoleMetadata> = {
     baseHiringFee: 450,
     apronColor: '#8c3b20',
     badgeColor: '#f5cb78',
-    homePos: { x: 0.52, z: -2.85 },
+    homePos: { x: -4.45, z: -1.35 },
     homeYaw: 0,
   },
   Assistant: {
@@ -171,7 +171,7 @@ export const EMPLOYEE_ROLES: Record<EmployeeRole, EmployeeRoleMetadata> = {
     baseHiringFee: 280,
     apronColor: '#5c4b37',
     badgeColor: '#d9c19c',
-    homePos: { x: -1.05, z: -2.85 },
+    homePos: { x: -3.35, z: -1.85 },
     homeYaw: 0,
   },
   Cashier: {
@@ -183,8 +183,8 @@ export const EMPLOYEE_ROLES: Record<EmployeeRole, EmployeeRoleMetadata> = {
     baseHiringFee: 320,
     apronColor: '#254a42',
     badgeColor: '#8ce0cb',
-    homePos: { x: 3.65, z: -1.15 },
-    homeYaw: -Math.PI * 0.65,
+    homePos: { x: -2.55, z: -3.45 },
+    homeYaw: Math.PI,
   },
   Server: {
     role: 'Server',
@@ -195,8 +195,8 @@ export const EMPLOYEE_ROLES: Record<EmployeeRole, EmployeeRoleMetadata> = {
     baseHiringFee: 300,
     apronColor: '#2c465c',
     badgeColor: '#a6d2f2',
-    homePos: { x: 0.15, z: -0.45 },
-    homeYaw: 0,
+    homePos: { x: 0.45, z: -1.35 },
+    homeYaw: Math.PI,
   },
   Cleaner: {
     role: 'Cleaner',
@@ -207,8 +207,8 @@ export const EMPLOYEE_ROLES: Record<EmployeeRole, EmployeeRoleMetadata> = {
     baseHiringFee: 240,
     apronColor: '#4e5d3a',
     badgeColor: '#b7db8a',
-    homePos: { x: -3.15, z: 0.65 },
-    homeYaw: Math.PI / 2,
+    homePos: { x: 0.85, z: 0.55 },
+    homeYaw: 0,
   },
   StoreManager: {
     role: 'StoreManager',
@@ -219,20 +219,20 @@ export const EMPLOYEE_ROLES: Record<EmployeeRole, EmployeeRoleMetadata> = {
     baseHiringFee: 600,
     apronColor: '#3b2b4a',
     badgeColor: '#d7b8f5',
-    homePos: { x: -2.15, z: -0.55 },
-    homeYaw: Math.PI * 0.25,
+    homePos: { x: -0.85, z: -2.15 },
+    homeYaw: 0,
   },
   DeliveryRider: {
     role: 'DeliveryRider',
     label: 'Delivery Rider',
     shortLabel: 'Rider',
-    description: 'Picks up hot parcel chai from counter and delivers to RS Puram offices on Coimbatore Rd.',
+    description: 'Picks up hot parcel chai from counter and delivers to Coimbatore offices on Main Rd.',
     baseDailyWage: 220,
     baseHiringFee: 360,
     apronColor: '#a64b1c',
     badgeColor: '#ffd18c',
-    homePos: { x: 1.85, z: 4.35 },
-    homeYaw: Math.PI,
+    homePos: { x: 1.65, z: 4.35 },
+    homeYaw: 0,
   },
 };
 
@@ -246,14 +246,14 @@ export const ALL_EMPLOYEE_ROLES: readonly EmployeeRole[] = [
   'DeliveryRider',
 ];
 
-const REST_BENCH_POS: Vec2 = { x: -2.45, z: 4.55 };
-const COUNTER_PICKUP_POS: Vec2 = { x: 0.28, z: -0.78 };
-const DELIVERY_PICKUP_POS: Vec2 = { x: 1.48, z: -0.78 };
+const REST_BENCH_POS: Vec2 = { x: 1.85, z: 4.55 };
+const COUNTER_PICKUP_POS: Vec2 = { x: -1.55, z: 0.65 };
+const DELIVERY_PICKUP_POS: Vec2 = { x: -1.15, z: 0.65 };
 const DELIVERY_STREET_EXIT: Vec2 = { x: 4.6, z: 6.3 };
 
 const DELIVERY_DESTINATIONS = [
   'DB Road Textile Office',
-  'RS Puram Clinic',
+  'Coimbatore Clinic',
   'Cross Cut Rd Bookshop',
   'Lawley Rd Studio',
   'Brookefields Tech Desk',
@@ -363,7 +363,7 @@ const INITIAL_CANDIDATE_POOL: readonly RecruitmentCandidate[] = [
     skillLevel: 2,
     dailyWage: 220,
     hiringFee: 360,
-    trait: 'Knows every RS Puram & DB Road shortcut for hot parcel chai drops.',
+    trait: 'Knows every Coimbatore & DB Road shortcut for hot parcel chai drops.',
     shirtColor: '#e8b366',
     apronColor: '#a64b1c',
     skinTone: '#a56842',
@@ -566,8 +566,8 @@ export class EmployeeAISystem {
     const jitterZ = (((this.messSeq + 1) % 3) - 1) * 0.18;
     const mess: DirtyMessSpot = {
       messId: `mess_${this.messSeq++}`,
-      x: Math.max(-3.1, Math.min(3.1, x + jitterX)),
-      z: Math.max(-0.4, Math.min(4.8, z + jitterZ)),
+      x: Math.max(-5.5, Math.min(5.9, x + jitterX)),
+      z: Math.max(-3.9, Math.min(4.9, z + jitterZ)),
       label,
       severity: 1,
       claimedByEmployeeId: null,
@@ -675,7 +675,7 @@ export class EmployeeAISystem {
 
     // If hiring a Cleaner when shop has no messes yet, spawn 1 realistic used cup on a table so player immediately sees them clean
     if (emp.role === 'Cleaner' && this.dirtyMesses.length === 0) {
-      this.spawnDirtyMess(-1.95, 2.15, 'West Cafe Table');
+      this.spawnDirtyMess(1.32, -2.9, 'Center Cafe Table');
     }
     // If hiring a DeliveryRider, ensure an immediate takeaway order is queued
     if (emp.role === 'DeliveryRider' && this.externalDeliveries.length === 0) {
@@ -1114,7 +1114,7 @@ export class EmployeeAISystem {
           emp.carryingProp = 'ladle';
           this.sendEmployeeTo(
             emp,
-            { x: -0.35, z: -2.85 },
+            { x: -3.3, z: -3.35 },
             0,
             'WalkingToTask',
             `Helping brew ${recipe.displayName}`,
@@ -1123,10 +1123,10 @@ export class EmployeeAISystem {
         }
       }
 
-      // Otherwise assist at Spice/Milk prep counter
+      // Otherwise assist at Spice/Milk prep counter inside kitchen
       this.sendEmployeeTo(
         emp,
-        emp.patrolToggle ? { x: -1.1, z: -2.85 } : { x: -0.35, z: -2.85 },
+        emp.patrolToggle ? { x: -2.25, z: -3.35 } : { x: -3.3, z: -3.35 },
         0,
         'WalkingToTask',
         'Prepping spices & chilled milk',
@@ -1203,7 +1203,7 @@ export class EmployeeAISystem {
     }
 
     if (emp.role === 'StoreManager') {
-      const target = emp.patrolToggle ? { x: -2.2, z: -0.65 } : { x: 0.1, z: 1.5 };
+      const target = emp.patrolToggle ? { x: -1.85, z: -2.25 } : { x: 0.65, z: 1.4 };
       emp.carryingProp = 'clipboard';
       this.sendEmployeeTo(
         emp,

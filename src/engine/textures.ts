@@ -323,7 +323,7 @@ export function createShopTextures(maxAnisotropy: number): ProceduralTextureSet 
   sCtx.fillText('KOVAI BRASS CHAI KADAI', 384, 88);
   sCtx.fillStyle = '#ead9be';
   sCtx.font = '600 22px sans-serif';
-  sCtx.fillText('RS PURAM  ·  COIMBATORE  ·  EST. 1984', 384, 128);
+  sCtx.fillText('COIMBATORE  ·  EST. 1984', 384, 128);
   const signboardColor = finalizeTexture(sCanvas, true, 1, 1, maxAnisotropy);
   signboardColor.wrapS = THREE.ClampToEdgeWrapping;
   signboardColor.wrapT = THREE.ClampToEdgeWrapping;

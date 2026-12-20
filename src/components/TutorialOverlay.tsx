@@ -63,30 +63,30 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
   },
   {
     id: 'add_ingredients',
-    title: 'Load Ingredients into Copper Patila',
+    title: 'Crush Spices & Boil Tea Decoction',
     summary:
-      'Aim at the Water Jug (E) and pour into the Copper Patila on the stove (E / LMB). Open the Dairy Refrigerator (E) for Farm Milk, then add Assam Tea, Sugar, and spices!',
-    controls: 'E Pick Up / Add · E Open Fridge & Spice Cabinet · LMB / F Pour',
-    tip: 'Normal Chai needs Water, Farm Milk, Assam Tea & Cane Sugar. Ginger Chai adds Crushed Ginger!',
+      'For Ginger or Masala Chai, crush Fresh Ginger / Cardamom / Whole Spices in the Stone Mortar & Pestle first (E) then tip into the Patila. Pour Filtered Water + Assam Tea Leaves (+ Sugar) and start heating.',
+    controls: 'E Crush in Mortar · LMB/E Tip into Patila · E Open Fridge & Cabinet',
+    tip: 'Normal Milk Chai starts straight with Water & Tea Leaves, then Fresh Milk!',
     isComplete: (s) => s.vesselIngredientCount >= 2 || s.servedToday > 0,
   },
   {
     id: 'boil_stove',
-    title: 'Light Gas Burner & Control Boil',
+    title: 'Add Milk, Stir w/ Ladle & Rolling Boil',
     summary:
-      'Aim at the Gas Stove Burner knob and press E to cycle Off → Low → Medium → High. Watch the bottom-left Patila gauge until the stage reaches Ready.',
-    controls: 'E Cycle Burner Heat (Off / Low / Med / High)',
-    tip: 'High boils fast, but step down to Medium or Low if Milk Overflow Risk climbs past 60%!',
+      'Open the Dairy Fridge (E) to pour Fresh Milk into your hot decoction. Use the Gas Burner (Off → Low → Med → High) and stir with the Steel Tea Ladle to calm boil-over froth and unlock Grade S aroma!',
+    controls: 'E Cycle Burner Heat · Ladle → Patila (Rolling Boil Stir)',
+    tip: 'Steeping water + tea/spices first, adding milk, and stirring with the Ladle awards big quality & tip bonuses!',
     isComplete: (s) =>
       s.vesselFlameLevel > 0 || s.vesselStage === 'Ready' || s.servedToday > 0,
   },
   {
     id: 'strain_and_serve',
-    title: 'Filter, Pour & Serve Your First Chai',
+    title: 'Strain Through Sieve & Serve Hot',
     summary:
-      'Attach the Brass Tea Strainer to the Patila (E) for bonus quality. Pick up a Clay Kulhad or Cutting Glass, pour from the Ready Patila (E / LMB), then aim at the customer and press E / LMB to serve!',
+      'Attach the Brass Mesh Strainer onto the Ready Patila (E). Pick up a Clay Kulhad or Cutting Glass, pour steamed chai clean (E / LMB), then aim at the customer and press E / LMB to serve!',
     controls: 'Strainer → Patila · Cup → Patila (Pour) · Customer / Bell (Serve)',
-    tip: 'Strained chai boosts drink quality and tips. Made a mistake? Use the Brass Rinse Basin on the left counter.',
+    tip: 'Strained chai in Kulhads earns peak reviews. Need to reset a batch? Use the Brass Rinse Basin on the left counter.',
     isComplete: (s) => s.servedToday >= 1,
   },
   {
@@ -371,7 +371,7 @@ export const FullTutorialModal: React.FC<FullTutorialModalProps> = ({
             <div className="space-y-4">
               <div className="p-4 rounded-lg border border-[#d4963a]/35 bg-[#231811]">
                 <h3 className="text-sm sm:text-base font-bold text-[#f5cb78] mb-1">
-                  Your First Shift in RS Puram, Coimbatore
+                  Your First Shift in Coimbatore
                 </h3>
                 <p className="text-xs text-[#cbb394] leading-relaxed">
                   You start outside your shop at 6:00 AM with ₹2,500 cash and a starter pantry. Follow these 6 steps to open your kadai, brew authentic brass-pot chai, serve customers, and build a thriving Coimbatore tea empire before closing at 10:00 PM (daily rent ₹350).
@@ -437,7 +437,6 @@ export const FullTutorialModal: React.FC<FullTutorialModalProps> = ({
                     <div><span className="font-mono-num text-[#95d6c6] font-bold">H</span> · Full Tutorial</div>
                     <div><span className="font-mono-num text-[#95d6c6] font-bold">P / Esc</span> · Pause Menu</div>
                     <div><span className="font-mono-num text-[#95d6c6] font-bold">M</span> · Mute / Unmute</div>
-                    <div><span className="font-mono-num text-[#95d6c6] font-bold">U</span> · Unity C# Drawer</div>
                   </div>
                 </div>
               </div>
@@ -453,23 +452,29 @@ export const FullTutorialModal: React.FC<FullTutorialModalProps> = ({
 
           {tab === 'brewing' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="p-3.5 rounded-lg border border-white/10 bg-[#231811] space-y-1">
-                  <div className="text-xs font-bold text-[#f5cb78]">1. Gather & Load</div>
+                  <div className="text-xs font-bold text-[#f5cb78]">1. Crush Fresh Spices</div>
                   <p className="text-xs text-[#d6be9e]">
-                    Pick up items from the counter, open the <strong>Dairy Refrigerator</strong> (Farm Milk) and <strong>Teak Spice Cabinet</strong> (Cardamom, Chai Masala), and aim at the <strong>Copper Patila</strong> to add each ingredient.
+                    For <strong>Ginger / Masala / Elaichi Chai</strong>, carry Fresh Ginger, Cardamom, or Chai Masala to the <strong>Stone Mortar & Pestle</strong> next to the stove and press <strong>E</strong> to crush, then tip into the Patila. (Normal Chai skips straight to boiling Water & Tea!)
                   </p>
                 </div>
                 <div className="p-3.5 rounded-lg border border-white/10 bg-[#231811] space-y-1">
-                  <div className="text-xs font-bold text-[#f5cb78]">2. Boil Without Burning</div>
+                  <div className="text-xs font-bold text-[#f5cb78]">2. Boil Decoction</div>
                   <p className="text-xs text-[#d6be9e]">
-                    Cycle the <strong>Gas Burner</strong> (Low / Medium / High). High heats fastest but builds <strong>Milk Overflow Risk</strong>. Once boiling, drop to Medium or Low until the Patila gauge hits <strong>Ready</strong>, then turn off heat to avoid burning!
+                    Add <strong>Filtered Water</strong> and <strong>Assam Tea Leaves</strong> (+ Sugar) to the <strong>Copper Patila</strong> and light the Gas Burner so the tea & crushed aromatics steep together first.
                   </p>
                 </div>
                 <div className="p-3.5 rounded-lg border border-white/10 bg-[#231811] space-y-1">
-                  <div className="text-xs font-bold text-[#f5cb78]">3. Strain, Pour & Serve</div>
+                  <div className="text-xs font-bold text-[#f5cb78]">3. Add Milk & Rolling Boil</div>
                   <p className="text-xs text-[#d6be9e]">
-                    Place the <strong>Brass Strainer</strong> onto the Patila for clean filtration (+quality). Pour into a <strong>Clay Kulhad</strong> or <strong>Cutting Glass</strong>, then aim at the customer (or <strong>Service Bell</strong>) to serve!
+                    Pour chilled <strong>Farm Milk</strong> from the Dairy Refrigerator, then pick up the <strong>Steel Tea Ladle</strong> and aim at the Patila (<strong>E / LMB</strong>) to stir & aerate the rolling/double boil without overflowing!
+                  </p>
+                </div>
+                <div className="p-3.5 rounded-lg border border-white/10 bg-[#231811] space-y-1">
+                  <div className="text-xs font-bold text-[#f5cb78]">4. Strain & Serve Hot</div>
+                  <p className="text-xs text-[#d6be9e]">
+                    Attach the <strong>Brass Mesh Strainer</strong> onto the Ready Patila (<strong>E</strong>), pour into a <strong>Clay Kulhad</strong> or <strong>Cutting Glass</strong>, and hand cleanly to the waiting customer!
                   </p>
                 </div>
               </div>
@@ -563,7 +568,7 @@ export const FullTutorialModal: React.FC<FullTutorialModalProps> = ({
                 <div className="p-4 rounded-lg border border-white/10 bg-[#231811] space-y-2">
                   <h3 className="text-sm font-bold text-[#95d6c6]">Kovai Nagar City & Weather (N)</h3>
                   <p className="text-xs text-[#d6be9e] leading-relaxed">
-                    Unlock 6 progressive Coimbatore districts (RS Puram, Gandhipuram, Peelamedu, Race Course, Brookefields, Saravanampatti), open second branches, track competitors, and capitalize on <strong>Kovai Monsoon Rain</strong> (+30% hot chai demand!).
+                    Unlock 6 progressive Coimbatore districts (Central Coimbatore, Gandhipuram, Peelamedu, Race Course, Brookefields, Saravanampatti), open second branches, track competitors, and capitalize on <strong>Kovai Monsoon Rain</strong> (+30% hot chai demand!).
                   </p>
                 </div>
               </div>

@@ -16,11 +16,19 @@ import {
   type RealCharacterInstance,
 } from './assetLoader';
 
+import {
+  pickCoimbatoreCharacterUrl,
+  tryInstantiateCoimbatoreHuman,
+  type CoimbatoreRigInstance,
+} from './coimbatoreHumanRig';
+
 export interface CustomerRigVisual {
   customerId: string;
   modelKey: CharacterModelKey;
+  coimbatoreUrl: string;
   root: THREE.Group;
   articulatedChar: ArticulatedHumanInstance;
+  coimbatoreChar: CoimbatoreRigInstance | null;
   realChar: RealCharacterInstance | null;
   mixamoRequested: boolean;
   cupGroup: THREE.Group;
@@ -49,6 +57,7 @@ export class CustomerVisualPool {
   private readonly rigs = new Map<string, CustomerRigVisual>();
   private readonly activeIdsScratch = new Set<string>();
   private readonly activeProxiesScratch: THREE.Mesh[] = [];
+  private lastSyncTSec = -1;
 
   private readonly sharedGeos: THREE.BufferGeometry[] = [];
   private readonly sharedMats: THREE.Material[] = [];
@@ -110,6 +119,8 @@ export class CustomerVisualPool {
     activeIds.clear();
     const activeProxies = this.activeProxiesScratch;
     activeProxies.length = 0;
+    const dt = this.lastSyncTSec < 0 ? 0.016 : Math.min(0.05, Math.max(0, tSec - this.lastSyncTSec));
+    this.lastSyncTSec = tSec;
 
     for (const c of customers) {
       activeIds.add(c.id);
@@ -134,18 +145,39 @@ export class CustomerVisualPool {
         }
       }
 
+      if (!qualityProfile.useMixamoCharacterGlbs && !rig.coimbatoreChar) {
+        const kovai = tryInstantiateCoimbatoreHuman(rig.coimbatoreUrl, {
+          targetHeight: 1.7,
+          castShadow: qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato',
+          cloneMaterials: true,
+        });
+        if (kovai) {
+          rig.coimbatoreChar = kovai;
+          rig.root.add(kovai.root);
+        }
+      }
+
       const useReal = qualityProfile.useMixamoCharacterGlbs && rig.realChar !== null;
+      const useKovai = !useReal && rig.coimbatoreChar !== null;
       if (rig.realChar) {
         rig.realChar.root.visible = useReal;
       }
-      rig.articulatedChar.root.visible = !useReal;
+      if (rig.coimbatoreChar) {
+        rig.coimbatoreChar.root.visible = useKovai;
+        if (useKovai) {
+          rig.coimbatoreChar.setCastShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
+        }
+      }
+      rig.articulatedChar.root.visible = !useReal && !useKovai;
       rig.articulatedChar.castShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
 
       const cupMount = useReal && rig.realChar
         ? rig.realChar.rightHandCupMount
-        : rig.articulatedChar.rightHandCupMount;
+        : useKovai && rig.coimbatoreChar
+          ? rig.coimbatoreChar.rightHandCupMount
+          : rig.articulatedChar.rightHandCupMount;
       if (rig.cupGroup.parent !== cupMount) {
-        rig.cupGroup.position.set(0, useReal ? 0.02 : -0.02, 0.02);
+        rig.cupGroup.position.set(0, useReal ? 0.02 : useKovai ? 0.0 : -0.02, 0.02);
         rig.cupGroup.rotation.set(useReal ? 0.2 : 0.7, 0, 0);
         cupMount.add(rig.cupGroup);
       }
@@ -168,6 +200,12 @@ export class CustomerVisualPool {
           impatient: isImpatient,
           seed: c.x * 1.7 + c.z * 0.9,
         });
+      } else if (useKovai && rig.coimbatoreChar) {
+        rig.coimbatoreChar.play(
+          isMoving ? 'Walk' : isImpatient ? 'Wave' : isSipping ? 'Idle' : 'Talk',
+          0.24,
+        );
+        rig.coimbatoreChar.update(dt);
       } else {
         animateArticulatedHuman(rig.articulatedChar, {
           isMoving,
@@ -197,6 +235,10 @@ export class CustomerVisualPool {
       }
       if (useReal && rig.realChar) {
         for (const mat of rig.realChar.materials) {
+          if (mat.emissive) mat.emissive.setHex(emissiveHex);
+        }
+      } else if (useKovai && rig.coimbatoreChar) {
+        for (const mat of rig.coimbatoreChar.materials) {
           if (mat.emissive) mat.emissive.setHex(emissiveHex);
         }
       }
@@ -301,8 +343,10 @@ export class CustomerVisualPool {
     return {
       customerId: c.id,
       modelKey,
+      coimbatoreUrl: pickCoimbatoreCharacterUrl(modelKey),
       root,
       articulatedChar,
+      coimbatoreChar: null,
       realChar: null,
       mixamoRequested: false,
       cupGroup,
@@ -361,6 +405,7 @@ export class CustomerVisualPool {
 
   private disposeRig(rig: CustomerRigVisual): void {
     rig.cupLiquidMat.dispose();
+    rig.coimbatoreChar?.dispose();
     if (rig.realChar) {
       for (const m of rig.realChar.materials) m.dispose();
     }

@@ -80,10 +80,10 @@ function lerpColorHex(hexA: number, hexB: number, t: number): number {
  * match interior Athangudi tiles, veranda stone, Coimbatore Rd asphalt, or gravel alleys.
  */
 export function getSurfaceMaterialAt(x: number, z: number): SurfaceMaterial {
-  if (Math.abs(x) <= 4.05 && z >= -4.05 && z <= 4.05) {
+  if (x >= -7.05 && x <= 7.55 && z >= -5.45 && z <= 3.35) {
     return 'tile';
   }
-  if (z > 4.05 && z <= 6.85 && Math.abs(x) <= 22.5) {
+  if (z > 3.35 && z <= 6.85 && Math.abs(x) <= 22.5) {
     return 'veranda';
   }
   if (z > 6.85 && z < 13.15) {
@@ -138,10 +138,10 @@ export function computeAtmosphericSkyParams(
   // Dawn/dusk golden warmth vs crisp midday blue
   const goldenFactor = isDaytimeWindow ? clamp(1 - sunArc * 1.9, 0, 1) : 0.4;
 
-  const turbidity = lerp(3.2, 8.8, Math.max(goldenFactor * 0.75, overcast));
-  const rayleigh = lerp(1.65, 2.85, goldenFactor) * (1 - overcast * 0.45);
-  const mieCoefficient = lerp(0.0045, 0.016, Math.max(goldenFactor * 0.8, overcast));
-  const mieDirectionalG = lerp(0.76, 0.9, goldenFactor);
+  const turbidity = lerp(2.4, 5.5, Math.max(goldenFactor * 0.72, overcast));
+  const rayleigh = lerp(1.45, 2.35, goldenFactor) * (1 - overcast * 0.45);
+  const mieCoefficient = lerp(0.0025, 0.008, Math.max(goldenFactor * 0.75, overcast));
+  const mieDirectionalG = lerp(0.68, 0.8, goldenFactor);
 
   // Horizon fog & sky dome tints transition cleanly across 24 hours
   const dawnFog = 0xe7b98c;
@@ -164,23 +164,23 @@ export function computeAtmosphericSkyParams(
   const daySkyHex = lerpColorHex(0x88b4dc, 0x62a8e8, clamp(sunArc * 1.3, 0, 1));
   const skyColorHex = nightFactor > 0 ? lerpColorHex(daySkyHex, 0x0b1324, nightFactor) : daySkyHex;
 
-  const daySunColor = lerpColorHex(0xffc98b, 0xfff5e4, clamp(sunArc * 1.3, 0, 1));
+  const daySunColor = lerpColorHex(0xffd098, 0xfff3e0, clamp(sunArc * 1.3, 0, 1));
   const moonLightColor = 0x99b8ef;
   const sunColorHex = lerpColorHex(daySunColor, moonLightColor, nightFactor);
 
-  const daySunIntensity = lerp(0.68, 1.52, sunArc) * (1 - overcast * 0.45);
-  const moonIntensity = lerp(0.28, 0.44, moonArc) * (1 - overcast * 0.35);
+  const daySunIntensity = lerp(0.66, 1.12, sunArc) * (1 - overcast * 0.4);
+  const moonIntensity = lerp(0.28, 0.42, moonArc) * (1 - overcast * 0.35);
   const sunIntensity = lerp(daySunIntensity, moonIntensity, nightFactor);
 
-  const dayHemiSky = lerpColorHex(0xdcb89a, 0xa8d0f5, clamp(sunArc * 1.25, 0, 1));
-  const dayHemiGround = lerpColorHex(0x6e4a2f, 0x876749, sunArc);
-  const hemiSkyHex = lerpColorHex(dayHemiSky, 0x456299, nightFactor);
-  const hemiGroundHex = lerpColorHex(dayHemiGround, 0x262d3a, nightFactor);
-  const dayHemiInt = lerp(0.36, 0.58, sunArc) * (1 - overcast * 0.18);
-  const hemiIntensity = lerp(dayHemiInt, 0.28, nightFactor);
+  const dayHemiSky = lerpColorHex(0xf2e2ce, 0xe8f0fa, clamp(sunArc * 1.25, 0, 1));
+  const dayHemiGround = lerpColorHex(0x8c735b, 0x9c8268, sunArc);
+  const hemiSkyHex = lerpColorHex(dayHemiSky, 0x4f6ba0, nightFactor);
+  const hemiGroundHex = lerpColorHex(dayHemiGround, 0x2e3542, nightFactor);
+  const dayHemiInt = lerp(0.76, 0.88, sunArc) * (1 - overcast * 0.16);
+  const hemiIntensity = lerp(dayHemiInt, 0.42, nightFactor);
 
-  const dayExposure = lerp(0.76, 0.88, sunArc) * (1 - overcast * 0.06);
-  const exposure = lerp(dayExposure, 0.64, nightFactor);
+  const dayExposure = lerp(0.78, 0.8, sunArc) * (1 - overcast * 0.04);
+  const exposure = lerp(dayExposure, 0.65, nightFactor);
   const indoorWarmthFactor = clamp(1 - sunArc * 1.35 + overcast * 0.4 + nightFactor * 0.4, 0.2, 1.0);
   const dayBirdMix = clamp(sunArc * 1.25, 0, 1) * (1 - overcast * 0.75) * (1 - nightFactor);
   const nightCricketMix = clamp(nightFactor * 0.9 + (1 - sunArc * 2.2) * 0.5, 0, 1);

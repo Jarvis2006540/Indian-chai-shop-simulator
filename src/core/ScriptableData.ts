@@ -2,7 +2,7 @@ import type { EquipmentData, IngredientData, RecipeData, ShopConfig } from './ty
 
 export const DEFAULT_SHOP_CONFIG: ShopConfig = {
   shopName: 'Kovai Brass Chai Kadai',
-  cityDistrict: 'RS Puram, Coimbatore',
+  cityDistrict: 'Coimbatore',
   openingHour: 6,
   closingHour: 22,
   realSecondsPerGameMinute: 1.5, // 1.5 real sec = 1 game min at 1x
@@ -79,7 +79,7 @@ export const DEFAULT_INGREDIENTS: readonly IngredientData[] = [
   },
   {
     id: 'ginger_root',
-    displayName: 'Crushed Ginger (Inji)',
+    displayName: 'Fresh Ginger Root (Inji)',
     brandName: 'Wayanad Root Co.',
     packagingLabel: 'Chilled Produce Crate',
     storageZone: 'Refrigerator',
@@ -522,7 +522,7 @@ export const DEFAULT_RECIPES: readonly RecipeData[] = [
       { ingredientId: 'cardamom_pods', amount: 1 },
       { ingredientId: 'cane_sugar', amount: 1 },
     ],
-    notes: 'Royal Kashmiri saffron & cardamom chai commanding the highest margin in RS Puram.',
+    notes: 'Royal Kashmiri saffron & cardamom chai commanding the highest margin in Coimbatore.',
   },
 ];
 
@@ -552,7 +552,7 @@ export const DEFAULT_EQUIPMENT: readonly EquipmentData[] = [
     capacityLabel: 'Manual Ledger Tracking',
     efficiencyMultiplier: 1.0,
     upgradeCost: 750,
-    description: 'Tracks daily cashflow, supplier purchases, and RS Puram shop rent.',
+    description: 'Tracks daily cashflow, supplier purchases, and Coimbatore shop rent.',
   },
 ];
 
@@ -565,7 +565,7 @@ export interface ProgressionRankDef {
 export const PROGRESSION_RANKS: readonly ProgressionRankDef[] = [
   { rank: 1, title: 'Street Corner Stall', minXp: 0 },
   { rank: 2, title: 'Neighborhood Staple', minXp: 120 },
-  { rank: 3, title: 'RS Puram Tea Master', minXp: 300 },
+  { rank: 3, title: 'Coimbatore Tea Master', minXp: 300 },
   { rank: 4, title: 'Coimbatore Chai Brand', minXp: 600 },
   { rank: 5, title: 'Chai Empire Founder', minXp: 1000 },
 ];

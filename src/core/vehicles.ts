@@ -26,6 +26,50 @@ export interface VehiclePhysicsSpec {
   chaseHeight: number;
 }
 
+export const VEHICLE_HALF_EXTENTS: Record<VehicleKind, { hw: number; hl: number }> = {
+  auto: { hw: 0.72, hl: 1.24 },
+  scooter: { hw: 0.44, hl: 0.88 },
+  cycle: { hw: 0.32, hl: 0.92 },
+  mini_truck: { hw: 0.98, hl: 2.15 },
+  city_bus: { hw: 1.22, hl: 4.15 },
+};
+
+/**
+ * Resolves a world-space circle (e.g., player on foot or another vehicle) against a rotated
+ * drivable vehicle's oriented bounding box so vehicles feel solid from all sides.
+ */
+export function resolveCircleVsVehicleObb(
+  x: number,
+  z: number,
+  radius: number,
+  veh: Pick<DrivableVehicleState, 'x' | 'z' | 'yaw' | 'kind'>,
+): { x: number; z: number; collided: boolean } {
+  const ext = VEHICLE_HALF_EXTENTS[veh.kind];
+  const fwdX = Math.sin(veh.yaw);
+  const fwdZ = Math.cos(veh.yaw);
+  const rightX = Math.cos(veh.yaw);
+  const rightZ = -Math.sin(veh.yaw);
+  const dx = x - veh.x;
+  const dz = z - veh.z;
+  const lx = dx * rightX + dz * rightZ;
+  const lz = dx * fwdX + dz * fwdZ;
+
+  const res = resolveCircleVsAabb(lx, lz, radius, {
+    minX: -ext.hw,
+    maxX: ext.hw,
+    minZ: -ext.hl,
+    maxZ: ext.hl,
+  });
+  if (!res.collided) {
+    return { x, z, collided: false };
+  }
+  return {
+    x: veh.x + res.x * rightX + res.z * fwdX,
+    z: veh.z + res.x * rightZ + res.z * fwdZ,
+    collided: true,
+  };
+}
+
 export const VEHICLE_SPECS: Record<VehicleKind, VehiclePhysicsSpec> = {
   auto: {
     kind: 'auto',
@@ -104,23 +148,21 @@ export interface TrafficPoint {
   z: number;
 }
 
-// Connected closed traffic loops strictly inside `coimbatore-full-map.glb` RoadNetwork lanes
-// (Roads at z=12, z=-15, z=24, x=-14, x=+14; width 5.6..6.0m)
+// Connected closed traffic loops matching CITY_ROADS lanes and both Kovai Canal Bridges
 const TRAFFIC_LOOPS: readonly (readonly TrafficPoint[])[] = [
-  // Loop 0 (Clockwise inner city loop around Chai Empire & Plaza)
+  // Loop 0 (Inner/Eastbound Grand Ave z=8.45 -> Transport East Ave x=129.55 -> South College Rd z=55.55 -> RS Puram West x=-44.45)
   [
-    { x: -12.75, z: 10.65 },
-    { x: 12.75, z: 10.65 },
-    { x: 12.75, z: -13.65 },
-    { x: -12.75, z: -13.65 },
+    { x: -44.45, z: 8.45 },
+    { x: 129.55, z: 8.45 },
+    { x: 129.55, z: 55.55 },
+    { x: -44.45, z: 55.55 },
   ],
-  // Loop 1 (Counter-clockwise lakeside & avenue loop across Main Ave, Lake Ave & North Ave)
+  // Loop 1 (Clockwise ring: RS Puram Southbound x=-47.55 -> South College Rd z=52.45 -> Downtown Northbound x=95.55 -> Grand Ave Westbound z=11.45)
   [
-    { x: -15.25, z: 13.35 },
-    { x: -15.25, z: 22.85 },
-    { x: 15.25, z: 22.85 },
-    { x: 15.25, z: -16.35 },
-    { x: -15.25, z: -16.35 },
+    { x: -47.55, z: 11.45 },
+    { x: -47.55, z: 52.45 },
+    { x: 95.55, z: 52.45 },
+    { x: 95.55, z: 11.45 },
   ],
 ];
 
@@ -203,8 +245,8 @@ export class DrivableVehicleSystem {
         id: 'veh_shop_auto',
         label: 'Chai Shop Auto-Rickshaw',
         kind: 'auto',
-        x: -8.6,
-        z: 9.75,
+        x: -12.4,
+        z: 6.15,
         yaw: Math.PI / 2,
         colorHex: 0xefb422,
       },
@@ -212,26 +254,26 @@ export class DrivableVehicleSystem {
         id: 'veh_shop_scooter',
         label: 'Kovai Vespa Scooter',
         kind: 'scooter',
-        x: -10.1,
-        z: 7.45,
-        yaw: 0.45,
+        x: -14.8,
+        z: 5.55,
+        yaw: -Math.PI / 2,
         colorHex: 0x2a668a,
       },
       {
         id: 'veh_shop_cycle',
         label: 'Shop Roadster Bicycle',
         kind: 'cycle',
-        x: 10.1,
-        z: 7.45,
+        x: 10.8,
+        z: 5.45,
         yaw: -0.52,
         colorHex: 0x265c42,
       },
       {
         id: 'veh_kirana_auto',
-        label: 'West Bazaar Cargo Auto',
+        label: 'Kovai Mandi Cargo Auto',
         kind: 'auto',
-        x: -22.2,
-        z: 14.3,
+        x: -18.8,
+        z: 6.15,
         yaw: Math.PI / 2,
         colorHex: 0xdca11d,
       },
@@ -239,17 +281,17 @@ export class DrivableVehicleSystem {
         id: 'veh_dairy_scooter',
         label: 'Nilgiri Dairy Vespa',
         kind: 'scooter',
-        x: 18.8,
-        z: 8.1,
-        yaw: -0.38,
+        x: 18.2,
+        z: 5.65,
+        yaw: -Math.PI / 2,
         colorHex: 0xb3432b,
       },
       {
         id: 'veh_bridge_cycle',
-        label: 'Ukkadam Lakeside Bicycle',
+        label: 'Canal Avenue Bicycle',
         kind: 'cycle',
-        x: -18.5,
-        z: 25.0,
+        x: 38.5,
+        z: 6.4,
         yaw: Math.PI / 2,
         colorHex: 0x3b6c8c,
       },
@@ -257,35 +299,44 @@ export class DrivableVehicleSystem {
         id: 'veh_depot_truck',
         label: 'Wholesale Supply Mini-Truck',
         kind: 'mini_truck',
-        x: 24.5,
-        z: 13.8,
+        x: 103.5,
+        z: 13.6,
         yaw: -Math.PI / 2,
         colorHex: 0x396b88,
       },
       {
+        id: 'veh_warehouse_truck',
+        label: 'Coimbatore Tea Warehouse Truck',
+        kind: 'mini_truck',
+        x: -66.0,
+        z: 6.15,
+        yaw: Math.PI / 2,
+        colorHex: 0xd17e2a,
+      },
+      {
         id: 'veh_bus_bay',
-        label: 'RS Puram Express Town Bus',
+        label: 'Coimbatore Express Town Bus',
         kind: 'city_bus',
-        x: -28.0,
-        z: 11.4,
+        x: -57.5,
+        z: 13.5,
         yaw: Math.PI / 2,
         colorHex: 0x25725a,
       },
       {
         id: 'veh_downtown_auto',
-        label: 'Stadium Avenue Auto-Rickshaw',
+        label: 'Downtown Plaza Auto-Rickshaw',
         kind: 'auto',
-        x: 22.0,
-        z: 23.8,
+        x: 99.5,
+        z: 6.15,
         yaw: -Math.PI / 2,
         colorHex: 0xefb422,
       },
       {
         id: 'veh_downtown_scooter',
-        label: 'Heritage Arcade Vespa',
+        label: 'City Center Vespa',
         kind: 'scooter',
-        x: 8.2,
-        z: -16.8,
+        x: 107.2,
+        z: 13.8,
         yaw: Math.PI,
         colorHex: 0x2b7566,
       },
@@ -320,7 +371,7 @@ export class DrivableVehicleSystem {
       });
     }
 
-    // 2. Connected-Route City Traffic (Autos, Scooters, Bicycles, Mini-Trucks, Town Bus) on Coimbatore RoadNetwork
+    // 2. Connected-Route City Traffic (Autos, Scooters, Bicycles, Mini-Trucks, Town Bus)
     const trafficConfigs: Array<{
       id: string;
       label: string;
@@ -339,9 +390,9 @@ export class DrivableVehicleSystem {
         kind: 'auto',
         routeIdx: 0,
         targetWp: 1,
-        x: -6.5,
-        z: 10.65,
-        speed: 4.8,
+        x: -22,
+        z: 8.45,
+        speed: 5.0,
         driver: 'man_kurta',
         colorHex: 0xefb422,
       },
@@ -350,10 +401,10 @@ export class DrivableVehicleSystem {
         label: 'Street Vespa Scooter #1',
         kind: 'scooter',
         routeIdx: 0,
-        targetWp: 2,
-        x: 12.75,
-        z: -2.0,
-        speed: 5.8,
+        targetWp: 1,
+        x: 12,
+        z: 8.45,
+        speed: 6.2,
         driver: 'man_sunglasses',
         colorHex: 0x2d698f,
       },
@@ -362,10 +413,10 @@ export class DrivableVehicleSystem {
         label: 'Market Cargo Mini-Truck',
         kind: 'mini_truck',
         routeIdx: 0,
-        targetWp: 3,
-        x: 2.0,
-        z: -13.65,
-        speed: 4.6,
+        targetWp: 1,
+        x: -36,
+        z: 8.45,
+        speed: 4.8,
         driver: 'man_shaven',
         colorHex: 0xd17e2a,
       },
@@ -374,10 +425,10 @@ export class DrivableVehicleSystem {
         label: 'Kovai Town Bus #42',
         kind: 'city_bus',
         routeIdx: 1,
-        targetWp: 2,
-        x: 2.0,
-        z: 22.85,
-        speed: 4.4,
+        targetWp: 0,
+        x: 56,
+        z: 11.45,
+        speed: 4.6,
         driver: 'man_kurta_2',
         colorHex: 0x1e6b54,
       },
@@ -386,10 +437,10 @@ export class DrivableVehicleSystem {
         label: 'Street Auto-Rickshaw #2',
         kind: 'auto',
         routeIdx: 1,
-        targetWp: 3,
-        x: 15.25,
-        z: 12.0,
-        speed: 4.9,
+        targetWp: 0,
+        x: 20,
+        z: 11.45,
+        speed: 5.1,
         driver: 'man_casual',
         colorHex: 0xefb422,
       },
@@ -398,10 +449,10 @@ export class DrivableVehicleSystem {
         label: 'Street Vespa Scooter #2',
         kind: 'scooter',
         routeIdx: 1,
-        targetWp: 4,
-        x: 2.0,
-        z: -16.35,
-        speed: 6.0,
+        targetWp: 2,
+        x: 10,
+        z: 52.45,
+        speed: 6.4,
         driver: 'office_woman',
         colorHex: 0x7b3f61,
       },
@@ -410,10 +461,10 @@ export class DrivableVehicleSystem {
         label: 'Street Roadster Bicycle',
         kind: 'cycle',
         routeIdx: 0,
-        targetWp: 0,
-        x: -12.75,
-        z: -1.5,
-        speed: 3.0,
+        targetWp: 1,
+        x: -4,
+        z: 8.45,
+        speed: 3.1,
         driver: 'teenager',
         colorHex: 0x2f6b4e,
       },
@@ -570,7 +621,7 @@ export class DrivableVehicleSystem {
     let exitZ = candidates[0][1];
     if (collision) {
       for (const [cx, cz] of candidates) {
-        if (!this.isPointColliding(cx, cz, 0.34, collision)) {
+        if (!this.isPointColliding(cx, cz, 0.34, collision, v.id)) {
           exitX = cx;
           exitZ = cz;
           break;
@@ -599,6 +650,7 @@ export class DrivableVehicleSystem {
     z: number,
     radius: number,
     collision: VehicleCollisionQuery,
+    ignoreVehicleId?: string,
   ): boolean {
     const bounds = collision.bounds ?? OPEN_WORLD_BOUNDS;
     if (x < bounds.minX + radius || x > bounds.maxX - radius || z < bounds.minZ + radius || z > bounds.maxZ - radius) {
@@ -607,6 +659,10 @@ export class DrivableVehicleSystem {
     if (collision.isBlockedAt?.(x, z, radius)) return true;
     for (let i = 0; i < collision.colliders.length; i++) {
       if (resolveCircleVsAabb(x, z, radius, collision.colliders[i]).collided) return true;
+    }
+    for (const other of this.vehicles.values()) {
+      if (other.id === ignoreVehicleId) continue;
+      if (resolveCircleVsVehicleObb(x, z, radius, other).collided) return true;
     }
     return false;
   }
@@ -642,16 +698,17 @@ export class DrivableVehicleSystem {
       }
     }
 
-    // 2. Yield to Crosswalk / Street Pedestrians Ahead
+    // 2. Yield to Crosswalk / Street Pedestrians Ahead (lane-width check so sidewalk walkers don't stall buses)
     if (desired > 0 && pedestrians && pedestrians.length > 0) {
       const lookAhead = 7.5 + v.radius;
+      const laneHalfWidth = Math.min(2.25, v.radius + 0.65);
       for (const p of pedestrians) {
         const dx = p.x - v.x;
         const dz = p.z - v.z;
         const along = dx * fwdX + dz * fwdZ;
         if (along > 0.4 && along < lookAhead) {
           const lateral = Math.abs(dx * -fwdZ + dz * fwdX);
-          if (lateral < v.radius + 1.35) {
+          if (lateral < laneHalfWidth) {
             desired = 0;
             break;
           }
@@ -743,6 +800,15 @@ export class DrivableVehicleSystem {
         for (let pass = 0; pass < 2; pass++) {
           for (let i = 0; i < collision.colliders.length; i++) {
             const res = resolveCircleVsAabb(nx, nz, v.radius, collision.colliders[i]);
+            if (res.collided) {
+              nx = res.x;
+              nz = res.z;
+              hitWall = true;
+            }
+          }
+          for (const other of this.vehicles.values()) {
+            if (other.id === v.id) continue;
+            const res = resolveCircleVsVehicleObb(nx, nz, v.radius, other);
             if (res.collided) {
               nx = res.x;
               nz = res.z;

@@ -1,8 +1,7 @@
 import {
-  BRIDGE_BOUNDS,
+  CANAL_BOUNDS,
   CitySpatialIndex,
   getTrafficSignalPhase,
-  UKKADAM_LAKE_BOUNDS,
 } from './cityMapLayout';
 import type { GameManager } from './Services';
 
@@ -61,9 +60,9 @@ const WAIT_AT_CROSSWALK_MIN = 0.9;
 const WAIT_AT_CROSSWALK_MAX = 2.6;
 const IDLE_AT_POI_MIN = 2.5;
 const IDLE_AT_POI_MAX = 6.5;
-const SPAWN_DISTANCE_MIN = 12;
-const SPAWN_DISTANCE_MAX = 46;
-const DESPAWN_DISTANCE = 68;
+const SPAWN_DISTANCE_MIN = 18;
+const SPAWN_DISTANCE_MAX = 115;
+const DESPAWN_DISTANCE = 148;
 const HARD_MAX_PEDESTRIANS = 48;
 const CROSSWALK_SPEED_MULT = 1.32;
 const FLEE_SPEED_MULT = 2.25;
@@ -91,101 +90,126 @@ function buildCityPedestrianGraph(): Waypoint[] {
     }
   };
 
-  // Front Grand Coimbatore Rd E-W Sidewalks (road z = 9.0..15.0; north curb z = 8.1, south curb z = 15.6)
-  const grandXs = [-34, -22, -18, -10.4, 0, 10.4, 18, 28, 36];
-  const grandNorth = grandXs.map((x) => addNode(x, 8.1, 'sidewalk'));
-  const grandSouth = grandXs.map((x) => addNode(x, 15.5, 'sidewalk'));
+  // Grand Avenue E-W (x from -96 across North Bridge 40..84 to 130)
+  // Bridge approach funnel nodes at x=39 and x=85 align pedestrians onto the dedicated bridge sidewalks (z=6.0 / 14.0)
+  const grandXs = [-96, -70, -51, -41, -24, -10, 0, 10, 26, 36, 39, 52, 62, 72, 85, 88, 99, 114, 124];
+  const grandCrossSet = new Set([3, 5, 8, 16, 18]); // x = -41, -10, 26, 99, 124
+  const grandNorth = grandXs.map((x, idx) => {
+    const onBridgeApproach = x >= 39 && x <= 85;
+    return addNode(
+      x,
+      onBridgeApproach ? 6.0 : 5.35,
+      grandCrossSet.has(idx) ? 'crosswalk' : 'sidewalk',
+      grandCrossSet.has(idx) ? 'ew' : undefined,
+    );
+  });
+  const grandSouth = grandXs.map((x, idx) => {
+    const onBridgeApproach = x >= 39 && x <= 85;
+    return addNode(
+      x,
+      onBridgeApproach ? 14.0 : 14.65,
+      grandCrossSet.has(idx) ? 'crosswalk' : 'sidewalk',
+      grandCrossSet.has(idx) ? 'ew' : undefined,
+    );
+  });
   linkChain(grandNorth);
   linkChain(grandSouth);
 
-  // Crosswalks across Front Grand Ave at Temple/West (-18), Chai Empire (-10.4, 10.4), East (18)
-  for (const idx of [2, 3, 5, 6]) {
-    const cw = addNode(grandXs[idx], 12.0, 'crosswalk', 'ew');
-    connect(grandNorth[idx], cw);
-    connect(cw, grandSouth[idx]);
+  // Crosswalks spanning Grand Avenue directly between curb nodes (never stop mid-road!)
+  for (const idx of grandCrossSet) {
+    connect(grandNorth[idx], grandSouth[idx]);
   }
 
-  // North Heritage Ave E-W Sidewalks (road z = -17.8..-12.2; south curb z = -11.4, north curb z = -17.6)
-  const northXs = [-25, -18, -10.4, 0.4, 10.4, 18, 28];
-  const northInner = northXs.map((x) => addNode(x, -11.4, 'sidewalk'));
-  const northOuter = northXs.map((x) => addNode(x, -17.5, 'sidewalk'));
-  linkChain(northInner);
-  linkChain(northOuter);
-  for (const idx of [2, 4]) {
-    const cw = addNode(northXs[idx], -15.0, 'crosswalk', 'ew');
-    connect(northInner[idx], cw);
-    connect(cw, northOuter[idx]);
-  }
-
-  // South Ukkadam Lake Ave E-W Sidewalks (road z = 21.2..26.8; north curb z = 20.5, south promenade z = 25.4)
-  const southXs = [-34, -22, -18, -10.4, 2.8, 10.4, 18, 26];
-  const southNorth = southXs.map((x) => addNode(x, 20.5, 'sidewalk'));
-  const southLake = southXs.map((x) => addNode(x, 25.4, 'sidewalk'));
+  // South College Road E-W (z = 49.35 / 58.65, South Bridge x: 40..84 dedicated sidewalks at z = 50.0 / 58.0)
+  const southXs = [-96, -51, -41, -20, 10, 26, 36, 39, 52, 62, 72, 85, 88, 99, 124];
+  const southCrossSet = new Set([2, 5, 13, 14]);
+  const southNorth = southXs.map((x, idx) => {
+    const onBridgeApproach = x >= 39 && x <= 85;
+    return addNode(
+      x,
+      onBridgeApproach ? 50.0 : 49.35,
+      southCrossSet.has(idx) ? 'crosswalk' : 'sidewalk',
+      southCrossSet.has(idx) ? 'ew' : undefined,
+    );
+  });
+  const southSouth = southXs.map((x, idx) => {
+    const onBridgeApproach = x >= 39 && x <= 85;
+    return addNode(
+      x,
+      onBridgeApproach ? 58.0 : 58.65,
+      southCrossSet.has(idx) ? 'crosswalk' : 'sidewalk',
+      southCrossSet.has(idx) ? 'ew' : undefined,
+    );
+  });
   linkChain(southNorth);
-  linkChain(southLake);
-  for (const idx of [2, 3, 5, 6]) {
-    const cw = addNode(southXs[idx], 23.6, 'crosswalk', 'ew');
-    connect(southNorth[idx], cw);
-    connect(cw, southLake[idx]);
+  linkChain(southSouth);
+
+  // Crosswalks across South College Road directly between curb nodes
+  for (const idx of southCrossSet) {
+    connect(southNorth[idx], southSouth[idx]);
   }
 
-  // West Temple Ave & East Stadium Ave N-S Sidewalks connecting all 3 E-W avenues
-  const westMid = addNode(-10.4, 0, 'sidewalk');
-  connect(northInner[2], westMid);
-  connect(westMid, grandNorth[3]);
-  connect(grandSouth[3], southNorth[3]);
+  // North Ring Avenue West (-46..31) & East (94..128) at z = -33.4
+  const nWestXs = [-41, -16, 12, 26];
+  const northWest = nWestXs.map((x) => addNode(x, -33.4, 'sidewalk'));
+  linkChain(northWest);
 
-  const eastMid = addNode(10.4, 0, 'sidewalk');
-  connect(northInner[4], eastMid);
-  connect(eastMid, grandNorth[5]);
-  connect(grandSouth[5], southNorth[5]);
+  const nEastXs = [88, 99, 124];
+  const northEast = nEastXs.map((x) => addNode(x, -33.4, 'sidewalk'));
+  linkChain(northEast);
 
-  const outerEastMid = addNode(18.0, 0, 'sidewalk');
-  connect(northInner[5], outerEastMid);
-  connect(outerEastMid, grandNorth[6]);
-  connect(grandSouth[6], southNorth[6]);
+  // North-South Avenue Sidewalks linking North Ring <-> Grand Ave <-> South College Rd
+  // 1) RS Puram West Ave (west edge x = -51, east edge x = -41)
+  const nsRsMidNorth = addNode(-41, -14, 'sidewalk');
+  connect(northWest[0], nsRsMidNorth);
+  connect(nsRsMidNorth, grandNorth[3]);
+  const nsRsMidSouth = addNode(-41, 32, 'sidewalk');
+  connect(grandSouth[3], nsRsMidSouth);
+  connect(nsRsMidSouth, southNorth[2]);
 
-  // Ukkadam Lake Stone Causeway Walk (x = -14.0 along BRIDGE_BOUNDS z = 27..42)
-  const lakePierMid = addNode(
-    (BRIDGE_BOUNDS.minX + BRIDGE_BOUNDS.maxX) * 0.5,
-    33.5,
-    'plaza',
-  );
-  const lakePierTip = addNode(
-    (BRIDGE_BOUNDS.minX + BRIDGE_BOUNDS.maxX) * 0.5,
-    40.0,
-    'plaza',
-  );
-  const lakeCrossNorth = addNode(-14.0, 25.4, 'sidewalk');
-  connect(southLake[2], lakeCrossNorth);
-  connect(lakeCrossNorth, southLake[3]);
-  connect(lakeCrossNorth, lakePierMid);
-  connect(lakePierMid, lakePierTip);
+  // 2) Canal West Promenade (x = 26)
+  const nsCanMidNorth = addNode(26, -14, 'sidewalk');
+  connect(northWest[3], nsCanMidNorth);
+  connect(nsCanMidNorth, grandNorth[8]);
+  const nsCanMidSouth = addNode(26, 32, 'sidewalk');
+  connect(grandSouth[8], nsCanMidSouth);
+  connect(nsCanMidSouth, southNorth[5]);
 
-  // Coimbatore POIs: Chai Empire Front, Temple Gopuram, VOC Stadium Gate, West Bazaar, Ukkadam Market, Lake Tea Cafe
-  const chaiFront = addNode(0, 7.2, 'plaza');
-  connect(grandNorth[4], chaiFront);
+  // 3) Downtown Plaza Promenade (x = 88)
+  const nsDtMidNorth = addNode(88, -14, 'sidewalk');
+  connect(northEast[0], nsDtMidNorth);
+  connect(nsDtMidNorth, grandNorth[15]);
+  const nsDtMidSouth = addNode(88, 32, 'sidewalk');
+  connect(grandSouth[15], nsDtMidSouth);
+  connect(nsDtMidSouth, southNorth[12]);
 
-  const templeGate = addNode(-20.5, 8.2, 'building_entrance');
-  connect(grandNorth[1], templeGate);
-  connect(grandNorth[2], templeGate);
+  // 4) Transport Hub East Avenue (x = 124)
+  const nsTrMidNorth = addNode(124, -14, 'sidewalk');
+  connect(northEast[2], nsTrMidNorth);
+  connect(nsTrMidNorth, grandNorth[18]);
+  const nsTrMidSouth = addNode(124, 32, 'sidewalk');
+  connect(grandSouth[18], nsTrMidSouth);
+  connect(nsTrMidSouth, southNorth[14]);
 
-  const busStop = addNode(22.0, 15.6, 'bus_stop');
-  connect(grandSouth[6], busStop);
-  connect(grandSouth[7], busStop);
+  // City POIs: Chai Empire Patio, Civic Bookshop, Medicals, Bus Stop, College Archway, Downtown Plaza
+  const chaiFront = addNode(0, 4.1, 'plaza');
+  connect(grandNorth[6], chaiFront);
 
-  const stadiumGate = addNode(19.2, 1.5, 'plaza');
-  connect(outerEastMid, stadiumGate);
+  const booksFront = addNode(-24, 3.3, 'building_entrance');
+  connect(grandNorth[4], booksFront);
 
-  const westBazaar = addNode(-24.4, 15.3, 'building_entrance');
-  connect(grandSouth[1], westBazaar);
+  const medicalsFront = addNode(26, 16.3, 'building_entrance');
+  connect(grandSouth[8], medicalsFront);
 
-  const ukkadamCafe = addNode(22.0, 25.2, 'building_entrance');
-  connect(southLake[6], ukkadamCafe);
-  connect(southLake[7], ukkadamCafe);
+  const busStop = addNode(-23.5, 16.0, 'bus_stop');
+  connect(grandSouth[4], busStop);
 
-  // Keep references used cleanly without stray nodes in water
-  void UKKADAM_LAKE_BOUNDS;
+  const collegeGate = addNode(-20, 61.5, 'plaza');
+  connect(southSouth[3], collegeGate);
+
+  const downtownPlaza = addNode(104, 17.0, 'plaza');
+  connect(grandSouth[16], downtownPlaza);
+
   return nodes;
 }
 
@@ -222,6 +246,8 @@ const ACCENT_COLORS = [
 export class AmbientPedestrianSystem {
   private readonly gm: GameManager;
   private readonly agents = new Map<string, AmbientPedestrianAgent>();
+  private readonly stuckTimers = new Map<string, number>();
+  private readonly progressWatch = new Map<string, { anchorX: number; anchorZ: number; elapsed: number }>();
   private spatialIndex: CitySpatialIndex | null = null;
   private nextAgentId = 1;
   private spawnTimer = 0;
@@ -363,6 +389,8 @@ export class AmbientPedestrianSystem {
 
     for (const id of toRemove) {
       this.agents.delete(id);
+      this.stuckTimers.delete(id);
+      this.progressWatch.delete(id);
     }
 
     this.applyPedestrianSeparation(dt);
@@ -381,8 +409,10 @@ export class AmbientPedestrianSystem {
     const dx = targetWp.x - wp.x;
     const dz = targetWp.z - wp.z;
 
+    const nearCanalBridge = wp.x >= 38 && wp.x <= 86;
+    const jitterZ = nearCanalBridge ? 0.32 : 0.9;
     let sx = wp.x + (Math.random() - 0.5) * 0.9;
-    let sz = wp.z + (Math.random() - 0.5) * 0.9;
+    let sz = wp.z + (Math.random() - 0.5) * jitterZ;
     if (this.spatialIndex && this.spatialIndex.isBlockedCircle(sx, sz, 0.35)) {
       sx = wp.x;
       sz = wp.z;
@@ -449,17 +479,22 @@ export class AmbientPedestrianSystem {
     switch (agent.state) {
       case 'walking':
         this.updateWalking(agent, wpTarget, dt);
+        this.monitorMovementProgress(agent, wpTarget, dt);
         break;
       case 'waiting':
+        this.progressWatch.delete(agent.id);
         this.updateWaiting(agent, wpCurrent, dt, traffic);
         break;
       case 'idle':
+        this.progressWatch.delete(agent.id);
         this.updateIdle(agent, dt);
         break;
       case 'crossing':
         this.updateCrossing(agent, wpTarget, dt);
+        this.monitorMovementProgress(agent, wpTarget, dt);
         break;
       case 'fleeing':
+        this.progressWatch.delete(agent.id);
         this.updateFleeing(agent, dt);
         break;
     }
@@ -469,7 +504,65 @@ export class AmbientPedestrianSystem {
     }
   }
 
-  private advancePositionSafely(agent: AmbientPedestrianAgent, stepX: number, stepZ: number): void {
+  private monitorMovementProgress(
+    agent: AmbientPedestrianAgent,
+    wpTarget: Waypoint | undefined,
+    dt: number,
+  ): void {
+    let watch = this.progressWatch.get(agent.id);
+    if (!watch) {
+      watch = { anchorX: agent.x, anchorZ: agent.z, elapsed: 0 };
+      this.progressWatch.set(agent.id, watch);
+      return;
+    }
+    watch.elapsed += dt;
+    const moved = Math.hypot(agent.x - watch.anchorX, agent.z - watch.anchorZ);
+    if (moved >= 0.35) {
+      watch.anchorX = agent.x;
+      watch.anchorZ = agent.z;
+      watch.elapsed = 0;
+      return;
+    }
+    if (watch.elapsed < 1.1 || !wpTarget) return;
+
+    const dx = wpTarget.x - agent.x;
+    const dz = wpTarget.z - agent.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.01) return;
+
+    const ux = dx / dist;
+    const uz = dz / dist;
+    const rightX = -uz;
+    const rightZ = ux;
+    const sideStep = watch.elapsed >= 1.8 ? 0.52 : 0.34;
+    const fwdStep = watch.elapsed >= 1.8 ? 0.45 : 0.2;
+
+    const candidates: [number, number][] = [
+      [agent.x + rightX * sideStep + ux * fwdStep, agent.z + rightZ * sideStep + uz * fwdStep],
+      [agent.x - rightX * sideStep + ux * fwdStep, agent.z - rightZ * sideStep + uz * fwdStep],
+      [agent.x + ux * 0.65, agent.z + uz * 0.65],
+    ];
+    for (const [cx, cz] of candidates) {
+      if (!this.spatialIndex || !this.spatialIndex.isBlockedCircle(cx, cz, 0.35)) {
+        agent.x = cx;
+        agent.z = cz;
+        watch.anchorX = cx;
+        watch.anchorZ = cz;
+        watch.elapsed = 0;
+        return;
+      }
+    }
+
+    if (watch.elapsed >= 2.2) {
+      agent.x = wpTarget.x;
+      agent.z = wpTarget.z;
+      watch.anchorX = agent.x;
+      watch.anchorZ = agent.z;
+      watch.elapsed = 0;
+    }
+  }
+
+  private advancePositionSafely(agent: AmbientPedestrianAgent, stepX: number, stepZ: number, dt = 0.016): void {
     const nextX = agent.x + stepX;
     const nextZ = agent.z + stepZ;
     if (!this.spatialIndex) {
@@ -477,9 +570,12 @@ export class AmbientPedestrianSystem {
       agent.z = nextZ;
       return;
     }
+    const prevX = agent.x;
+    const prevZ = agent.z;
     if (!this.spatialIndex.isBlockedCircle(nextX, nextZ, 0.35)) {
       agent.x = nextX;
       agent.z = nextZ;
+      this.stuckTimers.set(agent.id, 0);
       return;
     }
     if (!this.spatialIndex.isBlockedCircle(nextX, agent.z, 0.35)) {
@@ -487,15 +583,78 @@ export class AmbientPedestrianSystem {
     } else if (!this.spatialIndex.isBlockedCircle(agent.x, nextZ, 0.35)) {
       agent.z = nextZ;
     } else {
-      agent.yaw += Math.PI * 0.45;
+      // Try orthogonal sidestep around bridge curb / canal edge or pylon
+      const stepMag = Math.hypot(stepX, stepZ);
+      if (stepMag > 1e-4) {
+        const perpX = (-stepZ / stepMag) * stepMag;
+        const perpZ = (stepX / stepMag) * stepMag;
+        if (!this.spatialIndex.isBlockedCircle(agent.x + perpX, agent.z + perpZ, 0.35)) {
+          agent.x += perpX;
+          agent.z += perpZ;
+        } else if (!this.spatialIndex.isBlockedCircle(agent.x - perpX, agent.z - perpZ, 0.35)) {
+          agent.x -= perpX;
+          agent.z -= perpZ;
+        }
+      }
+    }
+
+    const moved = Math.hypot(agent.x - prevX, agent.z - prevZ);
+    if (moved > 0.005) {
+      this.stuckTimers.set(agent.id, 0);
+      return;
+    }
+
+    const stuckFor = (this.stuckTimers.get(agent.id) ?? 0) + dt;
+    this.stuckTimers.set(agent.id, stuckFor);
+    if (stuckFor > 0.5) {
+      // Guide cleanly onto the target bridge/sidewalk lane if snagged on a canal parapet or pylon
+      const wpTarget = CITY_PEDESTRIAN_WAYPOINTS[agent.targetWaypoint];
+      if (wpTarget) {
+        const pullX = Math.sign(wpTarget.x - agent.x) * Math.min(0.18, Math.abs(wpTarget.x - agent.x));
+        const pullZ = Math.sign(wpTarget.z - agent.z) * Math.min(0.18, Math.abs(wpTarget.z - agent.z));
+        if ((pullX !== 0 || pullZ !== 0) && !this.spatialIndex.isBlockedCircle(agent.x + pullX, agent.z + pullZ, 0.35)) {
+          agent.x += pullX;
+          agent.z += pullZ;
+          this.stuckTimers.set(agent.id, 0);
+          return;
+        }
+        if (pullZ !== 0 && !this.spatialIndex.isBlockedCircle(agent.x, agent.z + pullZ, 0.35)) {
+          agent.z += pullZ;
+          this.stuckTimers.set(agent.id, 0);
+          return;
+        }
+        if (stuckFor > 1.2) {
+          agent.x = wpTarget.x;
+          agent.z = wpTarget.z;
+          this.stuckTimers.set(agent.id, 0);
+        }
+      }
     }
   }
 
   private updateWalking(agent: AmbientPedestrianAgent, wpTarget: Waypoint, dt: number): void {
-    const dx = wpTarget.x - agent.x;
-    const dz = wpTarget.z - agent.z;
-    const distToTarget = Math.hypot(dx, dz);
+    const rawDx = wpTarget.x - agent.x;
+    const rawDz = wpTarget.z - agent.z;
+    const distToTarget = Math.hypot(rawDx, rawDz);
 
+    // Keep-right sub-lane offset along sidewalks & bridges so opposing walkers pass smoothly side-by-side
+    let aimX = wpTarget.x;
+    let aimZ = wpTarget.z;
+    if (distToTarget > 1.1 && wpTarget.type === 'sidewalk') {
+      const ux = rawDx / distToTarget;
+      const uz = rawDz / distToTarget;
+      const rightX = -uz;
+      const rightZ = ux;
+      const candX = wpTarget.x + rightX * 0.24;
+      const candZ = wpTarget.z + rightZ * 0.24;
+      if (!this.spatialIndex || !this.spatialIndex.isBlockedCircle(candX, candZ, 0.35)) {
+        aimX = candX;
+        aimZ = candZ;
+      }
+    }
+
+    const dx = aimX - agent.x;
+    const dz = aimZ - agent.z;
     const targetYaw = Math.atan2(dx, dz);
     agent.yaw = this.lerpAngle(agent.yaw, targetYaw, 8 * dt);
 
@@ -505,7 +664,16 @@ export class AmbientPedestrianSystem {
       agent.currentWaypoint = agent.targetWaypoint;
 
       const reachedWp = CITY_PEDESTRIAN_WAYPOINTS[agent.currentWaypoint];
-      if (reachedWp.type === 'crosswalk') {
+      const nextWp = this.pickNextWaypoint(agent.currentWaypoint, prev);
+      const nextNode = CITY_PEDESTRIAN_WAYPOINTS[nextWp];
+      const isAboutToCrossRoad =
+        reachedWp.type === 'crosswalk' &&
+        nextNode &&
+        nextNode.type === 'crosswalk' &&
+        Math.abs(nextNode.z - reachedWp.z) > 3.5;
+
+      if (isAboutToCrossRoad) {
+        agent.targetWaypoint = nextWp;
         agent.state = 'waiting';
         agent.waitTimer =
           WAIT_AT_CROSSWALK_MIN + Math.random() * (WAIT_AT_CROSSWALK_MAX - WAIT_AT_CROSSWALK_MIN);
@@ -520,10 +688,10 @@ export class AmbientPedestrianSystem {
           agent.idleTimer = IDLE_AT_POI_MIN + Math.random() * (IDLE_AT_POI_MAX - IDLE_AT_POI_MIN);
           agent.targetSpeed = 0;
         } else {
-          agent.targetWaypoint = this.pickNextWaypoint(agent.currentWaypoint, prev);
+          agent.targetWaypoint = nextWp;
         }
       } else {
-        agent.targetWaypoint = this.pickNextWaypoint(agent.currentWaypoint, prev);
+        agent.targetWaypoint = nextWp;
       }
       return;
     }
@@ -531,7 +699,26 @@ export class AmbientPedestrianSystem {
     agent.targetSpeed = WALK_SPEED_BASE + Math.sin(agent.seed * 0.7) * 0.5 * WALK_SPEED_VARIANCE;
     agent.speed = this.lerp(agent.speed, agent.targetSpeed, 4.5 * dt);
 
-    this.advancePositionSafely(agent, Math.sin(agent.yaw) * agent.speed * dt, Math.cos(agent.yaw) * agent.speed * dt);
+    this.advancePositionSafely(agent, Math.sin(agent.yaw) * agent.speed * dt, Math.cos(agent.yaw) * agent.speed * dt, dt);
+  }
+
+  private isOnRoadAsphalt(x: number, z: number): boolean {
+    const onGrand = Math.abs(z - 10) < 3.45 && Math.abs(x) <= 135;
+    const onSouth = Math.abs(z - 54) < 3.45 && Math.abs(x) <= 135;
+    const onNorthRing = Math.abs(z + 38) < 3.45 && (x <= 34 || x >= 90);
+    return onGrand || onSouth || onNorthRing;
+  }
+
+  private findCrossPartner(wpIndex: number): number {
+    const wp = CITY_PEDESTRIAN_WAYPOINTS[wpIndex];
+    if (!wp) return wpIndex;
+    for (const c of wp.connections) {
+      const n = CITY_PEDESTRIAN_WAYPOINTS[c];
+      if (n && n.type === 'crosswalk' && Math.abs(n.z - wp.z) > 3.5) {
+        return c;
+      }
+    }
+    return this.pickNextWaypoint(wpIndex, wpIndex);
   }
 
   private canCrossNow(wpCurrent: Waypoint, traffic: PedestrianTrafficContext): boolean {
@@ -560,6 +747,21 @@ export class AmbientPedestrianSystem {
     dt: number,
     traffic: PedestrianTrafficContext,
   ): void {
+    // Failsafe: never allow a pedestrian to stand waiting in the middle of road asphalt
+    if (this.isOnRoadAsphalt(agent.x, agent.z)) {
+      agent.state = 'crossing';
+      agent.targetSpeed = WALK_SPEED_BASE * CROSSWALK_SPEED_MULT;
+      return;
+    }
+
+    const crossPartner = this.findCrossPartner(agent.currentWaypoint);
+    agent.targetWaypoint = crossPartner;
+    const partnerWp = CITY_PEDESTRIAN_WAYPOINTS[crossPartner];
+    if (partnerWp) {
+      const targetYaw = Math.atan2(partnerWp.x - agent.x, partnerWp.z - agent.z);
+      agent.yaw = this.lerpAngle(agent.yaw, targetYaw, 6 * dt);
+    }
+
     agent.waitTimer -= dt;
     agent.speed = this.lerp(agent.speed, 0, 6 * dt);
 
@@ -570,7 +772,6 @@ export class AmbientPedestrianSystem {
       }
       agent.state = 'crossing';
       agent.targetSpeed = WALK_SPEED_BASE * CROSSWALK_SPEED_MULT;
-      agent.targetWaypoint = this.pickNextWaypoint(agent.currentWaypoint, agent.previousWaypoint);
     }
   }
 
@@ -596,7 +797,7 @@ export class AmbientPedestrianSystem {
     agent.targetSpeed = WALK_SPEED_BASE * CROSSWALK_SPEED_MULT;
     agent.speed = this.lerp(agent.speed, agent.targetSpeed, 6 * dt);
 
-    this.advancePositionSafely(agent, Math.sin(agent.yaw) * agent.speed * dt, Math.cos(agent.yaw) * agent.speed * dt);
+    this.advancePositionSafely(agent, Math.sin(agent.yaw) * agent.speed * dt, Math.cos(agent.yaw) * agent.speed * dt, dt);
 
     if (distToTarget < 0.65) {
       const prev = agent.currentWaypoint;
@@ -618,12 +819,23 @@ export class AmbientPedestrianSystem {
       agent.targetSpeed = WALK_SPEED_BASE * FLEE_SPEED_MULT;
       agent.speed = this.lerp(agent.speed, agent.targetSpeed, 8 * dt);
 
-      this.advancePositionSafely(agent, Math.sin(agent.yaw) * agent.speed * dt, Math.cos(agent.yaw) * agent.speed * dt);
+      this.advancePositionSafely(agent, Math.sin(agent.yaw) * agent.speed * dt, Math.cos(agent.yaw) * agent.speed * dt, dt);
     }
 
     if (dist > 24) {
+      let nearestIdx = agent.currentWaypoint;
+      let nearestDist = Infinity;
+      for (let i = 0; i < CITY_PEDESTRIAN_WAYPOINTS.length; i++) {
+        const d = Math.hypot(CITY_PEDESTRIAN_WAYPOINTS[i].x - agent.x, CITY_PEDESTRIAN_WAYPOINTS[i].z - agent.z);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestIdx = i;
+        }
+      }
       agent.state = 'walking';
-      agent.targetWaypoint = this.pickNextWaypoint(agent.currentWaypoint, -1);
+      agent.currentWaypoint = nearestIdx;
+      agent.previousWaypoint = nearestIdx;
+      agent.targetWaypoint = this.pickNextWaypoint(nearestIdx, -1);
     }
   }
 
@@ -635,6 +847,7 @@ export class AmbientPedestrianSystem {
       if (a.state === 'waiting') continue;
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
+        if (b.state === 'waiting') continue;
         const dx = b.x - a.x;
         const dz = b.z - a.z;
         const dSq = dx * dx + dz * dz;
@@ -643,8 +856,32 @@ export class AmbientPedestrianSystem {
           const push = ((minSep - d) * 0.5) * Math.min(1, dt * 8);
           const nx = dx / d;
           const nz = dz / d;
-          this.advancePositionSafely(a, -nx * push, -nz * push);
-          this.advancePositionSafely(b, nx * push, nz * push);
+
+          const aFx = Math.sin(a.yaw);
+          const aFz = Math.cos(a.yaw);
+          const bFx = Math.sin(b.yaw);
+          const bFz = Math.cos(b.yaw);
+          const dotYaw = aFx * bFx + aFz * bFz;
+
+          if (dotYaw < -0.2) {
+            // Opposing walkers: sidestep each to their right shoulder so head-on bridge streams never deadlock
+            const aRx = -aFz;
+            const aRz = aFx;
+            const bRx = -bFz;
+            const bRz = bFx;
+            const sidePush = push * 0.95;
+            const backPush = push * 0.35;
+            this.advancePositionSafely(a, -nx * backPush + aRx * sidePush, -nz * backPush + aRz * sidePush, dt);
+            this.advancePositionSafely(b, nx * backPush + bRx * sidePush, nz * backPush + bRz * sidePush, dt);
+          } else {
+            // Same-direction or crossing: gentle lateral tangent avoids overtaking bottlenecks
+            const tx = -nz;
+            const tz = nx;
+            const sideSign = (a.seed & 1) === 0 ? 1 : -1;
+            const sidePush = push * 0.35 * sideSign;
+            this.advancePositionSafely(a, -nx * push + tx * sidePush, -nz * push + tz * sidePush, dt);
+            this.advancePositionSafely(b, nx * push - tx * sidePush, nz * push - tz * sidePush, dt);
+          }
         }
       }
     }
@@ -675,6 +912,8 @@ export class AmbientPedestrianSystem {
 
   public reset(): void {
     this.agents.clear();
+    this.stuckTimers.clear();
+    this.progressWatch.clear();
     this.nextAgentId = 1;
     this.spawnTimer = 0;
     this.simTimeSec = 0;
