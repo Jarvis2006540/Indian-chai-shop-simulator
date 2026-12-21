@@ -1,4 +1,6 @@
 import type { ChaiCookingSystem, DrinkQualityGrade, PreparedDrink } from './cooking';
+import type { DistrictId } from './cityWorld';
+import { getAssignedHouseForNpc } from './livingHouses';
 import {
   DEFAULT_SHOP_NAV_OBSTACLES,
   SHOP_DOORWAY_WAYPOINT,
@@ -61,6 +63,7 @@ export interface RecruitmentCandidate {
   shirtColor: string;
   apronColor: string;
   skinTone: string;
+  assignedDistrictId?: DistrictId;
 }
 
 export interface EmployeeSnapshot {
@@ -93,6 +96,10 @@ export interface EmployeeSnapshot {
   carryingProp: 'none' | 'cup' | 'broom' | 'ladle' | 'parcel' | 'clipboard';
   cupLiquidColor: string | null;
   onShift: boolean;
+  assignedDistrictId: DistrictId;
+  earnedToday: number;
+  homeHouseId: string;
+  homeHouseName: string;
 }
 
 export interface ReadyTrayDrink {
@@ -137,6 +144,7 @@ export interface EmployeeSaveEntry {
   shirtColor: string;
   apronColor: string;
   skinTone: string;
+  assignedDistrictId?: DistrictId;
 }
 
 export interface EmployeeSystemSaveData {
@@ -144,6 +152,16 @@ export interface EmployeeSystemSaveData {
   cleanliness: number;
 }
 
+export interface BranchEmployeeSimContext {
+  getBranchMultipliers: (districtId: DistrictId) => {
+    districtName: string;
+    footfallMultiplier: number;
+    priceToleranceMultiplier: number;
+    weatherMultiplier: number;
+    cookSpeedMultiplier: number;
+  };
+  onBranchSale?: (districtId: DistrictId, earned: number, recipeName: string) => void;
+}
 export interface EmployeeUpdateEvents {
   completedJobs: { employeeName: string; role: EmployeeRole; summary: string }[];
   ordersChanged: boolean;
@@ -399,6 +417,9 @@ interface InternalEmployee {
   shirtColor: string;
   apronColor: string;
   skinTone: string;
+  assignedDistrictId: DistrictId;
+  earnedToday: number;
+  branchSaleCooldown: number;
   carryingProp: EmployeeSnapshot['carryingProp'];
   cupLiquidColor: string | null;
   // Exclusive task reservation handles (prevents conflicting jobs!)
@@ -469,8 +490,13 @@ export class EmployeeAISystem {
   private deliverySeq = 1;
   private deliverySpawnTimer = 9;
   private cleanliness = 94; // 0..100
+  private branchSimContext: (() => BranchEmployeeSimContext) | null = null;
 
   private readonly unsubs: (() => void)[] = [];
+
+  public setBranchSimContext(provider: (() => BranchEmployeeSimContext) | null): void {
+    this.branchSimContext = provider;
+  }
 
   constructor(
     gameManager: GameManager,
@@ -493,6 +519,7 @@ export class EmployeeAISystem {
       this.gm.events.subscribe('dayChanged', () => {
         for (const emp of this.employees) {
           emp.tasksCompletedToday = 0;
+          emp.earnedToday = 0;
           emp.fatigue = Math.max(0, emp.fatigue - 55); // Overnight rest
           this.releaseEmployeeLocks(emp);
           emp.state = 'Idle';
@@ -533,10 +560,56 @@ export class EmployeeAISystem {
     return this.candidates;
   }
 
-  public getEmployees(): EmployeeSnapshot[] {
+  public getEmployees(districtId?: DistrictId): EmployeeSnapshot[] {
     const hour = this.gm.time.getSnapshot().hour;
     const managerBoost = this.hasActiveManager(hour);
-    return this.employees.map((e) => this.toSnapshot(e, hour, managerBoost));
+    const list = districtId
+      ? this.employees.filter((e) => e.assignedDistrictId === districtId)
+      : this.employees;
+    return list.map((e) => this.toSnapshot(e, hour, managerBoost));
+  }
+
+  public getBranchFinancialSummary(
+    districtId: DistrictId,
+    externalBranchRevenue = 0,
+  ): {
+    staffCount: number;
+    staffEarnedToday: number;
+    grossRevenue: number;
+    employeeCoolie: number;
+    netAfterCoolie: number;
+  } {
+    const branchStaff = this.employees.filter((e) => e.assignedDistrictId === districtId);
+    const employeeCoolie = branchStaff.reduce((sum, e) => sum + e.dailyWage, 0);
+    const staffEarnedToday = branchStaff.reduce((sum, e) => sum + e.earnedToday, 0);
+    const grossRevenue = Math.max(staffEarnedToday, externalBranchRevenue);
+    return {
+      staffCount: branchStaff.length,
+      staffEarnedToday,
+      grossRevenue,
+      employeeCoolie,
+      netAfterCoolie: grossRevenue - employeeCoolie,
+    };
+  }
+
+  public setEmployeeBranch(employeeId: string, districtId: DistrictId): { ok: boolean; message: string } {
+    const emp = this.employees.find((e) => e.id === employeeId);
+    if (!emp) return { ok: false, message: 'Employee not found.' };
+    if (emp.assignedDistrictId === districtId) {
+      return { ok: true, message: `${emp.name} is already assigned to this branch.` };
+    }
+    const maxAtTarget = districtId === 'central_market' ? 7 : 4;
+    if (this.employees.filter((e) => e.assignedDistrictId === districtId).length >= maxAtTarget) {
+      return { ok: false, message: `Target branch already has ${maxAtTarget} staff assigned.` };
+    }
+    this.releaseEmployeeLocks(emp);
+    emp.assignedDistrictId = districtId;
+    emp.state = 'Idle';
+    emp.currentTaskLabel =
+      districtId === 'central_market'
+        ? `Transferred to Central Market shop`
+        : `Working ${districtId.replace('_', ' ')} branch counter`;
+    return { ok: true, message: `Assigned ${emp.name} to ${districtId.replace('_', ' ')} branch.` };
   }
 
   public getReadyTrayDrinks(): readonly ReadyTrayDrink[] {
@@ -598,11 +671,17 @@ export class EmployeeAISystem {
   public hireCandidate(
     candidateId: string,
     shift: EmployeeShift = 'FullDay',
+    districtId: DistrictId = 'central_market',
   ): { ok: boolean; employee?: EmployeeSnapshot; message: string } {
     const idx = this.candidates.findIndex((c) => c.candidateId === candidateId);
     if (idx < 0) return { ok: false, message: 'Candidate is no longer available.' };
-    if (this.employees.length >= 7) {
-      return { ok: false, message: 'Shop floor is at maximum 7 active staff members.' };
+    const maxAtBranch = districtId === 'central_market' ? 7 : 4;
+    const currentAtBranch = this.employees.filter((e) => e.assignedDistrictId === districtId).length;
+    if (currentAtBranch >= maxAtBranch) {
+      return {
+        ok: false,
+        message: `${districtId === 'central_market' ? 'Main shop' : 'Branch'} is at maximum ${maxAtBranch} active staff members.`,
+      };
     }
 
     const cand = this.candidates[idx];
@@ -625,6 +704,7 @@ export class EmployeeAISystem {
 
     const meta = EMPLOYEE_ROLES[cand.role];
     const spawnPos: Vec2 = { x: SHOP_DOORWAY_WAYPOINT.x, z: SHOP_DOORWAY_WAYPOINT.z };
+    const isOuterBranch = districtId !== 'central_market';
     const emp: InternalEmployee = {
       id: `emp_${this.empSeq++}`,
       name: cand.name,
@@ -634,8 +714,10 @@ export class EmployeeAISystem {
       dailyWage: cand.dailyWage,
       shift,
       taskMode: 'Auto',
-      state: 'WalkingToTask',
-      currentTaskLabel: `Reporting to ${meta.label} station`,
+      state: isOuterBranch ? 'BrewingTea' : 'WalkingToTask',
+      currentTaskLabel: isOuterBranch
+        ? `Running ${districtId.replace('_', ' ')} branch counter`
+        : `Reporting to ${meta.label} station`,
       fatigue: 8,
       performanceRating: 74 + cand.skillLevel * 4,
       tasksCompletedToday: 0,
@@ -647,13 +729,16 @@ export class EmployeeAISystem {
       speed: 0,
       walkCycle: 0,
       workAnimPhase: 0,
-      path: this.navMesh.findPath(spawnPos, meta.homePos),
+      path: isOuterBranch ? [] : this.navMesh.findPath(spawnPos, meta.homePos),
       pathIndex: 0,
       workTimer: 0,
       workDuration: 0,
       shirtColor: cand.shirtColor,
       apronColor: cand.apronColor,
       skinTone: cand.skinTone,
+      assignedDistrictId: districtId,
+      earnedToday: 0,
+      branchSaleCooldown: 5.5,
       carryingProp: cand.role === 'Cleaner' ? 'broom' : cand.role === 'StoreManager' ? 'clipboard' : 'none',
       cupLiquidColor: null,
       activeTargetCustomerId: null,
@@ -667,18 +752,36 @@ export class EmployeeAISystem {
 
     this.employees.push(emp);
     this.candidates.splice(idx, 1);
+
+    // Replenish a fresh local recruit for that role so every Kovai Nagar branch can always hire
+    const firstNames = ['Arjun', 'Divya', 'Sathish', 'Nandhini', 'Murali', 'Priya', 'Vasanth', 'Kalaivani', 'Karthik', 'Sneha'];
+    const suffixNames = ['(RS Puram)', '(Peelamedu)', '(Saibaba Colony)', '(Race Course)', '(Gandhipuram)', '(SIDCO)'];
+    const seqNum = this.empSeq + this.candidates.length;
+    this.candidates.push({
+      candidateId: `cand_dyn_${seqNum}_${Date.now()}`,
+      name: `${firstNames[seqNum % firstNames.length]} ${suffixNames[seqNum % suffixNames.length]}`,
+      role: cand.role,
+      skillLevel: 1 + (seqNum % 2),
+      dailyWage: meta.baseDailyWage + (seqNum % 2) * 20,
+      hiringFee: meta.baseHiringFee + (seqNum % 2) * 35,
+      trait: `Coimbatore ${meta.label} recruit ready for Central or District branches.`,
+      shirtColor: cand.shirtColor,
+      apronColor: cand.apronColor,
+      skinTone: cand.skinTone,
+    });
+
     this.gm.progression.addXp(25, `Hired ${emp.name}`);
     this.gm.events.publish('notification', {
-      message: `Hired ${emp.name} (${meta.label}) · ₹${emp.dailyWage}/day — walking to station!`,
+      message: `Hired ${emp.name} (${meta.label}) for ${districtId === 'central_market' ? 'Central Market' : districtId.replace('_', ' ')} · Coolie ₹${emp.dailyWage}/day`,
       tone: 'success',
     });
 
-    // If hiring a Cleaner when shop has no messes yet, spawn 1 realistic used cup on a table so player immediately sees them clean
-    if (emp.role === 'Cleaner' && this.dirtyMesses.length === 0) {
+    // If hiring a Cleaner when main shop has no messes yet, spawn 1 realistic used cup on a table
+    if (!isOuterBranch && emp.role === 'Cleaner' && this.dirtyMesses.length === 0) {
       this.spawnDirtyMess(1.32, -2.9, 'Center Cafe Table');
     }
-    // If hiring a DeliveryRider, ensure an immediate takeaway order is queued
-    if (emp.role === 'DeliveryRider' && this.externalDeliveries.length === 0) {
+    // If hiring a DeliveryRider on main shop, ensure an immediate takeaway order is queued
+    if (!isOuterBranch && emp.role === 'DeliveryRider' && this.externalDeliveries.length === 0) {
       this.spawnExternalDeliveryOrder();
     }
 
@@ -782,14 +885,18 @@ export class EmployeeAISystem {
     const hasManager = this.hasActiveManager(clock.hour);
     const hasActiveAssistant = this.employees.some(
       (e) =>
+        e.assignedDistrictId === 'central_market' &&
         e.role === 'Assistant' &&
         isHourWithinShift(clock.hour, e.shift) &&
         e.state !== 'Resting' &&
         e.state !== 'OffShift',
     );
 
-    // Spawn external delivery orders periodically if a DeliveryRider is employed
-    if (this.employees.some((e) => e.role === 'DeliveryRider') && clock.isShopOpen) {
+    // Spawn external delivery orders periodically if a DeliveryRider is employed at main shop
+    if (
+      this.employees.some((e) => e.role === 'DeliveryRider' && e.assignedDistrictId === 'central_market') &&
+      clock.isShopOpen
+    ) {
       this.deliverySpawnTimer -= dt;
       if (this.deliverySpawnTimer <= 0) {
         this.spawnExternalDeliveryOrder();
@@ -797,15 +904,93 @@ export class EmployeeAISystem {
       }
     }
 
+    const simCtx = this.branchSimContext?.();
+    const centralCookMult = simCtx?.getBranchMultipliers('central_market').cookSpeedMultiplier ?? 1;
+
     for (const emp of this.employees) {
-      const onShift = isHourWithinShift(clock.hour, emp.shift);
+      const closedForNight = this.gm.isShopClosedForNight();
+      const onShift = !closedForNight && isHourWithinShift(clock.hour, emp.shift);
       const productivity = this.computeProductivity(emp, hasManager);
 
-      // 1. Shift Check
+      // Autonomous Outer District Branch Employee Work & Earnings (Gross revenue minus coolie)
+      if (emp.assignedDistrictId !== 'central_market') {
+        if (!onShift) {
+          emp.state = 'OffShift';
+          emp.currentTaskLabel = closedForNight
+            ? `Heading home (${emp.assignedDistrictId.replace('_', ' ')})`
+            : `Off-shift (${emp.shift})`;
+          emp.fatigue = Math.max(0, emp.fatigue - dt * 4);
+          continue;
+        }
+        emp.state = emp.role === 'DeliveryRider' ? 'DeliveringOrder' : 'BrewingTea';
+        emp.workAnimPhase += dt * 3.2;
+        if (clock.isShopOpen) {
+          const bMult = simCtx?.getBranchMultipliers(emp.assignedDistrictId) ?? {
+            districtName: emp.assignedDistrictId.replace('_', ' '),
+            footfallMultiplier: 1.15,
+            priceToleranceMultiplier: 1.0,
+            weatherMultiplier: 1.0,
+            cookSpeedMultiplier: 1.0,
+          };
+          const rolePace =
+            emp.role === 'TeaMaster'
+              ? 1.25
+              : emp.role === 'Server' || emp.role === 'Cashier'
+                ? 1.15
+                : emp.role === 'DeliveryRider'
+                  ? 1.1
+                  : emp.role === 'StoreManager'
+                    ? 0.95
+                    : 1.0;
+          const timeScaleFactor = Math.max(0.5, clock.timeScale / 1.5);
+          emp.branchSaleCooldown -= dt * timeScaleFactor * bMult.footfallMultiplier * productivity * rolePace;
+          if (emp.branchSaleCooldown <= 0) {
+            emp.branchSaleCooldown = 7.5;
+            const unlocked = this.cooking.getUnlockedRecipes();
+            const pick = unlocked[emp.tasksCompletedToday % Math.max(1, unlocked.length)] ?? this.gm.recipes[0];
+            const basePrice = this.gm.economy.getRecipePrice(pick.id, pick.basePrice);
+            const tip = emp.role === 'Cashier' || emp.role === 'DeliveryRider' ? 5 : 3;
+            const earned = Math.max(
+              18,
+              Math.round(basePrice * bMult.priceToleranceMultiplier * (0.92 + bMult.weatherMultiplier * 0.14)) + tip,
+            );
+            this.gm.economy.recordCustomerSale({
+              recipeId: pick.id,
+              recipeName: `${pick.displayName} (${bMult.districtName})`,
+              customerName: `${bMult.districtName} Guest`,
+              grade: 'A',
+              baseAmount: earned - tip,
+              tipAmount: tip,
+              handledBy: `${emp.name} (${bMult.districtName})`,
+              day: clock.day,
+              formattedTime: clock.formattedTime,
+            });
+            emp.earnedToday += earned;
+            this.awardEmployeeJobXp(emp, 10, 1);
+            simCtx?.onBranchSale?.(emp.assignedDistrictId, earned, pick.displayName);
+            emp.currentTaskLabel = `${bMult.districtName}: Earned ₹${emp.earnedToday} (Coolie ₹${emp.dailyWage})`;
+            events.completedJobs.push({
+              employeeName: emp.name,
+              role: emp.role,
+              summary: `Served ${pick.displayName} at ${bMult.districtName} (+₹${earned})`,
+            });
+          }
+        }
+        continue;
+      }
+
+      // 1. Shift / Night Home Check
       if (!onShift) {
+        const home = getAssignedHouseForNpc(emp.name);
         if (emp.state !== 'OffShift') {
           this.releaseEmployeeLocks(emp);
-          this.sendEmployeeTo(emp, REST_BENCH_POS, Math.PI, 'OffShift', `Off-shift (${emp.shift})`);
+          this.sendEmployeeTo(
+            emp,
+            closedForNight ? SHOP_DOORWAY_WAYPOINT : REST_BENCH_POS,
+            Math.PI,
+            'OffShift',
+            closedForNight ? `Heading home to ${home.houseNumber} ${home.name}` : `Off-shift (${emp.shift})`,
+          );
         } else {
           this.stepAlongPath(emp, dt, 1.45);
           emp.fatigue = Math.max(0, emp.fatigue - dt * 4.5);
@@ -851,7 +1036,7 @@ export class EmployeeAISystem {
         emp.speed = 0;
         emp.workAnimPhase += dt * 5.2;
         const speedBoost = hasActiveAssistant ? 1.25 : 1.0;
-        emp.workTimer -= dt * productivity * speedBoost;
+        emp.workTimer -= dt * productivity * speedBoost * centralCookMult;
         if (emp.workTimer <= 0) {
           const summary = this.finishBrewingTea(emp);
           if (summary) events.completedJobs.push({ employeeName: emp.name, role: emp.role, summary });
@@ -950,6 +1135,7 @@ export class EmployeeAISystem {
         shirtColor: e.shirtColor,
         apronColor: e.apronColor,
         skinTone: e.skinTone,
+        assignedDistrictId: e.assignedDistrictId,
       })),
       cleanliness: Math.round(this.cleanliness),
     };
@@ -998,6 +1184,9 @@ export class EmployeeAISystem {
             shirtColor: s.shirtColor || '#e2d7c3',
             apronColor: s.apronColor || meta.apronColor,
             skinTone: s.skinTone || '#b0744b',
+            assignedDistrictId: s.assignedDistrictId || 'central_market',
+            earnedToday: 0,
+            branchSaleCooldown: 5.5,
             carryingProp: s.role === 'Cleaner' ? 'broom' : s.role === 'StoreManager' ? 'clipboard' : 'none',
             cupLiquidColor: null,
             activeTargetCustomerId: null,
@@ -1392,7 +1581,7 @@ export class EmployeeAISystem {
       ? this.customers.getCustomerById(emp.activeTargetCustomerId)
       : null;
 
-    if (!cust || (cust.state !== 'WaitingAtCounter' && cust.state !== 'WalkingToQueue')) {
+    if (!cust || !cust.order || cust.order.status === 'Served' || (cust.state !== 'WaitingAtTable' && cust.state !== 'WalkingToSeat')) {
       // Customer already served or left — release tray item cleanly for another guest
       item.claimedByEmployeeId = null;
       item.targetCustomerId = null;
@@ -1432,6 +1621,7 @@ export class EmployeeAISystem {
       extraTip,
     });
     if (res.ok) {
+      emp.earnedToday += res.payout;
       this.awardEmployeeJobXp(emp, 16, 2);
       emp.currentTaskLabel = `Served ${res.customerName} (+₹${res.payout})`;
       return `Served ${drink.displayName} to ${res.customerName} (+₹${res.payout})`;
@@ -1457,6 +1647,7 @@ export class EmployeeAISystem {
       extraTip,
     });
     if (res.ok) {
+      emp.earnedToday += res.payout;
       this.awardEmployeeJobXp(emp, 14, 2);
       emp.currentTaskLabel = `Billed ${res.customerName} (+₹${res.payout})`;
       return `Processed order for ${res.customerName} (+₹${res.payout})`;
@@ -1512,6 +1703,7 @@ export class EmployeeAISystem {
     this.awardEmployeeJobXp(emp, 18, 2);
 
     const total = drink.computedPrice + deliveryTip;
+    emp.earnedToday += total;
     return `Delivered ${drink.displayName} to ${delOrder.destinationName} (+₹${total})`;
   }
 
@@ -1525,7 +1717,7 @@ export class EmployeeAISystem {
       displayName: recipe.displayName,
       qualityScore: score,
       grade,
-      filtered: Boolean(recipe.requiresFilter),
+      filtered: true,
       wasOverflowed: false,
       wasBurnt: false,
       liquidColorHex: recipe.liquidColorHex ?? '#b97b45',
@@ -1552,13 +1744,13 @@ export class EmployeeAISystem {
   private findMatchingWaitingCustomer(item: ReadyTrayDrink) {
     if (item.targetCustomerId) {
       const exact = this.customers.getCustomerById(item.targetCustomerId);
-      if (exact && (exact.state === 'WaitingAtCounter' || exact.state === 'WalkingToQueue')) {
+      if (exact && exact.order && exact.order.status !== 'Served' && (exact.state === 'WaitingAtTable' || exact.state === 'WalkingToSeat')) {
         return exact;
       }
     }
     const all = this.customers
       .getAllCustomers()
-      .filter((c) => c.order && (c.state === 'WaitingAtCounter' || c.state === 'WalkingToQueue'));
+      .filter((c) => c.order && c.order.status !== 'Served' && (c.state === 'WaitingAtTable' || c.state === 'WalkingToSeat'));
     return all.find((c) => c.order?.recipeId === item.drink.recipeId) ?? all[0] ?? null;
   }
 
@@ -1668,6 +1860,7 @@ export class EmployeeAISystem {
 
   private toSnapshot(emp: InternalEmployee, hour: number, hasManager: boolean): EmployeeSnapshot {
     const meta = EMPLOYEE_ROLES[emp.role];
+    const home = getAssignedHouseForNpc(emp.name);
     return {
       id: emp.id,
       name: emp.name,
@@ -1698,6 +1891,10 @@ export class EmployeeAISystem {
       carryingProp: emp.carryingProp,
       cupLiquidColor: emp.cupLiquidColor,
       onShift: isHourWithinShift(hour, emp.shift),
+      assignedDistrictId: emp.assignedDistrictId,
+      earnedToday: Math.round(emp.earnedToday),
+      homeHouseId: home.id,
+      homeHouseName: `${home.houseNumber} ${home.name}`,
     };
   }
 }

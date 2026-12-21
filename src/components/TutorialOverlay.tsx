@@ -54,39 +54,39 @@ export const TUTORIAL_STEPS: readonly TutorialStepDef[] = [
   },
   {
     id: 'greet_customer',
-    title: 'Step Behind Counter & Check Order',
+    title: 'Check Seated Guests & Orders',
     summary:
-      'Walk inside behind the main counter. Guests approach the counter queue and display their order ticket in the top-left HUD and above their head.',
-    controls: 'Check top-left Order Ticket (e.g. Normal Chai ₹15)',
-    tip: 'Watch each customer’s patience bar — faster service earns higher tips and 5★ reviews!',
+      'Guests walk in and sit directly at your shop tables (never crowding the boiling counter) and display their order ticket in the top-left HUD and above their head.',
+    controls: 'Check top-left Order Ticket (e.g. Normal Chai ₹20)',
+    tip: 'There is no serving time limit — brew quality chai at your pace! New guests wait outside when all tables are full.',
     isComplete: (s) => s.activeOrdersCount > 0 || s.servedToday > 0,
   },
   {
     id: 'add_ingredients',
-    title: 'Crush Spices & Boil Tea Decoction',
+    title: 'Step 1 · Add Ingredients to Patila',
     summary:
-      'For Ginger or Masala Chai, crush Fresh Ginger / Cardamom / Whole Spices in the Stone Mortar & Pestle first (E) then tip into the Patila. Pour Filtered Water + Assam Tea Leaves (+ Sugar) and start heating.',
-    controls: 'E Crush in Mortar · LMB/E Tip into Patila · E Open Fridge & Cabinet',
-    tip: 'Normal Milk Chai starts straight with Water & Tea Leaves, then Fresh Milk!',
+      'Pick up Filtered Water, Assam Tea Leaves, Sugar, Fresh Milk (from the Dairy Fridge), or Ginger/Spices and aim at the Copper Patila (E / Click). The burner lights automatically and containers return to their slots!',
+    controls: 'E / Click Pickup Ingredient → E / Click Copper Patila',
+    tip: 'Ginger, Cardamom & Masala go straight into the Patila too — no strainer or mortar required!',
     isComplete: (s) => s.vesselIngredientCount >= 2 || s.servedToday > 0,
   },
   {
     id: 'boil_stove',
-    title: 'Add Milk, Stir w/ Ladle & Rolling Boil',
+    title: 'Step 2 · Simmer Until Ready',
     summary:
-      'Open the Dairy Fridge (E) to pour Fresh Milk into your hot decoction. Use the Gas Burner (Off → Low → Med → High) and stir with the Steel Tea Ladle to calm boil-over froth and unlock Grade S aroma!',
-    controls: 'E Cycle Burner Heat · Ladle → Patila (Rolling Boil Stir)',
-    tip: 'Steeping water + tea/spices first, adding milk, and stirring with the Ladle awards big quality & tip bonuses!',
+      'Ignite the Gas Burner once (or add your first ingredient to auto-ignite). The default flame stays lit smoothly to boil tea until Ready (or use the Steel Ladle for a quick bonus stir).',
+    controls: 'One-time Ignite (E on Burner) · Optional Steel Ladle stir',
+    tip: 'One ignition prepares your tea with zero flame levels to micromanage!',
     isComplete: (s) =>
       s.vesselFlameLevel > 0 || s.vesselStage === 'Ready' || s.servedToday > 0,
   },
   {
     id: 'strain_and_serve',
-    title: 'Strain Through Sieve & Serve Hot',
+    title: 'Step 3 · Pour & Serve Hot Chai',
     summary:
-      'Attach the Brass Mesh Strainer onto the Ready Patila (E). Pick up a Clay Kulhad or Cutting Glass, pour steamed chai clean (E / LMB), then aim at the customer and press E / LMB to serve!',
-    controls: 'Strainer → Patila · Cup → Patila (Pour) · Customer / Bell (Serve)',
-    tip: 'Strained chai in Kulhads earns peak reviews. Need to reset a batch? Use the Brass Rinse Basin on the left counter.',
+      'Pick up a Clay Kulhad or Cutting Glass, aim at the Ready Patila (E / Click) to pour directly with zero filter needed, then aim at the customer or Serving Bell (E / Click) to serve!',
+    controls: 'Pick Cup → Click Patila (Pour) → Click Customer / Bell (Serve)',
+    tip: 'Every batch makes up to 3 cups! Need to reset a batch? Click the Brass Rinse Basin on the left counter.',
     isComplete: (s) => s.servedToday >= 1,
   },
   {
@@ -452,29 +452,23 @@ export const FullTutorialModal: React.FC<FullTutorialModalProps> = ({
 
           {tab === 'brewing' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="p-3.5 rounded-lg border border-white/10 bg-[#231811] space-y-1">
-                  <div className="text-xs font-bold text-[#f5cb78]">1. Crush Fresh Spices</div>
+                  <div className="text-xs font-bold text-[#f5cb78]">1. Add Ingredients</div>
                   <p className="text-xs text-[#d6be9e]">
-                    For <strong>Ginger / Masala / Elaichi Chai</strong>, carry Fresh Ginger, Cardamom, or Chai Masala to the <strong>Stone Mortar & Pestle</strong> next to the stove and press <strong>E</strong> to crush, then tip into the Patila. (Normal Chai skips straight to boiling Water & Tea!)
+                    Pick up Water, Tea Leaves, Sugar, Fresh Milk (from the Dairy Fridge), or Ginger/Spices and click the <strong>Copper Patila</strong>. Containers auto-return to their slots and the stove auto-lights!
                   </p>
                 </div>
                 <div className="p-3.5 rounded-lg border border-white/10 bg-[#231811] space-y-1">
-                  <div className="text-xs font-bold text-[#f5cb78]">2. Boil Decoction</div>
+                  <div className="text-xs font-bold text-[#f5cb78]">2. Boil Until Ready</div>
                   <p className="text-xs text-[#d6be9e]">
-                    Add <strong>Filtered Water</strong> and <strong>Assam Tea Leaves</strong> (+ Sugar) to the <strong>Copper Patila</strong> and light the Gas Burner so the tea & crushed aromatics steep together first.
+                    Let your brew boil on the default flame until the Patila gauge turns green (<strong>Ready</strong>). Stirring with the <strong>Steel Ladle</strong> gives a small aroma bonus if you want!
                   </p>
                 </div>
                 <div className="p-3.5 rounded-lg border border-white/10 bg-[#231811] space-y-1">
-                  <div className="text-xs font-bold text-[#f5cb78]">3. Add Milk & Rolling Boil</div>
+                  <div className="text-xs font-bold text-[#f5cb78]">3. Pour & Serve Hot</div>
                   <p className="text-xs text-[#d6be9e]">
-                    Pour chilled <strong>Farm Milk</strong> from the Dairy Refrigerator, then pick up the <strong>Steel Tea Ladle</strong> and aim at the Patila (<strong>E / LMB</strong>) to stir & aerate the rolling/double boil without overflowing!
-                  </p>
-                </div>
-                <div className="p-3.5 rounded-lg border border-white/10 bg-[#231811] space-y-1">
-                  <div className="text-xs font-bold text-[#f5cb78]">4. Strain & Serve Hot</div>
-                  <p className="text-xs text-[#d6be9e]">
-                    Attach the <strong>Brass Mesh Strainer</strong> onto the Ready Patila (<strong>E</strong>), pour into a <strong>Clay Kulhad</strong> or <strong>Cutting Glass</strong>, and hand cleanly to the waiting customer!
+                    Pick up a <strong>Clay Kulhad</strong> or <strong>Cutting Glass</strong>, click the Ready Patila to pour directly (no strainer needed!), and hand it to your customer!
                   </p>
                 </div>
               </div>

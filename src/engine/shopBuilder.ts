@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import type { InteractableTargetRef } from '../core/interaction';
 import {
-  poseSeatedDriverCharacter,
+  createArticulatedHuman,
+  poseArticulatedDriver,
+} from './articulatedHumanRig';
+import {
   type ModelKey,
   type PropFitOptions,
   type RealAssetLibrary,
@@ -83,7 +86,10 @@ export interface BuiltShopScene {
   stoveFlameGroup: THREE.Group;
   stoveFlameLight: THREE.PointLight;
   stoveKnobMesh: THREE.Mesh;
+  patilaLiquidBodyMesh: THREE.Mesh;
   patilaFrothMesh: THREE.Mesh;
+  patilaBubblesMesh: THREE.InstancedMesh;
+  patilaIngredientsMesh: THREE.InstancedMesh;
   mortarPestleStick: THREE.Object3D;
   mortarFillMesh: THREE.Mesh;
   patilaVaporMesh: THREE.InstancedMesh;
@@ -1069,7 +1075,6 @@ export function buildChaiShopWorld(
   // Front bar L-counter line (z ~ -0.25, COUNTER_Y = 1.42)
   registerSlot('slot_stove_burner', [stoveX, COUNTER_Y + 0.11, stoveZ], 0.18);
   registerSlot('slot_counter_ladle', [-3.98, COUNTER_Y, 0.02], 0.14);
-  registerSlot('slot_counter_strainer', [-3.02, COUNTER_Y, -0.25], 0.15);
   registerSlot('slot_counter_right', [-2.35, COUNTER_Y, -0.15], 0.16);
   registerSlot('slot_counter_glass', [-1.88, COUNTER_Y, -0.15], 0.15);
   // Rear kitchen bench & storage slots (BENCH_Y = 1.34)
@@ -1253,43 +1258,6 @@ export function buildChaiShopWorld(
     });
   }
 
-  // (A6) Brass Tea Strainer ('item_tea_strainer')
-  {
-    const g = new THREE.Group();
-    const strainerRimMat = cloneForHighlight(brassMat);
-    const ring = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.056, 0.008, 8, 18)), strainerRimMat);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.042;
-    const meshCone = new THREE.Mesh(
-      trackGeo(new THREE.ConeGeometry(0.054, 0.045, 14, 1, true)),
-      steelMat,
-    );
-    meshCone.rotation.x = Math.PI;
-    meshCone.position.y = 0.022;
-    const stem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.008, 0.01, 0.15, 8)), darkTeakMat);
-    stem.rotation.z = Math.PI / 2;
-    stem.position.set(0.12, 0.042, 0);
-    g.add(ring, meshCone, stem);
-
-    const proxy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.12, 0.16)), proxyMat);
-    proxy.position.set(0.04, 0.06, 0);
-    g.add(proxy);
-
-    const anchor = placementSlots.get('slot_counter_strainer')!.anchorPosition;
-    g.position.copy(anchor);
-    enableShadow(g, true, true);
-    root.add(g);
-
-    registerInteractable('pickup:item_tea_strainer', { kind: 'pickup', itemId: 'item_tea_strainer' }, proxy, [anchor.x, anchor.y + 0.01, anchor.z], 0.14, [ring]);
-    holdableProps.set('item_tea_strainer', {
-      itemId: 'item_tea_strainer',
-      group: g,
-      proxyMesh: proxy,
-      holdLocalOffset: new THREE.Vector3(0.26, -0.2, -0.46),
-      holdLocalEuler: new THREE.Euler(0.16, -0.4, 0.04),
-    });
-  }
-
   // (B) Clay Kulhad Cup ('item_kulhad_cup')
   {
     const g = new THREE.Group();
@@ -1384,36 +1352,136 @@ export function buildChaiShopWorld(
     });
   }
 
-  // (C) Copper Tea Vessel / Patila ('item_copper_patila') + Froth + Boil Vapor
+  // (C) Real Open-Top Copper Tea Pan / Patila ('item_copper_patila') + 3D Liquid, Bubbles, Spices, Froth & Vapor
+  let patilaLiquidBodyMesh!: THREE.Mesh;
   let patilaFrothMesh!: THREE.Mesh;
+  let patilaBubblesMesh!: THREE.InstancedMesh;
+  let patilaIngredientsMesh!: THREE.InstancedMesh;
   {
     const g = new THREE.Group();
     const patilaMat = cloneForHighlight(copperMat);
-    const pot = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.138, 0.118, 0.155, 20)), patilaMat);
+    const innerTinMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xd9dde0,
+        roughness: 0.32,
+        metalness: 0.72,
+        side: THREE.BackSide,
+      }),
+    );
+    const innerBaseMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xcfd4d8,
+        roughness: 0.34,
+        metalness: 0.68,
+      }),
+    );
+    const gripWoodMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x261810, roughness: 0.75, metalness: 0.05 }),
+    );
+
+    // Open-top hammered copper outer shell + kalai-tinned steel interior
+    const pot = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.142, 0.12, 0.155, 24, 1, true)),
+      patilaMat,
+    );
     pot.position.y = 0.078;
-    const lip = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.138, 0.008, 8, 20)), brassMat);
+    const potOuterBottom = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.12, 20)), patilaMat);
+    potOuterBottom.rotation.x = Math.PI / 2;
+    potOuterBottom.position.y = 0.002;
+    const potInnerWall = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.135, 0.114, 0.15, 24, 1, true)),
+      innerTinMat,
+    );
+    potInnerWall.position.y = 0.079;
+    const potInnerBottom = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.114, 20)), innerBaseMat);
+    potInnerBottom.rotation.x = -Math.PI / 2;
+    potInnerBottom.position.y = 0.014;
+
+    const lip = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.139, 0.007, 8, 24)), brassMat);
     lip.rotation.x = Math.PI / 2;
     lip.position.y = 0.155;
-    const handleStem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.012, 0.014, 0.22, 8)), castIronMat);
-    handleStem.rotation.z = Math.PI / 2;
-    handleStem.position.set(0.22, 0.13, 0);
+
+    const handleStem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.01, 0.012, 0.12, 8)), castIronMat);
+    handleStem.rotation.z = Math.PI / 2 - 0.16;
+    handleStem.position.set(0.185, 0.142, 0);
+    const handleGrip = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.015, 0.017, 0.13, 10)), gripWoodMat);
+    handleGrip.rotation.z = Math.PI / 2 - 0.16;
+    handleGrip.position.set(0.285, 0.158, 0);
+
+    const teaLiquidMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xdca974,
+        roughness: 0.18,
+        metalness: 0.04,
+      }),
+    );
+    // 3D liquid column inside the hollow pan (origin at bottom y=0.015, scaled along Y by fill depth)
+    const liquidBodyGeo = trackGeo(new THREE.CylinderGeometry(0.127, 0.113, 1, 22));
+    liquidBodyGeo.translate(0, 0.5, 0);
+    patilaLiquidBodyMesh = new THREE.Mesh(liquidBodyGeo, teaLiquidMat);
+    patilaLiquidBodyMesh.position.y = 0.015;
+    patilaLiquidBodyMesh.visible = false;
+
     const liquid = new THREE.Mesh(
-      trackGeo(new THREE.CircleGeometry(0.125, 18)),
-      trackMat(new THREE.MeshStandardMaterial({ color: 0xdca974, roughness: 0.22 })),
+      trackGeo(new THREE.CircleGeometry(0.127, 22)),
+      teaLiquidMat,
     );
     liquid.rotation.x = -Math.PI / 2;
-    liquid.position.y = 0.122;
+    liquid.position.y = 0.095;
     liquid.visible = false;
 
     patilaFrothMesh = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(0.122, 0.022, 8, 20)),
-      trackMat(new THREE.MeshStandardMaterial({ color: 0xf7ecd7, roughness: 0.65 })),
+      trackGeo(new THREE.TorusGeometry(0.115, 0.018, 8, 22)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xf9efe0,
+          roughness: 0.6,
+          transparent: true,
+          opacity: 0.9,
+        }),
+      ),
     );
     patilaFrothMesh.rotation.x = Math.PI / 2;
-    patilaFrothMesh.position.y = 0.145;
+    patilaFrothMesh.position.y = 0.105;
     patilaFrothMesh.visible = false;
 
-    g.add(pot, lip, handleStem, liquid, patilaFrothMesh);
+    patilaBubblesMesh = new THREE.InstancedMesh(
+      trackGeo(new THREE.SphereGeometry(0.011, 6, 5)),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfff5e4,
+          roughness: 0.25,
+          transparent: true,
+          opacity: 0.86,
+        }),
+      ),
+      20,
+    );
+    patilaBubblesMesh.frustumCulled = false;
+    patilaBubblesMesh.visible = false;
+
+    patilaIngredientsMesh = new THREE.InstancedMesh(
+      trackGeo(new THREE.DodecahedronGeometry(0.0085, 0)),
+      trackMat(new THREE.MeshStandardMaterial({ color: 0x3b1f10, roughness: 0.85 })),
+      16,
+    );
+    patilaIngredientsMesh.frustumCulled = false;
+    patilaIngredientsMesh.visible = false;
+
+    g.add(
+      pot,
+      potOuterBottom,
+      potInnerWall,
+      potInnerBottom,
+      lip,
+      handleStem,
+      handleGrip,
+      patilaLiquidBodyMesh,
+      liquid,
+      patilaFrothMesh,
+      patilaBubblesMesh,
+      patilaIngredientsMesh,
+    );
 
     const proxy = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.17, 0.17, 0.24, 12)), proxyMat);
     proxy.position.y = 0.11;
@@ -1900,10 +1968,10 @@ export function buildChaiShopWorld(
     [deskPad],
   );
 
-  // Tapri Bakery & Snacks display grounded cleanly atop East Booth Bar (node#311 top y=0.825, z=-4.52)
+  // Tapri Bakery & Snacks display grounded cleanly atop East Booth Bar (node#311 top y=1.32, z=-4.52)
   const counterDisplay = new THREE.Group();
   counterDisplay.name = 'ShopCounterDisplay';
-  counterDisplay.position.set(0, 0.825, 0);
+  counterDisplay.position.set(0, 1.32, 0);
   const boothCloth = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(1.75, 0.012, 0.44)),
     trackMat(new THREE.MeshStandardMaterial({ color: 0x9b2d22, roughness: 0.88 })),
@@ -2053,8 +2121,8 @@ export function buildChaiShopWorld(
   const frondBrightMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x458044, roughness: 0.62, side: THREE.DoubleSide }));
   const coconutMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x4e7b31, roughness: 0.56 }));
   const palmPositions: [number, number, number][] = [
-    [-11.2, 6.2, 1.0],
-    [11.2, 6.2, 0.98],
+    [-12.2, 4.6, 0.96],
+    [11.6, 4.2, 0.94],
     [-9.5, -10.2, 1.04],
     [9.5, -10.2, 0.96],
   ];
@@ -2260,15 +2328,18 @@ export function buildChaiShopWorld(
     }
   });
 
-  whenModelReady('man_kurta_2', () => {
-    const driverChar = assets!.instantiateCharacter('man_kurta_2', 1.64, true);
-    if (driverChar) {
-      driverChar.root.position.set(0, -0.27, 0.56);
-      poseSeatedDriverCharacter(driverChar, 'cargo_auto');
-      fallbackDriver.visible = false;
-      deliveryCabGroup.add(driverChar.root);
-    }
-  });
+  {
+    const artDriver = createArticulatedHuman({
+      targetHeight: 1.64,
+      shirtColor: 0x355c7d,
+      accessory: 'cap',
+      seed: 42,
+    });
+    artDriver.root.position.set(0, 0.1, 0.56);
+    poseArticulatedDriver(artDriver, 'cargo_auto', 0);
+    fallbackDriver.visible = false;
+    deliveryCabGroup.add(artDriver.root);
+  }
 
   const deliveryVehicle: DeliveryVehicleVisual = {
     group: deliveryGroup,
@@ -2317,7 +2388,10 @@ export function buildChaiShopWorld(
     ceilingFanPivot,
     stoveFlameGroup,
     stoveKnobMesh,
+    patilaLiquidBodyMesh,
     patilaFrothMesh,
+    patilaBubblesMesh,
+    patilaIngredientsMesh,
     mortarPestleStick,
     mortarFillMesh,
     patilaVaporMesh,
@@ -2380,7 +2454,10 @@ export function buildChaiShopWorld(
     stoveFlameGroup,
     stoveFlameLight,
     stoveKnobMesh,
+    patilaLiquidBodyMesh,
     patilaFrothMesh,
+    patilaBubblesMesh,
+    patilaIngredientsMesh,
     mortarPestleStick,
     mortarFillMesh,
     patilaVaporMesh,

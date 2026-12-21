@@ -1,5 +1,5 @@
 import React from 'react';
-import type { CityWorldSystem } from '../core/cityWorld';
+import type { CityWorldSystem, DistrictId } from '../core/cityWorld';
 import type { ConstructionSystem } from '../core/construction';
 import type { ChaiCookingSystem } from '../core/cooking';
 import type { EmployeeAISystem } from '../core/employees';
@@ -28,9 +28,12 @@ interface StationModalProps {
   reputationSystem: ReputationSystem;
   onlineDeliverySystem: OnlineDeliverySystem;
   cityWorldSystem: CityWorldSystem;
+  initialStaffDistrictId?: DistrictId;
   version: number; // ticks when core state updates
   onClose: () => void;
   onEnter3DBuildMode: () => void;
+  onTravelToDistrict?: (districtId: DistrictId) => void;
+  onOpenBranchStaff?: (districtId: DistrictId) => void;
   onActionFeedback: (kind: 'coin' | 'tap' | 'bell') => void;
   onRefresh: () => void;
   onSaveAll?: () => void;
@@ -47,9 +50,12 @@ export const StationModal: React.FC<StationModalProps> = ({
   reputationSystem,
   onlineDeliverySystem,
   cityWorldSystem,
+  initialStaffDistrictId,
   version,
   onClose,
   onEnter3DBuildMode,
+  onTravelToDistrict,
+  onOpenBranchStaff,
   onActionFeedback,
   onRefresh,
   onSaveAll,
@@ -83,6 +89,8 @@ export const StationModal: React.FC<StationModalProps> = ({
       <EmployeeModal
         gameManager={gameManager}
         employeeSystem={employeeSystem}
+        cityWorld={cityWorldSystem}
+        initialDistrictId={initialStaffDistrictId}
         version={version}
         onClose={onClose}
         onActionFeedback={onActionFeedback}
@@ -133,8 +141,11 @@ export const StationModal: React.FC<StationModalProps> = ({
         gameManager={gameManager}
         cityWorld={cityWorldSystem}
         construction={constructionSystem}
+        employeeSystem={employeeSystem}
         version={version}
         onClose={onClose}
+        onTravelToDistrict={onTravelToDistrict}
+        onOpenBranchStaff={onOpenBranchStaff}
         onActionFeedback={onActionFeedback}
         onRefresh={onRefresh}
       />
@@ -281,7 +292,7 @@ export const StationModal: React.FC<StationModalProps> = ({
                     const closed = gameManager.time.skipMinutes(120);
                     onActionFeedback('tap');
                     if (closed) {
-                      gameManager.endDay();
+                      gameManager.completeShopShiftForNight();
                       onClose();
                     }
                     onRefresh();
@@ -295,13 +306,13 @@ export const StationModal: React.FC<StationModalProps> = ({
                   type="button"
                   onClick={() => {
                     onActionFeedback('bell');
-                    gameManager.endDay();
+                    gameManager.completeShopShiftForNight();
                     onClose();
                     onRefresh();
                   }}
                   className="px-4 py-2.5 rounded-lg bg-[#7c3522] hover:bg-[#96412a] text-[#fff1e6] text-xs font-semibold cursor-pointer whitespace-nowrap"
                 >
-                  Close Shutter & End Day (Settle Rent)
+                  Finish Shop Shift (Go Home to Sleep)
                 </button>
               </div>
             </>
@@ -394,7 +405,7 @@ export const StationModal: React.FC<StationModalProps> = ({
                           );
                         })}
                         <span className="px-2 py-0.5 rounded text-[11px] border border-[#5ba395]/30 text-[#9fd7ca] bg-[#162723]">
-                          {recipe.requiresFilter ? 'Filter Required' : 'No Filter'}
+                          Direct Brew
                         </span>
                       </div>
 

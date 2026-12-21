@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import type { CityWorldSystem, DistrictId } from '../core/cityWorld';
 import {
   ALL_EMPLOYEE_ROLES,
   EMPLOYEE_ROLES,
@@ -11,6 +12,8 @@ import type { GameManager } from '../core/Services';
 interface EmployeeModalProps {
   gameManager: GameManager;
   employeeSystem: EmployeeAISystem;
+  cityWorld?: CityWorldSystem;
+  initialDistrictId?: DistrictId;
   version: number;
   onClose: () => void;
   onActionFeedback: (kind: 'coin' | 'tap' | 'bell') => void;
@@ -22,6 +25,8 @@ type StaffTab = 'roster' | 'recruit' | 'queue';
 export const EmployeeModal: React.FC<EmployeeModalProps> = ({
   gameManager,
   employeeSystem,
+  cityWorld,
+  initialDistrictId,
   version: _version,
   onClose,
   onActionFeedback,
@@ -29,9 +34,24 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
 }) => {
   const [tab, setTab] = useState<StaffTab>('roster');
   const [roleFilter, setRoleFilter] = useState<EmployeeRole | 'All'>('All');
+  const [selectedBranch, setSelectedBranch] = useState<DistrictId>(
+    initialDistrictId ?? cityWorld?.getActiveDistrict().id ?? 'central_market',
+  );
   const [banner, setBanner] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
 
-  const employees = employeeSystem.getEmployees();
+  const unlockedDistricts = cityWorld
+    ? cityWorld.getDistricts().filter((d) => cityWorld.isDistrictUnlocked(d.id))
+    : [];
+  const allEmployees = employeeSystem.getEmployees();
+  const branchEmployees = employeeSystem.getEmployees(selectedBranch);
+  const employees = selectedBranch === 'central_market' && unlockedDistricts.length <= 1 ? allEmployees : branchEmployees;
+  const branchStats = cityWorld?.getBranchStats(selectedBranch);
+  const branchFinance = employeeSystem.getBranchFinancialSummary(
+    selectedBranch,
+    branchStats?.revenueEarnedHere ?? 0,
+  );
+  const selectedDistrictMeta = unlockedDistricts.find((d) => d.id === selectedBranch);
+  const branchMaxStaff = selectedBranch === 'central_market' ? 7 : 4;
   const candidates = employeeSystem.getCandidates();
   const readyTray = employeeSystem.getReadyTrayDrinks();
   const dirtyMesses = employeeSystem.getDirtyMesses();
@@ -65,10 +85,17 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
               Employee Hiring & 3D Staff Operations
             </h2>
             <p className="text-xs text-[#c7ae8e] mt-0.5">
-              Active Staff: <strong className="text-[#f5cb78] font-mono-num">{employees.length}/7</strong> · Daily Payroll:{' '}
-              <strong className="text-[#f29e74] font-mono-num">₹{payroll}/day</strong> · Shop Cleanliness:{' '}
-              <strong className="text-[#84d6c1] font-mono-num">{cleanliness}%</strong> · Cash:{' '}
-              <strong className="text-[#f5cb78] font-mono-num">₹{cash.toLocaleString('en-IN')}</strong>
+              {selectedDistrictMeta ? `${selectedDistrictMeta.name} Staff: ` : 'Active Staff: '}
+              <strong className="text-[#f5cb78] font-mono-num">
+                {employees.length}/{branchMaxStaff}
+              </strong>{' '}
+              ({allEmployees.length} total) · Branch Sales:{' '}
+              <strong className="text-[#f5cb78] font-mono-num">₹{branchFinance.grossRevenue.toLocaleString('en-IN')}</strong> · Employee Coolie:{' '}
+              <strong className="text-[#f29e74] font-mono-num">-₹{branchFinance.employeeCoolie}/day</strong> · Net Profit:{' '}
+              <strong className={branchFinance.netAfterCoolie >= 0 ? 'text-[#84d6c1] font-mono-num' : 'text-[#f29e74] font-mono-num'}>
+                ₹{branchFinance.netAfterCoolie.toLocaleString('en-IN')}
+              </strong>{' '}
+              · Cash: <strong className="text-[#f5cb78] font-mono-num">₹{cash.toLocaleString('en-IN')}</strong>
             </p>
           </div>
           <button
@@ -80,6 +107,37 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
             Close
           </button>
         </div>
+
+        {/* Unlocked Chai Shop Branch Selector */}
+        {unlockedDistricts.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 px-5 py-2 border-b border-white/10 bg-[#1a110b]">
+            <span className="text-[11px] font-semibold text-[#b89f7d] mr-1">Chai Shop Branch:</span>
+            {unlockedDistricts.map((d) => {
+              const cnt = employeeSystem.getEmployees(d.id).length;
+              const cap = d.id === 'central_market' ? 7 : 4;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedBranch(d.id);
+                    setBanner(null);
+                  }}
+                  className={`px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                    selectedBranch === d.id
+                      ? 'bg-[#1e3d37] text-[#e1f5f0] border border-[#5ba395]/60'
+                      : 'bg-[#221710] text-[#cbb394] border border-white/10 hover:text-white'
+                  }`}
+                >
+                  {d.orderIndex + 1}. {d.name} ({cnt}/{cap})
+                </button>
+              );
+            })}
+            <span className="ml-auto text-[11px] text-[#9ec4ba]">
+              Total Daily Coolie: ₹{payroll}/day · Cleanliness {cleanliness}%
+            </span>
+          </div>
+        )}
 
         {/* Tabs */}
         <div className="flex flex-wrap items-center gap-1.5 px-5 py-2.5 border-b border-white/10 bg-[#150e0a]">
@@ -221,7 +279,7 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
 
                         {/* Controls: Shift, Training, Rest Break, Terminate */}
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-[11px] text-[#a79075] mr-1">Shift:</span>
                             {(['Morning', 'Evening', 'FullDay'] as EmployeeShift[]).map((sh) => (
                               <button
@@ -241,6 +299,28 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                                 {sh === 'FullDay' ? 'Full Day' : sh}
                               </button>
                             ))}
+                            {unlockedDistricts.length > 1 && (
+                              <select
+                                aria-label={`Assign branch for ${emp.name}`}
+                                value={emp.assignedDistrictId}
+                                onChange={(e) => {
+                                  const res = employeeSystem.setEmployeeBranch(
+                                    emp.id,
+                                    e.target.value as DistrictId,
+                                  );
+                                  flash(res.message, res.ok ? 'ok' : 'warn');
+                                  onActionFeedback('tap');
+                                  onRefresh();
+                                }}
+                                className="ml-1 px-2 py-1 rounded bg-[#150e0a] border border-white/15 text-[11px] text-[#e8d6be]"
+                              >
+                                {unlockedDistricts.map((d) => (
+                                  <option key={d.id} value={d.id}>
+                                    {d.name}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
@@ -362,14 +442,18 @@ export const EmployeeModal: React.FC<EmployeeModalProps> = ({
                           disabled={!affordable}
                           data-testid={`hire-${cand.role}`}
                           onClick={() => {
-                            const res = employeeSystem.hireCandidate(cand.candidateId, 'FullDay');
+                            const res = employeeSystem.hireCandidate(
+                              cand.candidateId,
+                              'FullDay',
+                              selectedBranch,
+                            );
                             if (res.ok) onActionFeedback('bell');
                             flash(res.message, res.ok ? 'ok' : 'warn');
                             onRefresh();
                           }}
                           className="px-3.5 py-1.5 rounded-md bg-[#d49235] hover:bg-[#e3a347] disabled:opacity-40 disabled:cursor-not-allowed text-[#170f09] text-xs font-semibold cursor-pointer whitespace-nowrap"
                         >
-                          Hire {meta.shortLabel}
+                          Hire at {selectedDistrictMeta?.name ?? 'Shop'}
                         </button>
                       </div>
                     </div>

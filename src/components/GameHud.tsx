@@ -1,5 +1,5 @@
 import React from 'react';
-import { isCrushableIngredient, type CustomerOrderTicket, type VesselCookingSnapshot } from '../core/cooking';
+import { type CustomerOrderTicket, type VesselCookingSnapshot } from '../core/cooking';
 import type { CustomerOrderState } from '../core/customers';
 import type {
   HoldableItemState,
@@ -35,6 +35,7 @@ interface GameHudProps {
   onExitVehicle?: () => void;
   forceTouchControls: boolean;
   shopShutterOpen: boolean;
+  shopNightStatus?: { closedForNight: boolean; homeDistanceM: number } | null;
   pointerLocked: boolean;
   isCssRotatedLandscape: boolean;
   isTouchControlsActive: boolean;
@@ -84,6 +85,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onExitVehicle,
   forceTouchControls,
   shopShutterOpen,
+  shopNightStatus,
   pointerLocked,
   isCssRotatedLandscape,
   isTouchControlsActive,
@@ -137,7 +139,12 @@ export const GameHud: React.FC<GameHudProps> = ({
                 {time.formattedTime}
               </div>
               <div className="text-[10px] sm:text-[11px] text-[#cbb394] whitespace-nowrap">
-                Day {time.day} · {shopShutterOpen ? time.dayPhase : 'Closed'}
+                Day {time.day} ·{' '}
+                {shopNightStatus?.closedForNight
+                  ? 'Go Home & Sleep'
+                  : shopShutterOpen
+                    ? time.dayPhase
+                    : 'Closed'}
               </div>
             </div>
           </div>
@@ -454,43 +461,35 @@ export const GameHud: React.FC<GameHudProps> = ({
             </span>
           </div>
         ) : activeOrders.length > 0 ? (
-          activeOrders.slice(0, 3).map((ord, idx) => {
-            const pct = Math.round(ord.patienceRatio * 100);
-            const barColor = pct > 50 ? '#59b89c' : pct > 25 ? '#e3a84a' : '#e05a3a';
-            return (
-              <div
-                key={ord.orderId}
-                data-testid={idx === 0 ? 'customer-order-ticket' : `customer-order-ticket-${idx}`}
-                className={`${idx > 0 ? 'hidden sm:inline-flex' : 'inline-flex'} items-center gap-2.5 px-3 py-1.5 rounded-lg border text-xs shadow-md shadow-black/45 ${
-                  idx === 0 ? 'border-[#d4963a]/45' : 'border-white/10 opacity-90'
-                }`}
-                style={{ backgroundColor: 'rgba(20, 14, 10, 0.87)' }}
-              >
-                <span className="font-mono-num text-[10px] font-semibold text-[#d4963a] shrink-0">
-                  #{idx + 1}
+          activeOrders.slice(0, 4).map((ord, idx) => (
+            <div
+              key={ord.orderId}
+              data-testid={idx === 0 ? 'customer-order-ticket' : `customer-order-ticket-${idx}`}
+              className={`${idx > 0 ? 'hidden sm:inline-flex' : 'inline-flex'} items-center gap-2.5 px-3 py-1.5 rounded-lg border text-xs shadow-md shadow-black/45 ${
+                idx === 0 ? 'border-[#d4963a]/45' : 'border-white/10 opacity-90'
+              }`}
+              style={{ backgroundColor: 'rgba(20, 14, 10, 0.87)' }}
+            >
+              <span className="font-mono-num text-[10px] font-semibold text-[#d4963a] shrink-0">
+                #{idx + 1}
+              </span>
+              <span className="font-semibold text-[#f8ecd9] whitespace-nowrap">{ord.recipeName}</span>
+              <span className="hidden sm:inline text-[#bda689] whitespace-nowrap">
+                · {ord.customerName}
+              </span>
+              {ord.seatLabel && (
+                <span className="hidden md:inline text-[11px] text-[#9ec4ba] whitespace-nowrap">
+                  · {ord.seatLabel}
                 </span>
-                <span className="font-semibold text-[#f8ecd9] whitespace-nowrap">{ord.recipeName}</span>
-                <span className="hidden sm:inline text-[#bda689] whitespace-nowrap">
-                  · {ord.customerName}
+              )}
+              <span className="font-mono-num text-[#f5cb78] whitespace-nowrap">₹{ord.basePrice}</span>
+              {idx === 0 && activeOrders.length > 1 && (
+                <span className="sm:hidden text-[10px] font-mono-num text-[#9ec4ba] whitespace-nowrap">
+                  +{activeOrders.length - 1}
                 </span>
-                <span className="font-mono-num text-[#f5cb78] whitespace-nowrap">₹{ord.basePrice}</span>
-                <div
-                  className="w-12 sm:w-14 h-1.5 rounded bg-[#110c09] overflow-hidden shrink-0"
-                  title={`Customer Patience: ${pct}%`}
-                >
-                  <div
-                    className="h-full transition-all duration-200"
-                    style={{ width: `${pct}%`, backgroundColor: barColor }}
-                  />
-                </div>
-                {idx === 0 && activeOrders.length > 1 && (
-                  <span className="sm:hidden text-[10px] font-mono-num text-[#9ec4ba] whitespace-nowrap">
-                    +{activeOrders.length - 1}
-                  </span>
-                )}
-              </div>
-            );
-          })
+              )}
+            </div>
+          ))
         ) : currentOrder ? (
           <div
             data-testid="customer-order-ticket"
@@ -504,6 +503,22 @@ export const GameHud: React.FC<GameHudProps> = ({
             </span>
           </div>
         ) : null}
+
+        {shopNightStatus?.closedForNight && (
+          <div
+            data-testid="go-home-sleep-banner"
+            className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg border border-[#f2c46c]/70 text-xs shadow-lg shadow-black/55"
+            style={{ backgroundColor: 'rgba(28, 19, 12, 0.94)' }}
+          >
+            <span className="h-2 w-2 rounded-full bg-[#f2c46c] animate-pulse shrink-0" aria-hidden="true" />
+            <span className="font-semibold text-[#f8ecd9]">
+              Shop Closed for Night · Walk to{' '}
+              <span className="text-[#f5cb78]">#10 Kovai Chai House</span> ({shopNightStatus.homeDistanceM}m
+              behind shop), go upstairs &amp; sleep in bed <span className="text-[#8cd4c1]">[E]</span> to
+              complete Day {time.day}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Exact Viewport Center Brass Reticle (reflects available vs unavailable state) */}
@@ -651,7 +666,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           {(vessel.ingredientCount > 0 || vessel.flameLevel > 0) && (
             <>
               <div className="flex items-center justify-between text-[11px] text-[#cbb394] font-mono-num pt-0.5">
-                <span>Flame: {vessel.flameLabel}</span>
+                <span>Burner: {vessel.stoveLit ? 'Lit' : 'Off'}</span>
                 <span>{vessel.temperatureC}°C</span>
                 <span>
                   {vessel.cookElapsedSeconds.toFixed(1)}s / {vessel.idealBoilSeconds}s
@@ -690,14 +705,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-[#a79075] pt-0.5 border-t border-white/10">
-            <span>{vessel.strainerPlaced ? 'Strainer Ready' : 'Mesh Strainer Off'}</span>
-            <span>
-              {vessel.mortarCount > 0
-                ? 'Mortar: Crushed Ready'
-                : vessel.crushedIngredientsInVessel.length > 0
-                  ? 'Freshly Crushed ✓'
-                  : `${vessel.ingredientCount} items`}
-            </span>
+            <span>Direct Pour (No Filter)</span>
+            <span>{vessel.ingredientCount} items · {vessel.servingsRemaining} cup{vessel.servingsRemaining === 1 ? '' : 's'}</span>
             {vessel.ladleStirCount > 0 && (
               <span className="text-[#86d4c0]">Ladle ×{vessel.ladleStirCount}</span>
             )}
@@ -727,15 +736,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                   ? 'Filled · Hot Chai Ready'
                   : heldItem.category === 'ladle'
                     ? 'Aim at Copper Patila + E / LMB to stir rolling boil'
-                    : heldItem.category === 'ingredient_container' &&
-                        heldItem.ingredientId &&
-                        isCrushableIngredient(heldItem.ingredientId)
-                      ? 'Step 1: Aim at Stone Mortar & Pestle + E to crush first'
-                      : heldItem.category === 'ingredient_container'
-                        ? 'Aim at Copper Patila + E to add'
-                        : heldItem.category === 'strainer'
-                          ? 'Aim at Copper Patila + E to attach filter'
-                          : 'Aim at Patila to pour or counter to place'}
+                    : heldItem.category === 'ingredient_container'
+                      ? 'Aim at Copper Patila + E / Click to add (auto-returns!)'
+                      : 'Aim at Patila to pour or counter to place'}
             </div>
           </div>
         </div>

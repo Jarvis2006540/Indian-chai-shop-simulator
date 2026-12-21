@@ -148,9 +148,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startY: 0.04,
     startYaw: -1.5,
     waypoints: [
-      { x: -3.4, z: 6.22, action: 'Idle', dwellSeconds: 3.2, facingY: Math.PI },
-      { x: -10.5, z: 6.2, action: 'Idle', dwellSeconds: 2.6, facingY: 0 },
-      { x: 4.0, z: 6.22, action: 'Wave', dwellSeconds: 2.4, facingY: Math.PI },
+      { x: -13.5, z: 5.55, action: 'Idle', dwellSeconds: 3.2, facingY: Math.PI },
+      { x: -8.5, z: 5.55, action: 'Idle', dwellSeconds: 2.6, facingY: 0 },
+      { x: 13.5, z: 5.55, action: 'Wave', dwellSeconds: 2.4, facingY: Math.PI },
     ],
   },
   {
@@ -163,9 +163,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startY: 0.04,
     startYaw: -Math.PI / 2,
     waypoints: [
-      { x: 10.5, z: 6.32, action: 'Idle', dwellSeconds: 2.6, facingY: -Math.PI / 2 },
-      { x: -5.8, z: 6.32, action: 'Talk', dwellSeconds: 3.0, facingY: Math.PI },
-      { x: 3.6, z: 6.32, action: 'Idle', dwellSeconds: 2.2, facingY: Math.PI / 2 },
+      { x: 19.5, z: 14.55, action: 'Idle', dwellSeconds: 2.6, facingY: -Math.PI / 2 },
+      { x: -4.0, z: 14.55, action: 'Talk', dwellSeconds: 3.0, facingY: Math.PI },
+      { x: 8.5, z: 14.55, action: 'Idle', dwellSeconds: 2.2, facingY: Math.PI / 2 },
     ],
   },
 
@@ -315,10 +315,10 @@ export class RiggedCoimbatoreCharacter {
       }
     });
 
-    // Attach soft contact shadow underneath character
+    // Attach soft contact shadow underneath character flush with ground
     this.shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
     this.shadowMesh.rotation.x = -Math.PI / 2;
-    this.shadowMesh.position.y = 0.02 + Math.max(0, yOffset);
+    this.shadowMesh.position.y = 0.02 - yOffset;
     this.root.add(this.shadowMesh);
 
     this.mixer = new THREE.AnimationMixer(gltfScene);

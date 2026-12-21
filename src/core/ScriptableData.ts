@@ -271,7 +271,7 @@ export const DEFAULT_RECIPES: readonly RecipeData[] = [
     idealTempC: 96,
     idealBoilSeconds: 7,
     burnGraceSeconds: 10,
-    requiresFilter: true,
+    requiresFilter: false,
     liquidColorHex: '#b97b45',
     ingredients: [
       { ingredientId: 'water', amount: 1 },
@@ -291,7 +291,7 @@ export const DEFAULT_RECIPES: readonly RecipeData[] = [
     idealTempC: 96,
     idealBoilSeconds: 9,
     burnGraceSeconds: 10,
-    requiresFilter: true,
+    requiresFilter: false,
     liquidColorHex: '#b36f38',
     ingredients: [
       { ingredientId: 'water', amount: 1 },
@@ -312,7 +312,7 @@ export const DEFAULT_RECIPES: readonly RecipeData[] = [
     idealTempC: 97,
     idealBoilSeconds: 9,
     burnGraceSeconds: 9,
-    requiresFilter: true,
+    requiresFilter: false,
     liquidColorHex: '#945328',
     ingredients: [
       { ingredientId: 'water', amount: 1 },
@@ -332,7 +332,7 @@ export const DEFAULT_RECIPES: readonly RecipeData[] = [
     idealTempC: 94,
     idealBoilSeconds: 5,
     burnGraceSeconds: 12,
-    requiresFilter: true,
+    requiresFilter: false,
     liquidColorHex: '#5e2612',
     ingredients: [
       { ingredientId: 'water', amount: 1 },
@@ -351,7 +351,7 @@ export const DEFAULT_RECIPES: readonly RecipeData[] = [
     idealTempC: 90,
     idealBoilSeconds: 5,
     burnGraceSeconds: 11,
-    requiresFilter: true,
+    requiresFilter: false,
     liquidColorHex: '#a85a1c',
     ingredients: [
       { ingredientId: 'water', amount: 1 },
@@ -371,7 +371,7 @@ export const DEFAULT_RECIPES: readonly RecipeData[] = [
     idealTempC: 96,
     idealBoilSeconds: 10,
     burnGraceSeconds: 9,
-    requiresFilter: true,
+    requiresFilter: false,
     liquidColorHex: '#a56232',
     ingredients: [
       { ingredientId: 'water', amount: 1 },
@@ -394,7 +394,7 @@ export const DEFAULT_RECIPES: readonly RecipeData[] = [
     idealTempC: 96,
     idealBoilSeconds: 8,
     burnGraceSeconds: 10,
-    requiresFilter: true,
+    requiresFilter: false,
     liquidColorHex: '#c48a54',
     ingredients: [
       { ingredientId: 'water', amount: 1 },
@@ -415,7 +415,7 @@ export const DEFAULT_RECIPES: readonly RecipeData[] = [
     idealTempC: 82,
     idealBoilSeconds: 5,
     burnGraceSeconds: 8,
-    requiresFilter: true,
+    requiresFilter: false,
     liquidColorHex: '#9cb36b',
     ingredients: [
       { ingredientId: 'water', amount: 1 },
@@ -433,7 +433,7 @@ export const DEFAULT_RECIPES: readonly RecipeData[] = [
     idealTempC: 94,
     idealBoilSeconds: 7,
     burnGraceSeconds: 9,
-    requiresFilter: true,
+    requiresFilter: false,
     liquidColorHex: '#7a4a2a',
     ingredients: [
       { ingredientId: 'water', amount: 1 },
@@ -453,7 +453,7 @@ export const DEFAULT_RECIPES: readonly RecipeData[] = [
     idealTempC: 95,
     idealBoilSeconds: 9,
     burnGraceSeconds: 11,
-    requiresFilter: true,
+    requiresFilter: false,
     liquidColorHex: '#704322',
     ingredients: [
       { ingredientId: 'water', amount: 1 },
@@ -512,7 +512,7 @@ export const DEFAULT_RECIPES: readonly RecipeData[] = [
     idealTempC: 96,
     idealBoilSeconds: 10,
     burnGraceSeconds: 8,
-    requiresFilter: true,
+    requiresFilter: false,
     liquidColorHex: '#d89b44',
     ingredients: [
       { ingredientId: 'water', amount: 1 },

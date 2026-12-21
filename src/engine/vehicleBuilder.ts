@@ -13,13 +13,10 @@ import {
   type ArticulatedHumanInstance,
 } from './articulatedHumanRig';
 import {
-  poseSeatedDriverCharacter,
   VEHICLE_MODEL_FORWARD_YAW,
-  type CharacterModelKey,
   type InstantiatedVehicleRig,
   type ModelKey,
   type RealAssetLibrary,
-  type RealCharacterInstance,
 } from './assetLoader';
 import type { ProceduralTextureSet } from './textures';
 
@@ -37,8 +34,6 @@ interface VehicleVisualUnit {
   shadowMesh: THREE.Mesh;
   driverMount: THREE.Group;
   articulatedDriver: ArticulatedHumanInstance;
-  driverChar: RealCharacterInstance | null;
-  driverCharRequested: boolean;
   proxyMesh: THREE.Mesh;
   highlightRing: THREE.Mesh;
 }
@@ -318,8 +313,6 @@ export class DrivableVehicleVisuals {
       shadowMesh: shadow,
       driverMount,
       articulatedDriver,
-      driverChar: null,
-      driverCharRequested: false,
       proxyMesh: proxy,
       highlightRing: ring,
     };
@@ -367,10 +360,8 @@ export class DrivableVehicleVisuals {
     );
     const isNightOrDusk = sunElevationDeg < 10;
     const isPotato = qualityProfile.tier === 'potato';
-    const maxTraffic = isPotato ? Math.min(2, qualityProfile.maxTrafficVehicles) : qualityProfile.maxTrafficVehicles;
-    const maxParked = isPotato ? 2 : Number.POSITIVE_INFINITY;
+    const maxTraffic = qualityProfile.maxTrafficVehicles;
     let visibleTrafficCount = 0;
-    let visibleParkedCount = 0;
 
     for (const v of sorted) {
       let unit = this.units.get(v.id);
@@ -380,8 +371,8 @@ export class DrivableVehicleVisuals {
       }
 
       const dist = Math.hypot(v.x - playerX, v.z - playerZ);
-      const parkedCap = isPotato ? 16 : qualityProfile.propDrawDistance;
-      const trafficCap = isPotato ? 36 : qualityProfile.viewDistance + 18;
+      const parkedCap = Math.max(110, qualityProfile.propDrawDistance);
+      const trafficCap = Math.max(125, qualityProfile.viewDistance + 18);
       const maxDist = v.isTraffic ? trafficCap : parkedCap;
       let visible = dist <= maxDist || v.occupiedByPlayer;
       if (v.isTraffic && !v.occupiedByPlayer) {
@@ -390,20 +381,18 @@ export class DrivableVehicleVisuals {
         } else if (visible) {
           visibleTrafficCount++;
         }
-      } else if (!v.isTraffic && !v.occupiedByPlayer) {
-        if (visibleParkedCount >= maxParked) {
-          visible = false;
-        } else if (visible) {
-          visibleParkedCount++;
-        }
       }
+
+      // Never render a floating driver without the loaded vehicle chassis (prevents ghost-vehicle pop-in)
+      const rigReady = unit.rig !== null;
+      const shouldShow = visible && rigReady;
 
       unit.root.position.set(v.x, v.y, v.z);
       unit.root.rotation.y = v.yaw;
-      unit.root.visible = visible;
-      unit.proxyMesh.visible = visible && !v.occupiedByPlayer;
+      unit.root.visible = shouldShow;
+      unit.proxyMesh.visible = shouldShow && !v.occupiedByPlayer;
       unit.highlightRing.visible = false;
-      if (!visible) continue;
+      if (!shouldShow) continue;
 
       unit.shadowMesh.visible = dist < 44 || v.occupiedByPlayer;
       unit.tiltGroup.rotation.z = v.leanAngle;
@@ -432,36 +421,12 @@ export class DrivableVehicleVisuals {
         (v.hasNpcDriver || (v.occupiedByPlayer && !isFirstPersonDriving)) &&
         (qualityProfile.tier !== 'potato' || dist <= 34 || v.occupiedByPlayer);
       unit.driverMount.visible = showDriver;
-      unit.proxyMesh.visible = !v.occupiedByPlayer;
+      unit.proxyMesh.visible = shouldShow && !v.occupiedByPlayer;
       unit.articulatedDriver.castShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
 
       if (showDriver) {
-        const seatSpec = DRIVER_SEAT_SPECS[v.kind];
-        if (qualityProfile.useMixamoCharacterGlbs && dist < 48 && !unit.driverChar && !unit.driverCharRequested) {
-          unit.driverCharRequested = true;
-          const charKey: CharacterModelKey = (v.occupiedByPlayer
-            ? 'man_kurta'
-            : v.npcDriverModel) as CharacterModelKey;
-          this.whenReady(charKey, () => {
-            const inst = this.assets.instantiateCharacter(charKey, seatSpec.height, qualityProfile.shadowsEnabled);
-            if (inst) {
-              inst.root.position.set(seatSpec.x, seatSpec.realY, seatSpec.z);
-              poseSeatedDriverCharacter(inst, v.kind);
-              unit!.driverMount.add(inst.root);
-              unit!.driverChar = inst;
-            }
-          });
-        }
-
-        const useRealDriver = qualityProfile.useMixamoCharacterGlbs && unit.driverChar !== null && dist < 48;
-        if (unit.driverChar) {
-          unit.driverChar.root.visible = useRealDriver;
-        }
-        unit.articulatedDriver.root.visible = !useRealDriver;
-
-        if (!useRealDriver) {
-          poseArticulatedDriver(unit.articulatedDriver, v.kind, v.steerInput);
-        }
+        unit.articulatedDriver.root.visible = true;
+        poseArticulatedDriver(unit.articulatedDriver, v.kind, v.steerInput);
       }
 
       const isFocused = focusedVehicleId === v.id && !v.occupiedByPlayer;

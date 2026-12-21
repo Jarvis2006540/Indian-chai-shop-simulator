@@ -8,6 +8,9 @@ export interface AabbCollider {
   maxX: number;
   minZ: number;
   maxZ: number;
+  /** Optional vertical bounds; when set, collider only blocks if player ground Y is within [minY, maxY]. */
+  minY?: number;
+  maxY?: number;
 }
 
 export interface WorldWalkBounds {
@@ -29,6 +32,7 @@ export interface PlayerMoveInput {
   bounds: WorldWalkBounds;
   colliders: readonly AabbCollider[];
   shutterClosed: boolean;
+  playerY?: number;
 }
 
 export interface PlayerMoveResult {
@@ -159,6 +163,7 @@ export function stepFirstPersonMovement(input: PlayerMoveInput): PlayerMoveResul
   nextZ = Math.max(input.bounds.minZ, Math.min(input.bounds.maxZ, nextZ));
 
   // Two relaxation passes guarantee smooth corner sliding across touching walls/counters
+  const py = input.playerY ?? 0;
   for (let pass = 0; pass < 2; pass++) {
     if (input.shutterClosed) {
       const gate = resolveCircleVsAabb(nextX, nextZ, input.radius, SHUTTER_GATE_COLLIDER);
@@ -166,7 +171,10 @@ export function stepFirstPersonMovement(input: PlayerMoveInput): PlayerMoveResul
       nextZ = gate.z;
     }
     for (let i = 0; i < input.colliders.length; i++) {
-      const res = resolveCircleVsAabb(nextX, nextZ, input.radius, input.colliders[i]);
+      const col = input.colliders[i];
+      if (col.minY !== undefined && py < col.minY) continue;
+      if (col.maxY !== undefined && py > col.maxY) continue;
+      const res = resolveCircleVsAabb(nextX, nextZ, input.radius, col);
       nextX = res.x;
       nextZ = res.z;
     }

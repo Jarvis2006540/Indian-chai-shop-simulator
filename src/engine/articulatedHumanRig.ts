@@ -41,6 +41,7 @@ export interface ArticulatedAnimOptions {
   tSec: number;
   holdingCup?: boolean;
   sipping?: boolean;
+  seated?: boolean;
   impatient?: boolean;
   workingAction?: 'brew' | 'sweep' | 'serve' | 'idle';
   talking?: boolean;
@@ -354,12 +355,22 @@ export function animateArticulatedHuman(
   }
 
   const breathe = Math.sin(opts.tSec * 2.1 + seed) * 0.015;
-  inst.leftUpLeg.rotation.set(0, 0, 0);
-  inst.rightUpLeg.rotation.set(0, 0, 0);
-  inst.leftLeg.rotation.set(0.03, 0, 0);
-  inst.rightLeg.rotation.set(0.03, 0, 0);
-  inst.leftFoot.rotation.set(0, 0, 0);
-  inst.rightFoot.rotation.set(0, 0, 0);
+  if (opts.seated) {
+    inst.hips.position.y = 0.52;
+    inst.leftUpLeg.rotation.set(-1.35, 0, -0.06);
+    inst.rightUpLeg.rotation.set(-1.35, 0, 0.06);
+    inst.leftLeg.rotation.set(1.32, 0, 0);
+    inst.rightLeg.rotation.set(1.32, 0, 0);
+    inst.leftFoot.rotation.set(0.03, 0, 0);
+    inst.rightFoot.rotation.set(0.03, 0, 0);
+  } else {
+    inst.leftUpLeg.rotation.set(0, 0, 0);
+    inst.rightUpLeg.rotation.set(0, 0, 0);
+    inst.leftLeg.rotation.set(0.03, 0, 0);
+    inst.rightLeg.rotation.set(0.03, 0, 0);
+    inst.leftFoot.rotation.set(0, 0, 0);
+    inst.rightFoot.rotation.set(0, 0, 0);
+  }
   inst.spine.rotation.x = 0.02 + breathe;
 
   if (opts.sipping) {

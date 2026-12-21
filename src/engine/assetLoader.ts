@@ -466,8 +466,19 @@ export class RealAssetLibrary {
       'tea_jar',
     ];
 
-    // Secondary Wave 1: streams smoothly in throttled batches right after Title Screen becomes interactive
+    // Secondary Wave 1: prioritize all 8 TN-38 vehicles & city landmarks first so roads never look empty or pop in
     const secondaryBatch: ModelKey[] = [
+      'tvs_xl100',
+      'auto_rickshaw',
+      'cargo_auto',
+      'omni_van',
+      'tata_ace',
+      'bolero_pikup',
+      'ashok_leyland_lorry',
+      'town_bus',
+      'coimbatore_clock_tower',
+      'coimbatore_tea_warehouse',
+      'coimbatore_temple_gopuram',
       'rupees',
       'wooden_shelf',
       'metal_rack',
@@ -483,17 +494,6 @@ export class RealAssetLibrary {
       'cinnamon_sticks',
       'cloves_pile',
       'black_pepper',
-      'tvs_xl100',
-      'auto_rickshaw',
-      'cargo_auto',
-      'omni_van',
-      'tata_ace',
-      'bolero_pikup',
-      'ashok_leyland_lorry',
-      'town_bus',
-      'coimbatore_clock_tower',
-      'coimbatore_tea_warehouse',
-      'coimbatore_temple_gopuram',
     ];
     if (tier !== 'potato') {
       secondaryBatch.push('wafers', 'lpg_cylinder', 'fridge');
@@ -534,19 +534,12 @@ export class RealAssetLibrary {
       ),
     ).then(async () => {
       emitProgress(true);
-      const chunk = 4;
+      const chunk = 6;
       for (let i = 0; i < secondaryBatch.length; i += chunk) {
         await Promise.all(secondaryBatch.slice(i, i + chunk).map((k) => this.loadModel(k)));
-        await new Promise((r) => setTimeout(r, 20));
+        await new Promise((r) => setTimeout(r, 8));
       }
-      if (tier === 'potato') {
-        // Potato preset uses the lightweight ~600-tri articulated full-joint procedural rig (0 heavy Mixamo downloads)
-        return;
-      }
-      for (let i = 0; i < characterBatch.length; i += 3) {
-        await Promise.all(characterBatch.slice(i, i + 3).map((ck) => this.loadModel(ck)));
-        await new Promise((r) => setTimeout(r, 25));
-      }
+      void characterBatch;
     });
   }
 

@@ -2,16 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   BRIDGE_BOUNDS,
+  CAMPUS_AND_OFFICE_LANDMARKS,
   CANAL_BOUNDS,
   CITY_BUILDING_BLOCKS,
   CITY_ROADS,
   CITY_WORLD_BOUNDS,
   CitySpatialIndex,
+  DISTRICT_BUS_STOPS,
+  DISTRICT_KIOSK_SPOTS,
   getDistrictAtPosition,
   getTrafficSignalPhase,
   isInProximityRange,
   sampleCityGroundElevation,
 } from './cityMapLayout';
+import { WorldChunkStreamer } from './worldStreaming';
 import { OtherShopsSystem, OTHER_SHOP_DEFINITIONS } from './otherShops';
 import { GameManager } from './Services';
 
@@ -136,4 +140,49 @@ test('Expanded Kovai Nagar map fills all outer quadrants with clear roads and ze
       }
     }
   }
+});
+
+test('Named Colleges, IT Offices, Shopping Malls, 10 Districts & WorldChunkStreamer work cleanly', () => {
+  const titles = CAMPUS_AND_OFFICE_LANDMARKS.map((l) => l.title.toUpperCase());
+  assert.ok(titles.some((t) => t.includes('PSG COLLEGE OF ARTS')), 'Expected PSG College landmark');
+  assert.ok(titles.some((t) => t.includes('HINDUSTAN COLLEGE OF ARTS')), 'Expected Hindustan College landmark');
+  assert.ok(titles.some((t) => t.includes('SRI RAMAKRISHNA COLLEGE OF ARTS')), 'Expected Sri Ramakrishna College landmark');
+  assert.ok(titles.some((t) => t.includes('TCS') && t.includes('TATA CONSULTANCY SERVICES')), 'Expected TCS landmark');
+  assert.ok(titles.some((t) => t.includes('INFOSYS')), 'Expected Infosys landmark');
+  assert.ok(titles.some((t) => t.includes('GOOGLE')), 'Expected Google landmark');
+  assert.ok(titles.some((t) => t.includes('CROSS-CUT') || t.includes('BROOKEFIELDS')), 'Expected commercial mall landmarks');
+
+  // New districts resolve accurately and have kiosks + bus stops
+  assert.equal(getDistrictAtPosition(151, -14), 'it_corridor');
+  assert.equal(getDistrictAtPosition(6, 138), 'university_town');
+  assert.equal(getDistrictAtPosition(-26, -129), 'gandhipuram_central');
+  assert.equal(getDistrictAtPosition(-130, 138), 'kuniyamuthur_tech');
+  assert.equal(DISTRICT_KIOSK_SPOTS.length, 9);
+  assert.ok(DISTRICT_BUS_STOPS.length >= 5);
+
+  // WorldChunkStreamer streams only near chunks and skips recompute within the same chunk
+  const streamer = new WorldChunkStreamer(56);
+  const stateMap = new Map<string, boolean>();
+  for (const lm of CAMPUS_AND_OFFICE_LANDMARKS) {
+    streamer.register({
+      x: lm.centerX,
+      z: lm.centerZ,
+      setVisible: (vis) => stateMap.set(lm.id, vis),
+    });
+  }
+
+  // When standing in Central Market (0, 0) on potato tier (radius 132m), distant far-south/east campuses cull out
+  const didUpdate1 = streamer.update(0, 0, 'potato');
+  assert.equal(didUpdate1, true);
+  assert.equal(stateMap.get('campus_psg'), true, 'PSG campus within 132m of center should be streamed in');
+  assert.equal(stateMap.get('office_google'), false, 'Google IT campus ~198m away should be culled on potato');
+
+  // Moving 4m within the same 56m chunk skips recomputation for high FPS
+  assert.equal(streamer.update(4, 4, 'potato'), false);
+
+  // Travelling to IT Corridor brings TCS, Infosys & Google online cleanly
+  assert.equal(streamer.update(145, -75, 'balanced'), true);
+  assert.equal(stateMap.get('office_tcs'), true);
+  assert.equal(stateMap.get('office_infosys'), true);
+  assert.equal(stateMap.get('office_google'), true);
 });

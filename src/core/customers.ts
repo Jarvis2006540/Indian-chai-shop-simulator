@@ -1,13 +1,13 @@
 import type { ChaiCookingSystem, PreparedDrink } from './cooking';
+import { getAssignedHouseForNpc } from './livingHouses';
 import type { GameManager } from './Services';
 import type { DayPhase } from './types';
 
 export type CustomerArchetypeId = 'regular' | 'commuter' | 'student' | 'connoisseur';
 
 export type CustomerAIState =
-  | 'WalkingToQueue'
-  | 'WaitingAtCounter'
   | 'WalkingToSeat'
+  | 'WaitingAtTable'
   | 'SippingTea'
   | 'LeavingHappy'
   | 'LeavingAngry';
@@ -15,6 +15,13 @@ export type CustomerAIState =
 export interface Vec2 {
   x: number;
   z: number;
+}
+
+export interface TableSeatSpec {
+  pos: Vec2;
+  approachPos: Vec2;
+  faceYaw: number;
+  label: string;
 }
 
 export interface NavObstacleBox {
@@ -48,7 +55,8 @@ export interface CustomerOrderState {
   patienceRemaining: number;
   patienceMax: number;
   patienceRatio: number; // 0..1
-  queueIndex: number; // 0 = front of counter, 1, 2
+  queueIndex: number; // arrival / order slot index
+  seatLabel?: string;
   status: 'Queued' | 'AtCounter' | 'Served' | 'Expired';
 }
 
@@ -70,6 +78,8 @@ export interface CustomerAgentSnapshot {
   skinTone: string;
   holdingCup: boolean;
   cupLiquidColor: string | null;
+  homeHouseId: string;
+  homeHouseName: string;
   order: CustomerOrderState | null;
 }
 
@@ -171,13 +181,31 @@ export const COUNTER_QUEUE_SPOTS: readonly { pos: Vec2; faceYaw: number }[] = [
   { pos: { x: 0.45, z: 1.68 }, faceYaw: Math.PI },
 ];
 
-export const SIPPING_SPOTS: readonly { pos: Vec2; faceYaw: number; label: string }[] = [
-  { pos: { x: 1.32, z: -2.9 }, faceYaw: Math.PI / 2, label: 'Center Cafe Table' },
-  { pos: { x: 3.48, z: -2.9 }, faceYaw: -Math.PI / 2, label: 'Center Lounge Seat' },
-  { pos: { x: 5.1, z: -2.02 }, faceYaw: 0, label: 'East Cafe Table' },
-  { pos: { x: 5.65, z: -3.35 }, faceYaw: 0, label: 'East Lounge Table' },
-  { pos: { x: 3.85, z: -3.72 }, faceYaw: Math.PI, label: 'Rear Chai Bar' },
-  { pos: { x: 7.45, z: 5.35 }, faceYaw: 0, label: 'Veranda Teak Bench' },
+export const SIPPING_SPOTS: readonly TableSeatSpec[] = [
+  {
+    pos: { x: 1.9, z: -1.93 },
+    approachPos: { x: 1.9, z: -1.35 },
+    faceYaw: Math.PI,
+    label: 'Center Cafe Table (Seat 1)',
+  },
+  {
+    pos: { x: 2.83, z: -1.93 },
+    approachPos: { x: 2.83, z: -1.35 },
+    faceYaw: Math.PI,
+    label: 'Center Cafe Table (Seat 2)',
+  },
+  {
+    pos: { x: 4.17, z: -1.47 },
+    approachPos: { x: 3.55, z: -1.47 },
+    faceYaw: Math.PI / 2,
+    label: 'East Cafe Table (Seat 1)',
+  },
+  {
+    pos: { x: 4.17, z: -0.53 },
+    approachPos: { x: 3.55, z: -0.53 },
+    faceYaw: Math.PI / 2,
+    label: 'East Cafe Table (Seat 2)',
+  },
 ];
 
 // Obstacle boxes matching playable Chai Adda GLB floorplan (L-counter, tables, walls & veranda)
@@ -465,6 +493,8 @@ interface InternalCustomerAgent {
   skinTone: string;
   holdingCup: boolean;
   cupLiquidColor: string | null;
+  homeHouseId: string;
+  homeHouseName: string;
   order: CustomerOrderState | null;
 }
 
@@ -479,6 +509,7 @@ export interface CustomerGameplayHooks {
   trafficMultiplier?: number;
   drinkQualityBonus?: number;
   checkoutTipBonus?: number;
+  customSeats?: readonly TableSeatSpec[];
   getCustomerLoyaltyTip?: (customerName: string) => number;
   onOrderCompleted?: (ev: {
     customerName: string;
@@ -505,16 +536,32 @@ export class CustomerAISystem {
   public readonly navMesh: ShopNavMesh;
 
   private readonly agents: InternalCustomerAgent[] = [];
-  private readonly queueOccupants: (string | null)[] = new Array(COUNTER_QUEUE_SPOTS.length).fill(null);
   private readonly seatOccupants: (string | null)[] = new Array(SIPPING_SPOTS.length).fill(null);
 
   private customerCounter = 1;
   private orderCounter = 1;
   private spawnTimer = 2.0;
-  private readonly maxConcurrentCustomers = 4;
+  private readonly baseSeatCount = SIPPING_SPOTS.length;
+  private tableFullBlocked = false;
   private totalServedToday = 0;
   private totalLostToday = 0;
   private gameplayHooks: (() => CustomerGameplayHooks) | null = null;
+
+  private getSeatSpecs(): TableSeatSpec[] {
+    const custom = this.gameplayHooks?.().customSeats;
+    if (!custom || custom.length === 0) return [...SIPPING_SPOTS];
+    const all = [...SIPPING_SPOTS, ...custom];
+    while (this.seatOccupants.length < all.length) {
+      this.seatOccupants.push(null);
+    }
+    return all;
+  }
+
+  private getSeatSpec(seatIndex: number): TableSeatSpec | null {
+    if (seatIndex < 0) return null;
+    const all = this.getSeatSpecs();
+    return all[seatIndex] ?? null;
+  }
 
   public setGameplayHooks(provider: () => CustomerGameplayHooks): void {
     this.gameplayHooks = provider;
@@ -533,12 +580,12 @@ export class CustomerAISystem {
 
   public reset(): void {
     this.agents.length = 0;
-    this.queueOccupants.fill(null);
     this.seatOccupants.fill(null);
     this.customerCounter = 1;
     this.orderCounter = 1;
     // Shop begins closed with ZERO customers trapped inside; first guest walks in from outside after shutter opens
     this.spawnTimer = 1.4;
+    this.tableFullBlocked = false;
     this.totalServedToday = 0;
     this.totalLostToday = 0;
   }
@@ -558,12 +605,17 @@ export class CustomerAISystem {
     }
   }
 
-  public getFreeQueueSlot(): number {
-    return this.queueOccupants.findIndex((occ) => occ === null);
+  public getFreeSeatSlot(): number {
+    const seats = this.getSeatSpecs();
+    for (let i = 0; i < seats.length; i++) {
+      if ((this.seatOccupants[i] ?? null) === null) return i;
+    }
+    return -1;
   }
 
-  public getFreeSeatSlot(): number {
-    return this.seatOccupants.findIndex((occ) => occ === null);
+  public isTableFull(): boolean {
+    const maxSeats = this.getSeatSpecs().length;
+    return this.getFreeSeatSlot() === -1 || this.agents.length >= maxSeats;
   }
 
   public getActiveOrders(): CustomerOrderState[] {
@@ -578,18 +630,16 @@ export class CustomerAISystem {
   }
 
   public getFrontWaitingCustomer(): CustomerAgentSnapshot | null {
-    const frontId = this.queueOccupants[0];
-    if (frontId) {
-      const a = this.agents.find((c) => c.id === frontId);
-      if (a && a.order && (a.state === 'WaitingAtCounter' || a.state === 'WalkingToQueue')) {
-        return this.toSnapshot(a);
-      }
-    }
-    // Fallback to lowest queue index waiting customer
     let best: InternalCustomerAgent | null = null;
     for (const a of this.agents) {
-      if (a.order && (a.state === 'WaitingAtCounter' || a.state === 'WalkingToQueue')) {
-        if (!best || a.queueIndex < best.queueIndex) best = a;
+      if (
+        a.order &&
+        a.order.status !== 'Served' &&
+        (a.state === 'WaitingAtTable' || a.state === 'WalkingToSeat')
+      ) {
+        if (!best || (best.state !== 'WaitingAtTable' && a.state === 'WaitingAtTable') || a.queueIndex < best.queueIndex) {
+          best = a;
+        }
       }
     }
     return best ? this.toSnapshot(best) : null;
@@ -609,7 +659,7 @@ export class CustomerAISystem {
       servedToday: this.totalServedToday,
       lostToday: this.totalLostToday,
       activeCount: this.agents.length,
-      queuedCount: this.queueOccupants.filter(Boolean).length,
+      queuedCount: this.getActiveOrders().length,
     };
   }
 
@@ -617,9 +667,11 @@ export class CustomerAISystem {
     archetypeId?: CustomerArchetypeId;
     startNearEntrance?: boolean;
   }): CustomerAgentSnapshot | null {
-    if (this.agents.length >= this.maxConcurrentCustomers) return null;
-    const queueSlot = this.getFreeQueueSlot();
-    if (queueSlot === -1) return null;
+    // Do not enter shop while all table seats are occupied or a departing guest is still exiting
+    const seats = this.getSeatSpecs();
+    if (this.agents.length >= seats.length) return null;
+    const seatSlot = this.getFreeSeatSlot();
+    if (seatSlot === -1) return null;
 
     const idx = this.customerCounter - 1;
     const archetype = options?.archetypeId
@@ -636,6 +688,7 @@ export class CustomerAISystem {
 
     const recipe = this.pickRecipeForArchetype(archetype);
     const orderId = `ord_${this.orderCounter++}`;
+    const seat = seats[seatSlot];
     const order: CustomerOrderState = {
       orderId,
       customerId: id,
@@ -648,18 +701,19 @@ export class CustomerAISystem {
       patienceRemaining: archetype.patienceSeconds,
       patienceMax: archetype.patienceSeconds,
       patienceRatio: 1,
-      queueIndex: queueSlot,
+      queueIndex: seatSlot,
+      seatLabel: seat.label,
       status: 'Queued',
     };
 
-    const dest = COUNTER_QUEUE_SPOTS[queueSlot];
-    const path = this.navMesh.findPath(spawnPos, dest.pos);
+    const home = getAssignedHouseForNpc(name);
+    const path = this.navMesh.findPath(spawnPos, seat.approachPos);
 
     const agent: InternalCustomerAgent = {
       id,
       name,
       archetype,
-      state: 'WalkingToQueue',
+      state: 'WalkingToSeat',
       x: spawnPos.x,
       z: spawnPos.z,
       yaw: Math.PI,
@@ -667,9 +721,9 @@ export class CustomerAISystem {
       walkCycle: 0,
       path,
       pathIndex: 0,
-      targetYaw: dest.faceYaw,
-      queueIndex: queueSlot,
-      seatIndex: -1,
+      targetYaw: seat.faceYaw,
+      queueIndex: seatSlot,
+      seatIndex: seatSlot,
       sipTimer: 0,
       shirtColor: archetype.shirtColors[idx % archetype.shirtColors.length],
       accentColor: archetype.accentColors[idx % archetype.accentColors.length],
@@ -677,16 +731,18 @@ export class CustomerAISystem {
       holdingCup: false,
       cupLiquidColor: null,
       order,
+      homeHouseId: home.id,
+      homeHouseName: `${home.houseNumber} ${home.name}`,
     };
 
-    this.queueOccupants[queueSlot] = id;
+    this.seatOccupants[seatSlot] = id;
     this.agents.push(agent);
     return this.toSnapshot(agent);
   }
 
   /**
    * Advances spawning, NavMesh path following, local agent obstacle avoidance,
-   * order patience timers, tea sipping, and departures.
+   * seated table waiting (no serving time limit), tea sipping, and departures.
    */
   public update(dtSeconds: number): CustomerUpdateEvents {
     const dt = Math.max(0, Math.min(dtSeconds, 0.25));
@@ -698,17 +754,23 @@ export class CustomerAISystem {
     };
 
     const clock = this.gm.time.getSnapshot();
+    const closedForNight = this.gm.isShopClosedForNight();
     const hookCtx = this.gameplayHooks?.();
-    if (clock.isShopOpen) {
-      const trafficMult = Math.max(0.5, Math.min(2.2, hookCtx?.trafficMultiplier ?? 1));
-      this.spawnTimer -= dt * trafficMult;
-      if (this.spawnTimer <= 0) {
-        const spawned = this.spawnCustomer();
-        if (spawned) {
-          events.newArrivals.push(spawned);
-          events.queueUpdated = true;
+    if (clock.isShopOpen && !closedForNight) {
+      if (this.isTableFull()) {
+        // Hold entry until a seated guest finishes drinking tea and exits the shop
+        this.tableFullBlocked = true;
+      } else {
+        const trafficMult = Math.max(0.5, Math.min(2.2, hookCtx?.trafficMultiplier ?? 1));
+        this.spawnTimer -= dt * trafficMult;
+        if (this.spawnTimer <= 0) {
+          const spawned = this.spawnCustomer();
+          if (spawned) {
+            events.newArrivals.push(spawned);
+            events.queueUpdated = true;
+          }
+          this.spawnTimer = this.getSpawnIntervalForPhase(clock.dayPhase);
         }
-        this.spawnTimer = this.getSpawnIntervalForPhase(clock.dayPhase);
       }
     }
 
@@ -716,63 +778,63 @@ export class CustomerAISystem {
 
     for (const agent of this.agents) {
       if (
-        agent.state === 'WalkingToQueue' ||
         agent.state === 'WalkingToSeat' ||
         agent.state === 'LeavingHappy' ||
         agent.state === 'LeavingAngry'
       ) {
         const arrived = this.stepAgentAlongPath(agent, dt);
         if (arrived) {
-          if (agent.state === 'WalkingToQueue') {
-            agent.state = 'WaitingAtCounter';
-            agent.speed = 0;
-            if (agent.order) {
-              agent.order.status = agent.queueIndex === 0 ? 'AtCounter' : 'Queued';
+          if (agent.state === 'WalkingToSeat') {
+            const seat = this.getSeatSpec(agent.seatIndex);
+            if (seat) {
+              agent.x = seat.pos.x;
+              agent.z = seat.pos.z;
+              agent.yaw = seat.faceYaw;
+              agent.targetYaw = seat.faceYaw;
             }
-            events.queueUpdated = true;
-          } else if (agent.state === 'WalkingToSeat') {
-            agent.state = 'SippingTea';
             agent.speed = 0;
-            agent.sipTimer = 6.5;
+            if (agent.order && agent.order.status !== 'Served') {
+              agent.state = 'WaitingAtTable';
+              agent.order.status = 'AtCounter';
+              events.queueUpdated = true;
+            } else {
+              agent.state = 'SippingTea';
+              agent.sipTimer = 6.5;
+            }
           } else {
             toRemove.push(agent.id);
           }
         }
-      } else if (agent.state === 'WaitingAtCounter') {
+      } else if (agent.state === 'WaitingAtTable') {
         agent.speed = 0;
         const diff = normalizeAngleDiff(agent.targetYaw, agent.yaw);
         agent.yaw += diff * Math.min(1, 6 * dt);
-
-        if (agent.order) {
-          // Only tick patience once shop is open; queue front ticks slightly faster than back of queue
-          const rate = agent.queueIndex === 0 ? 1.0 : 0.65;
-          agent.order.patienceRemaining = Math.max(0, agent.order.patienceRemaining - dt * rate);
-          agent.order.patienceRatio = agent.order.patienceRemaining / Math.max(1, agent.order.patienceMax);
-
-          if (agent.order.patienceRemaining <= 0) {
-            const wantedName = agent.order.recipeName;
-            agent.order.status = 'Expired';
-            this.totalLostToday += 1;
-            this.gm.progression.adjustReputation(-3 * agent.archetype.reputationWeight);
-            this.releaseQueueSlot(agent.id);
-            this.sendAgentToExit(agent, 'LeavingAngry');
-            hookCtx?.onOrderExpired?.(agent.name, wantedName);
-            events.angryDepartures.push({ customerName: agent.name, recipeName: wantedName });
-            events.queueUpdated = true;
+        if (closedForNight) {
+          const spot = this.getSeatSpec(agent.seatIndex);
+          if (spot) {
+            agent.x = spot.approachPos.x;
+            agent.z = spot.approachPos.z;
           }
+          this.releaseSeatSlot(agent.id);
+          this.sendAgentToExit(agent, 'LeavingHappy');
         }
+        // Serving time limit removed: seated guests wait patiently at their table until served
       } else if (agent.state === 'SippingTea') {
         agent.speed = 0;
         const diff = normalizeAngleDiff(agent.targetYaw, agent.yaw);
         agent.yaw += diff * Math.min(1, 5 * dt);
         agent.sipTimer -= dt;
         if (agent.sipTimer <= 0) {
-          const spot = agent.seatIndex >= 0 ? SIPPING_SPOTS[agent.seatIndex] : null;
+          const spot = this.getSeatSpec(agent.seatIndex);
           events.finishedSipSpots.push({
             x: spot ? spot.pos.x : agent.x,
             z: spot ? spot.pos.z : agent.z,
             label: spot ? spot.label : 'Shop Floor',
           });
+          if (spot) {
+            agent.x = spot.approachPos.x;
+            agent.z = spot.approachPos.z;
+          }
           this.releaseSeatSlot(agent.id);
           agent.holdingCup = false;
           this.sendAgentToExit(agent, 'LeavingHappy');
@@ -785,6 +847,10 @@ export class CustomerAISystem {
         const idx = this.agents.findIndex((a) => a.id === id);
         if (idx >= 0) this.agents.splice(idx, 1);
       }
+      if (this.tableFullBlocked && !this.isTableFull()) {
+        this.tableFullBlocked = false;
+        this.spawnTimer = Math.min(this.spawnTimer, 1.0);
+      }
       events.queueUpdated = true;
     }
 
@@ -792,8 +858,8 @@ export class CustomerAISystem {
   }
 
   /**
-   * Hands a prepared drink to a specific customer (or the best matching / front-of-line customer).
-   * Pays cash + speed/quality tip, grants XP & reputation, advances queue, and routes customer to a seat or exit.
+   * Hands a prepared drink to a seated customer (or the best matching / waiting seated customer).
+   * Pays cash + quality tip, grants XP & reputation, and lets the guest sip tea at their table.
    */
   public serveDrink(
     drink: PreparedDrink,
@@ -807,15 +873,23 @@ export class CustomerAISystem {
         (a) =>
           a.id === targetCustomerId &&
           a.order &&
-          (a.state === 'WaitingAtCounter' || a.state === 'WalkingToQueue'),
+          a.order.status !== 'Served' &&
+          (a.state === 'WaitingAtTable' || a.state === 'WalkingToSeat'),
       );
     }
 
     if (!agent) {
-      // Prefer a waiting customer whose order matches this drink, else serve front-of-line
       const waiting = this.agents
-        .filter((a) => a.order && (a.state === 'WaitingAtCounter' || a.state === 'WalkingToQueue'))
-        .sort((a, b) => a.queueIndex - b.queueIndex);
+        .filter(
+          (a) =>
+            a.order &&
+            a.order.status !== 'Served' &&
+            (a.state === 'WaitingAtTable' || a.state === 'WalkingToSeat'),
+        )
+        .sort((a, b) => {
+          if (a.state !== b.state) return a.state === 'WaitingAtTable' ? -1 : 1;
+          return a.queueIndex - b.queueIndex;
+        });
 
       agent = waiting.find((a) => a.order?.recipeId === drink.recipeId) ?? waiting[0];
     }
@@ -829,18 +903,18 @@ export class CustomerAISystem {
         tip: 0,
         xpEarned: 0,
         reputationDelta: 0,
-        message: 'No customer is waiting for an order right now — wait for the next guest to enter.',
+        message: 'No customer is waiting at a table right now — wait for the next guest to enter.',
       };
     }
 
     const order = agent.order;
     const matchedOrder = drink.recipeId === order.recipeId && !drink.wasBurnt;
-    const speedFactor = order.patienceRatio; // 0..1
+    const speedFactor = 1;
 
     let tip = 0;
     if (matchedOrder && drink.qualityScore >= 60) {
       const qualityFactor = (drink.qualityScore - 50) / 50; // 0.2..1.0
-      tip = Math.max(0, Math.round(agent.archetype.maxTipBonus * (0.5 * speedFactor + 0.5 * qualityFactor)));
+      tip = Math.max(0, Math.round(agent.archetype.maxTipBonus * (0.5 + 0.5 * qualityFactor)));
     }
     if (matchedOrder && (drink.brewMethodBonus ?? 0) > 0) {
       tip += Math.max(2, Math.round((drink.brewMethodBonus ?? 0) * 0.6));
@@ -851,11 +925,10 @@ export class CustomerAISystem {
 
     const orderMultiplier = matchedOrder ? 1.15 : 0.72;
     const basePayout = Math.max(5, Math.round(drink.computedPrice * orderMultiplier));
-    const totalPayout = basePayout + tip;
     const xpEarned = drink.wasBurnt
       ? 4
       : matchedOrder
-        ? Math.round(16 + drink.qualityScore * 0.22 + (speedFactor > 0.6 ? 6 : 0))
+        ? Math.round(20 + drink.qualityScore * 0.22)
         : 10;
 
     let repDelta = 0;
@@ -915,26 +988,21 @@ export class CustomerAISystem {
     agent.cupLiquidColor = drink.liquidColorHex;
     this.totalServedToday += 1;
 
-    // Free queue slot & advance everyone behind them forward along the NavMesh!
-    this.releaseQueueSlot(agent.id);
-
-    // Route satisfied customer to an open cafe table / veranda bench to sip tea, or straight out if full/burnt
-    const seatSlot = !drink.wasBurnt ? this.getFreeSeatSlot() : -1;
-    if (seatSlot >= 0) {
-      this.seatOccupants[seatSlot] = agent.id;
-      agent.seatIndex = seatSlot;
-      agent.state = 'WalkingToSeat';
-      const spot = SIPPING_SPOTS[seatSlot];
-      agent.path = this.navMesh.findPath({ x: agent.x, z: agent.z }, spot.pos);
-      agent.pathIndex = 0;
-      agent.targetYaw = spot.faceYaw;
+    if (drink.wasBurnt) {
+      const spot = this.getSeatSpec(agent.seatIndex);
+      if (spot && agent.state === 'WaitingAtTable') {
+        agent.x = spot.approachPos.x;
+        agent.z = spot.approachPos.z;
+      }
+      this.releaseSeatSlot(agent.id);
+      this.sendAgentToExit(agent, 'LeavingAngry');
+    } else if (agent.state === 'WaitingAtTable') {
+      // Customer is already seated at their shop table — begin sipping tea right there!
+      agent.state = 'SippingTea';
+      agent.sipTimer = 6.5;
     } else {
-      this.sendAgentToExit(agent, drink.wasBurnt ? 'LeavingAngry' : 'LeavingHappy');
-    }
-
-    // Encourage a fresh customer soon if queue is empty
-    if (this.queueOccupants.every((q) => q === null) && this.spawnTimer > 4.5) {
-      this.spawnTimer = 4.5;
+      // Customer was still walking to their seat; once they arrive they will sit & sip tea
+      agent.state = 'WalkingToSeat';
     }
 
     const tipText = finalTip > 0 ? ` (incl. ₹${finalTip} tip)` : '';
@@ -954,42 +1022,14 @@ export class CustomerAISystem {
     };
   }
 
-  private releaseQueueSlot(customerId: string): void {
-    const freedIndex = this.queueOccupants.indexOf(customerId);
-    if (freedIndex === -1) return;
-    this.queueOccupants[freedIndex] = null;
-
-    const departing = this.agents.find((a) => a.id === customerId);
-    if (departing) departing.queueIndex = -1;
-
-    // Shift every queued customer behind the freed slot forward one spot cleanly
-    for (let i = freedIndex + 1; i < this.queueOccupants.length; i++) {
-      const nextId = this.queueOccupants[i];
-      if (!nextId) continue;
-      this.queueOccupants[i - 1] = nextId;
-      this.queueOccupants[i] = null;
-
-      const follower = this.agents.find((a) => a.id === nextId);
-      if (follower) {
-        follower.queueIndex = i - 1;
-        if (follower.order) {
-          follower.order.queueIndex = i - 1;
-          follower.order.status = i - 1 === 0 ? 'AtCounter' : 'Queued';
-        }
-        const newSpot = COUNTER_QUEUE_SPOTS[i - 1];
-        follower.path = this.navMesh.findPath({ x: follower.x, z: follower.z }, newSpot.pos);
-        follower.pathIndex = 0;
-        follower.targetYaw = newSpot.faceYaw;
-        follower.state = 'WalkingToQueue';
-      }
-    }
-  }
-
   private releaseSeatSlot(customerId: string): void {
     const idx = this.seatOccupants.indexOf(customerId);
     if (idx >= 0) this.seatOccupants[idx] = null;
     const agent = this.agents.find((a) => a.id === customerId);
-    if (agent) agent.seatIndex = -1;
+    if (agent) {
+      agent.seatIndex = -1;
+      agent.queueIndex = -1;
+    }
   }
 
   private sendAgentToExit(agent: InternalCustomerAgent, state: 'LeavingHappy' | 'LeavingAngry'): void {
@@ -1081,6 +1121,7 @@ export class CustomerAISystem {
   }
 
   private toSnapshot(agent: InternalCustomerAgent): CustomerAgentSnapshot {
+    const home = getAssignedHouseForNpc(agent.name);
     return {
       id: agent.id,
       name: agent.name,
@@ -1099,6 +1140,8 @@ export class CustomerAISystem {
       skinTone: agent.skinTone,
       holdingCup: agent.holdingCup,
       cupLiquidColor: agent.cupLiquidColor,
+      homeHouseId: home.id,
+      homeHouseName: `${home.houseNumber} ${home.name}`,
       order: agent.order ? { ...agent.order } : null,
     };
   }

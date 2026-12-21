@@ -1,4 +1,5 @@
 import type { DistrictId } from './cityWorld';
+import { sampleLivingHouseElevation } from './livingHouses';
 import type { AabbCollider, WorldWalkBounds } from './playerController';
 
 export const CITY_WORLD_BOUNDS: WorldWalkBounds = {
@@ -278,11 +279,241 @@ export const DISTRICT_KIOSK_SPOTS: readonly DistrictKioskSpot[] = [
   { districtId: 'premium_commercial', x: 103, z: 3.4, yaw: 0 },
   { districtId: 'transport_hub', x: 102, z: 60.2, yaw: Math.PI },
   { districtId: 'industrial_district', x: -68, z: 3.4, yaw: 0 },
+  { districtId: 'it_corridor', x: 135.5, z: 2.2, yaw: 0 },
+  { districtId: 'university_town', x: -30, z: 120.5, yaw: Math.PI },
+  { districtId: 'gandhipuram_central', x: -16, z: -108.5, yaw: 0 },
+  { districtId: 'kuniyamuthur_tech', x: -116, z: 60.2, yaw: Math.PI },
+];
+
+export type CampusLandmarkKind = 'college' | 'it_office' | 'shopping_mall';
+
+export interface CampusLandmarkSpec {
+  id: string;
+  blockId: string;
+  kind: CampusLandmarkKind;
+  district: DistrictId;
+  title: string;
+  subtitle: string;
+  centerX: number;
+  centerZ: number;
+  width: number;
+  depth: number;
+  floors: number;
+  floorHeight: number;
+  facingYaw: number;
+  primaryHex: number;
+  accentHex: number;
+}
+
+export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
+  {
+    id: 'campus_psg',
+    blockId: 'blk_col_1',
+    kind: 'college',
+    district: 'college_district',
+    title: 'PSG COLLEGE OF ARTS & SCIENCE',
+    subtitle: 'Coimbatore · Arts, Science & Research Campus',
+    centerX: -20,
+    centerZ: 74,
+    width: 22,
+    depth: 14,
+    floors: 3,
+    floorHeight: 3.6,
+    facingYaw: Math.PI,
+    primaryHex: 0xd9e1d8,
+    accentHex: 0x1e6b58,
+  },
+  {
+    id: 'campus_hindustan',
+    blockId: 'blk_col_s2',
+    kind: 'college',
+    district: 'university_town',
+    title: 'HINDUSTAN COLLEGE OF ARTS & SCIENCE',
+    subtitle: 'Avinashi Rd · School of Sciences & Commerce',
+    centerX: 6,
+    centerZ: 138,
+    width: 24,
+    depth: 16,
+    floors: 4,
+    floorHeight: 3.4,
+    facingYaw: Math.PI,
+    primaryHex: 0xe3dac8,
+    accentHex: 0x9b4528,
+  },
+  {
+    id: 'campus_ramakrishna',
+    blockId: 'blk_col_s3',
+    kind: 'college',
+    district: 'university_town',
+    title: 'SRI RAMAKRISHNA COLLEGE OF ARTS & SCIENCE',
+    subtitle: 'Nava India Campus · Main Academic Quad',
+    centerX: -71,
+    centerZ: 138,
+    width: 24,
+    depth: 16,
+    floors: 3,
+    floorHeight: 3.5,
+    facingYaw: Math.PI,
+    primaryHex: 0xd8e0e6,
+    accentHex: 0x2f5a78,
+  },
+  {
+    id: 'campus_kuniyamuthur',
+    blockId: 'blk_col_sw3',
+    kind: 'college',
+    district: 'kuniyamuthur_tech',
+    title: 'KOVAI INSTITUTE OF ARTS & TECH',
+    subtitle: 'Kuniyamuthur Educational Complex',
+    centerX: -130,
+    centerZ: 138,
+    width: 26,
+    depth: 16,
+    floors: 4,
+    floorHeight: 3.3,
+    facingYaw: Math.PI,
+    primaryHex: 0xd6dee2,
+    accentHex: 0x3b6878,
+  },
+  {
+    id: 'office_tcs',
+    blockId: 'blk_com_e4',
+    kind: 'it_office',
+    district: 'it_corridor',
+    title: 'TCS · TATA CONSULTANCY SERVICES',
+    subtitle: 'Coimbatore Global Delivery IT Towers',
+    centerX: 151,
+    centerZ: -14,
+    width: 22,
+    depth: 16,
+    floors: 6,
+    floorHeight: 3.6,
+    facingYaw: 0,
+    primaryHex: 0xc8d9ea,
+    accentHex: 0x1e4d8c,
+  },
+  {
+    id: 'office_infosys',
+    blockId: 'blk_com_e2',
+    kind: 'it_office',
+    district: 'it_corridor',
+    title: 'INFOSYS LIMITED',
+    subtitle: 'Kovai SEZ Digital Innovation Campus',
+    centerX: 151,
+    centerZ: -78,
+    width: 22,
+    depth: 14,
+    floors: 4,
+    floorHeight: 3.6,
+    facingYaw: -Math.PI / 2,
+    primaryHex: 0xe6edf4,
+    accentHex: 0x007cc3,
+  },
+  {
+    id: 'office_google',
+    blockId: 'blk_com_e1',
+    kind: 'it_office',
+    district: 'it_corridor',
+    title: 'GOOGLE · KOVAI ENGINEERING HUB',
+    subtitle: 'AI, Cloud & Android Campus',
+    centerX: 151,
+    centerZ: -129,
+    width: 22,
+    depth: 16,
+    floors: 5,
+    floorHeight: 3.6,
+    facingYaw: 0,
+    primaryHex: 0xeaf0f6,
+    accentHex: 0x4285f4,
+  },
+  {
+    id: 'office_cognizant',
+    blockId: 'blk_com_fe2',
+    kind: 'it_office',
+    district: 'it_corridor',
+    title: 'COGNIZANT & TECH PARK TOWERS',
+    subtitle: 'IT Corridor North Enterprise Wing',
+    centerX: 193,
+    centerZ: -70,
+    width: 20,
+    depth: 20,
+    floors: 6,
+    floorHeight: 3.6,
+    facingYaw: -Math.PI / 2,
+    primaryHex: 0xd8e3ec,
+    accentHex: 0x265c7a,
+  },
+  {
+    id: 'mall_crosscut',
+    blockId: 'blk_res_n1',
+    kind: 'shopping_mall',
+    district: 'gandhipuram_central',
+    title: 'CROSS-CUT SILKS & JEWELLERY ARCADE',
+    subtitle: 'Gandhipuram Retail Shopping Complex',
+    centerX: -26,
+    centerZ: -129,
+    width: 20,
+    depth: 14,
+    floors: 3,
+    floorHeight: 3.4,
+    facingYaw: 0,
+    primaryHex: 0xe8d6bf,
+    accentHex: 0xa64928,
+  },
+  {
+    id: 'mall_brookefields',
+    blockId: 'blk_res_w1',
+    kind: 'shopping_mall',
+    district: 'gandhipuram_central',
+    title: 'BROOKEFIELDS GALLERIA & SHOPS',
+    subtitle: 'Fashion, Electronics & Food Court',
+    centerX: -71,
+    centerZ: -129,
+    width: 24,
+    depth: 14,
+    floors: 3,
+    floorHeight: 3.5,
+    facingYaw: 0,
+    primaryHex: 0xe4d4be,
+    accentHex: 0x356c5e,
+  },
+];
+
+export const LANDMARK_REPLACED_BLOCK_IDS = new Set<string>(
+  CAMPUS_AND_OFFICE_LANDMARKS.map((l) => l.blockId),
+);
+
+export interface DistrictBusStopSpec {
+  id: string;
+  label: string;
+  district: DistrictId;
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+export const DISTRICT_BUS_STOPS: readonly DistrictBusStopSpec[] = [
+  { id: 'stop_psg', label: 'PSG College Bus Bay', district: 'college_district', x: -20, z: 59.5, yaw: Math.PI },
+  { id: 'stop_hindustan', label: 'Hindustan & Ramakrishna Bus Stop', district: 'university_town', x: -16, z: 119.5, yaw: Math.PI },
+  { id: 'stop_it_park', label: 'TCS · Infosys · Google IT Shuttle Bay', district: 'it_corridor', x: 133.2, z: -14, yaw: -Math.PI / 2 },
+  { id: 'stop_gandhipuram', label: 'Gandhipuram Town Bus Stand', district: 'gandhipuram_central', x: -26, z: -107.6, yaw: 0 },
+  { id: 'stop_transport', label: 'Kovai Terminus Platform Stop', district: 'transport_hub', x: 110, z: 59.5, yaw: Math.PI },
 ];
 
 export function getDistrictAtPosition(x: number, z: number): DistrictId {
+  if (x >= 133 && z < 52) {
+    return 'it_corridor';
+  }
   if (x >= 84) {
     return z >= 52 ? 'transport_hub' : 'premium_commercial';
+  }
+  if (x <= -104 && z >= 52) {
+    return 'kuniyamuthur_tech';
+  }
+  if (z >= 112 && x > -104 && x < 84) {
+    return 'university_town';
+  }
+  if (z <= -100 && x < 84) {
+    return 'gandhipuram_central';
   }
   if (x <= -44) {
     return z >= 52 ? 'college_district' : 'industrial_district';
@@ -391,7 +622,13 @@ export function sampleCityGroundElevation(
     return bridgeY;
   }
 
-  // 7. Continuous Roads & Sidewalks across Kovai Nagar
+  // 7. Enterable Living Houses (porch steps, ground floor, 15-step 2nd-floor stairs, 2nd floor & balcony)
+  const houseY = sampleLivingHouseElevation(x, z, _currentGroundY);
+  if (houseY !== null) {
+    return houseY;
+  }
+
+  // 8. Continuous Roads & Sidewalks across Kovai Nagar
   if (isOnRoadSurface(x, z)) {
     return -0.02;
   }

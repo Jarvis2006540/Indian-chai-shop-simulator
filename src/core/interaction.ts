@@ -7,7 +7,18 @@ import {
 import type { CustomerAISystem } from './customers';
 import type { StationId } from './types';
 
-export type HoldableCategory = 'ingredient_container' | 'cup' | 'vessel' | 'strainer' | 'ladle';
+export type HoldableCategory = 'ingredient_container' | 'cup' | 'vessel' | 'ladle';
+
+const CONTAINER_HOME_SLOT_IDS: Record<string, string> = {
+  item_tea_tin: 'slot_counter_left',
+  item_water_jug: 'slot_counter_water',
+  item_sugar_jar: 'slot_counter_sugar',
+  item_ginger_bowl: 'slot_counter_ginger',
+  item_specialty_tin: 'slot_counter_specialty',
+  item_milk_can: 'slot_fridge_shelf',
+  item_spice_jar: 'slot_cabinet_shelf',
+  item_masala_box: 'slot_cabinet_masala',
+};
 
 export type VesselFillState = 'empty' | 'hot_water' | 'simmering_chai' | 'ready_chai';
 
@@ -117,55 +128,49 @@ export function createInitialInteractionState(): {
       {
         id: 'slot_counter_left',
         displayName: 'Marble Counter (Tea Zone)',
-        allowedCategories: ['ingredient_container', 'cup', 'vessel', 'strainer'],
+        allowedCategories: ['ingredient_container', 'cup', 'vessel'],
         occupantItemId: 'item_tea_tin',
       },
       {
         id: 'slot_counter_water',
         displayName: 'Water Jug Pad',
-        allowedCategories: ['ingredient_container', 'cup', 'vessel', 'strainer'],
+        allowedCategories: ['ingredient_container', 'cup', 'vessel'],
         occupantItemId: 'item_water_jug',
       },
       {
         id: 'slot_counter_sugar',
         displayName: 'Sugar & Ginger Tray',
-        allowedCategories: ['ingredient_container', 'cup', 'strainer'],
+        allowedCategories: ['ingredient_container', 'cup'],
         occupantItemId: 'item_sugar_jar',
       },
       {
         id: 'slot_counter_ginger',
         displayName: 'Fresh Ginger Bowl Pad',
-        allowedCategories: ['ingredient_container', 'cup', 'strainer', 'ladle'],
+        allowedCategories: ['ingredient_container', 'cup', 'ladle'],
         occupantItemId: 'item_ginger_bowl',
       },
       {
         id: 'slot_counter_ladle',
         displayName: 'Ladle Rest',
-        allowedCategories: ['ladle', 'strainer', 'cup'],
+        allowedCategories: ['ladle', 'cup'],
         occupantItemId: 'item_tea_ladle',
-      },
-      {
-        id: 'slot_counter_strainer',
-        displayName: 'Strainer Rest',
-        allowedCategories: ['strainer', 'cup', 'ingredient_container', 'ladle'],
-        occupantItemId: 'item_tea_strainer',
       },
       {
         id: 'slot_counter_right',
         displayName: 'Serving Tray (Kulhad)',
-        allowedCategories: ['cup', 'vessel', 'ingredient_container', 'strainer'],
+        allowedCategories: ['cup', 'vessel', 'ingredient_container'],
         occupantItemId: 'item_kulhad_cup',
       },
       {
         id: 'slot_counter_glass',
         displayName: 'Cutting Glass Pad',
-        allowedCategories: ['cup', 'strainer', 'ingredient_container'],
+        allowedCategories: ['cup', 'ingredient_container'],
         occupantItemId: 'item_tea_glass',
       },
       {
         id: 'slot_counter_specialty',
         displayName: 'Specialty Spice Stand',
-        allowedCategories: ['ingredient_container', 'cup', 'strainer'],
+        allowedCategories: ['ingredient_container', 'cup'],
         occupantItemId: 'item_specialty_tin',
       },
       {
@@ -236,13 +241,6 @@ export function createInitialInteractionState(): {
         category: 'ladle',
         fillState: 'empty',
         slotId: 'slot_counter_ladle',
-      },
-      {
-        id: 'item_tea_strainer',
-        displayName: 'Brass Tea Strainer',
-        category: 'strainer',
-        fillState: 'empty',
-        slotId: 'slot_counter_strainer',
       },
       {
         id: 'item_kulhad_cup',
@@ -508,27 +506,16 @@ export class PhysicalInteractionSystem {
           };
         }
 
-        // Phase 3 + 4: Interacting directly with the Copper Patila while holding an ingredient, ladle, cup, or strainer
+        // Easy brewing: interacting with the Copper Patila while holding an ingredient, ladle, or cup
         if (item.id === 'item_copper_patila' && this.cooking && held && held.id !== item.id) {
           if (held.category === 'ingredient_container' && held.ingredientId) {
-            if (isCrushableIngredient(held.ingredientId)) {
-              return {
-                targetKey: `pickup:${item.id}`,
-                title: item.displayName,
-                subtitle: 'Step 1 Required: Crush whole aromatics at Stone Mortar & Pestle first!',
-                primaryLabel: 'Crush in Mortar First',
-                secondaryLabel: null,
-                available: false,
-                unavailableReason: `Aim at the Stone Mortar & Pestle to crush ${held.displayName} before boiling.`,
-              };
-            }
             return {
               targetKey: `pickup:${item.id}`,
               title: item.displayName,
               subtitle:
                 cookSnap && cookSnap.ingredientCount > 0
                   ? `${cookSnap.stage} · ${cookSnap.temperatureC}°C (${cookSnap.matchedRecipeName ?? 'Custom Mix'})`
-                  : `Add ${held.displayName} to brew`,
+                  : `Add ${held.displayName} & heat`,
               primaryLabel: `Add ${held.displayName}`,
               secondaryLabel: `Pour ${held.displayName} into Vessel`,
               available: cookSnap?.stage !== 'Burnt',
@@ -558,20 +545,6 @@ export class PhysicalInteractionSystem {
             };
           }
 
-          if (held.category === 'strainer') {
-            return {
-              targetKey: `pickup:${item.id}`,
-              title: item.displayName,
-              subtitle: cookSnap?.strainerPlaced
-                ? 'Brass Strainer Already Ready'
-                : 'Attach Brass Strainer for clean filtered pour',
-              primaryLabel: 'Place Strainer on Vessel',
-              secondaryLabel: 'Attach Strainer',
-              available: true,
-              unavailableReason: null,
-            };
-          }
-
           if (held.category === 'cup') {
             const hasLiquid = (cookSnap?.totalLiquidUnits ?? 0) > 0;
             const cupAlreadyFull = held.fillState === 'ready_chai';
@@ -583,10 +556,8 @@ export class PhysicalInteractionSystem {
                 ? 'Vessel Empty — Add Water/Milk & Tea First'
                 : cupAlreadyFull
                   ? `${held.displayName} Already Filled`
-                  : `${cookSnap?.matchedRecipeName ?? 'Brew'} · ${cookSnap?.stage} (${cookSnap?.strainerPlaced ? 'Strainer Ready' : 'Unfiltered'})`,
-              primaryLabel: canPour
-                ? `${cookSnap?.strainerPlaced ? 'Filter & Pour' : 'Pour'} into ${held.displayName}`
-                : 'Cannot Pour',
+                  : `${cookSnap?.matchedRecipeName ?? 'Brew'} · ${cookSnap?.stage} (${cookSnap?.servingsRemaining ?? 1} cup${(cookSnap?.servingsRemaining ?? 1) === 1 ? '' : 's'} left)`,
+              primaryLabel: canPour ? `Pour into ${held.displayName}` : 'Cannot Pour',
               secondaryLabel: canPour ? 'Pour Serving' : null,
               available: canPour,
               unavailableReason: !hasLiquid
@@ -598,19 +569,6 @@ export class PhysicalInteractionSystem {
           }
         }
 
-        // Phase 3: Placing strainer OR pouring from held Copper Patila into a cup on the counter
-        if (item.category === 'cup' && this.cooking && held?.category === 'strainer') {
-          return {
-            targetKey: `pickup:${item.id}`,
-            title: item.displayName,
-            subtitle: 'Set Brass Strainer over cup for clean filtration',
-            primaryLabel: 'Ready Strainer',
-            secondaryLabel: null,
-            available: true,
-            unavailableReason: null,
-          };
-        }
-
         if (item.category === 'cup' && this.cooking && held?.id === 'item_copper_patila') {
           const hasLiquid = (cookSnap?.totalLiquidUnits ?? 0) > 0;
           const cupAlreadyFull = item.fillState === 'ready_chai';
@@ -619,13 +577,11 @@ export class PhysicalInteractionSystem {
             targetKey: `pickup:${item.id}`,
             title: item.displayName,
             subtitle: !hasLiquid
-              ? 'Patila Empty — Brew water/milk & tea on the stove first'
+              ? 'Patila Empty — Add water/milk & tea ingredients first'
               : cupAlreadyFull
                 ? `${item.displayName} Already Filled`
-                : `${cookSnap?.matchedRecipeName ?? 'Brew'} · ${cookSnap?.stage} (${cookSnap?.strainerPlaced ? 'Strainer Ready' : 'Unfiltered'})`,
-            primaryLabel: canPour
-              ? `${cookSnap?.strainerPlaced ? 'Filter & Pour' : 'Pour'} into ${item.displayName}`
-              : 'Cannot Pour',
+                : `${cookSnap?.matchedRecipeName ?? 'Brew'} · ${cookSnap?.stage} (${cookSnap?.servingsRemaining ?? 1} cup${(cookSnap?.servingsRemaining ?? 1) === 1 ? '' : 's'} left)`,
+            primaryLabel: canPour ? `Pour into ${item.displayName}` : 'Cannot Pour',
             secondaryLabel: canPour ? 'Pour Serving' : null,
             available: canPour,
             unavailableReason: !hasLiquid
@@ -675,17 +631,15 @@ export class PhysicalInteractionSystem {
                   ? 'Empty Copper Vessel'
                   : item.category === 'cup'
                     ? 'Empty Serving Vessel'
-                    : item.category === 'strainer'
-                      ? 'Fine Mesh Tea Filter'
-                      : item.category === 'ladle'
-                        ? 'Stainless Rolling-Boil Stirring Ladle'
-                        : 'Ingredient Container';
+                    : item.category === 'ladle'
+                      ? 'Stainless Rolling-Boil Stirring Ladle'
+                      : 'Ingredient Container';
 
         if (item.id === 'item_copper_patila' && cookSnap) {
           fillTag =
             cookSnap.ingredientCount > 0
               ? `${cookSnap.stage} · ${cookSnap.temperatureC}°C · ${cookSnap.matchedRecipeName ?? 'Custom Mix'}`
-              : `Empty Patila · ${cookSnap.temperatureC}°C · Flame ${cookSnap.flameLabel}`;
+              : `Empty Patila · ${cookSnap.temperatureC}°C · Burner ${cookSnap.stoveLit ? 'Lit' : 'Off'}`;
         }
 
         let secondaryLabel: string | null = null;
@@ -694,11 +648,9 @@ export class PhysicalInteractionSystem {
             secondaryLabel = 'Rinse & Empty Burnt Vessel';
           } else {
             const eq = this.getEquipmentState();
-            secondaryLabel = this.cooking
-              ? `Cycle Flame (Now: ${cookSnap?.flameLabel ?? 'Off'})`
-              : eq.stoveBurnerOn
-                ? 'Turn Off Burner'
-                : 'Ignite Burner';
+            secondaryLabel = eq.stoveBurnerOn
+              ? 'Turn Off Burner'
+              : 'Ignite Burner';
           }
         } else if (item.id === 'item_specialty_tin') {
           secondaryLabel = 'Switch Specialty Jar (Lemon / Coffee / Green / Badam / Horlicks / Saffron)';
@@ -794,8 +746,17 @@ export class PhysicalInteractionSystem {
 
       case 'stove_burner': {
         const burnerSlot = this.getSlot('slot_stove_burner');
+        if (
+          burnerSlot?.occupantItemId === 'item_copper_patila' &&
+          this.cooking &&
+          held &&
+          (held.category === 'ingredient_container' ||
+            (held.category === 'cup' && held.fillState !== 'ready_chai') ||
+            held.category === 'ladle')
+        ) {
+          return this.describeTarget({ kind: 'pickup', itemId: 'item_copper_patila' });
+        }
         const eq = this.getEquipmentState();
-        const flameText = cookSnap ? cookSnap.flameLabel : eq.stoveBurnerOn ? 'On' : 'Off';
         const canPlaceHeld =
           held !== null &&
           burnerSlot !== undefined &&
@@ -804,24 +765,20 @@ export class PhysicalInteractionSystem {
 
         const primaryLabel = canPlaceHeld
           ? `Place ${held.displayName}`
-          : this.cooking
-            ? `Adjust Flame (${flameText})`
-            : eq.stoveBurnerOn
-              ? 'Turn Off Burner'
-              : 'Ignite Gas Burner';
-
-        const secondaryLabel = this.cooking
-          ? `Cycle Gas Knob (Off / Low / Med / High)`
           : eq.stoveBurnerOn
-            ? 'Extinguish Flame'
-            : 'Ignite Flame';
+            ? 'Turn Off Burner'
+            : 'Ignite Gas Burner';
+
+        const secondaryLabel = eq.stoveBurnerOn
+          ? 'Extinguish Flame'
+          : 'Ignite Flame';
 
         return {
           targetKey: 'equip:stove_burner',
           title: 'Gas Stove Burner',
           subtitle: eq.stoveBurnerOn
-            ? `Flame: ${flameText} · ${cookSnap ? `${cookSnap.temperatureC}°C` : 'Simmering Ready'}`
-            : 'Burner Off · Ready to Ignite',
+            ? `Flame Lit · ${cookSnap ? `${cookSnap.temperatureC}°C` : 'Simmering Ready'}`
+            : 'Burner Off · Ignite once to prepare tea',
           primaryLabel,
           secondaryLabel,
           available: true,
@@ -869,7 +826,7 @@ export class PhysicalInteractionSystem {
           secondaryLabel: holdingFilledCup && hasCustomer ? 'Hand Over Drink' : null,
           available: Boolean(holdingFilledCup && hasCustomer),
           unavailableReason: !hasCustomer
-            ? 'Wait for a customer to walk up to the counter queue.'
+            ? 'Wait for a customer to take a seat at a shop table.'
             : holdingFilledCup
               ? null
               : 'Brew tea in the Copper Patila, pour into a Kulhad/Glass, then serve here.',
@@ -890,11 +847,10 @@ export class PhysicalInteractionSystem {
           };
         }
         const holdingFilledCup = held?.category === 'cup' && held.fillState === 'ready_chai';
-        const pct = Math.round(customer.order.patienceRatio * 100);
         return {
           targetKey: `customer:${customer.id}`,
           title: `${customer.name} · ${customer.archetypeLabel}`,
-          subtitle: `Wants ${customer.order.recipeName} (₹${customer.order.basePrice}) · Patience ${pct}%`,
+          subtitle: `Seated at Table · Wants ${customer.order.recipeName} (₹${customer.order.basePrice})`,
           primaryLabel: holdingFilledCup
             ? `Serve ${held.preparedDrink?.displayName ?? 'Hot Chai'}`
             : `Take Order (${customer.order.recipeName})`,
@@ -1039,7 +995,7 @@ export class PhysicalInteractionSystem {
           };
         }
 
-        // Phase 3 + 4: Held Ingredient Container -> Pour/Scoop into Copper Patila
+        // Easy brewing: Held Ingredient Container -> Pour/Scoop directly into Copper Patila, auto-light & return container
         if (
           item.id === 'item_copper_patila' &&
           this.cooking &&
@@ -1047,20 +1003,30 @@ export class PhysicalInteractionSystem {
           held.category === 'ingredient_container' &&
           held.ingredientId
         ) {
-          if (isCrushableIngredient(held.ingredientId)) {
-            return {
-              ok: false,
-              message: `Step 1: Crush ${held.displayName} at the Stone Mortar & Pestle right next to the stove first!`,
-              feedback: 'error',
-            };
-          }
           const res = this.cooking.addIngredientToVessel(held.ingredientId);
           if (res.ok) {
+            if (this.cooking.getVesselSnapshot().isOnStove && !this.cooking.isStoveLit()) {
+              this.cooking.igniteStoveOnce();
+              this.equipment.flameLevel = 1;
+              this.equipment.stoveBurnerOn = true;
+            }
             item.fillState = this.cooking.isStoveLit() ? 'simmering_chai' : 'hot_water';
+            const feedbackType =
+              held.ingredientId === 'water' || held.ingredientId === 'fresh_milk' ? 'pour' : 'scoop';
+
+            // Auto-return container to its home slot so player's hands are free for the next step
+            const homeSlotId = CONTAINER_HOME_SLOT_IDS[held.id];
+            const homeSlot = homeSlotId ? this.getSlot(homeSlotId) : undefined;
+            if (homeSlot && !homeSlot.occupantItemId) {
+              homeSlot.occupantItemId = held.id;
+              held.slotId = homeSlot.id;
+              this.heldItemId = null;
+            }
+
             return {
               ok: true,
               message: res.message,
-              feedback: held.ingredientId === 'water' || held.ingredientId === 'fresh_milk' ? 'pour' : 'scoop',
+              feedback: feedbackType,
             };
           }
           return { ok: false, message: res.message, feedback: 'error' };
@@ -1077,28 +1043,7 @@ export class PhysicalInteractionSystem {
           };
         }
 
-        // Phase 3: Held Brass Strainer -> Attach onto Copper Patila or Cup
-        if (
-          (item.id === 'item_copper_patila' || item.category === 'cup') &&
-          this.cooking &&
-          held?.category === 'strainer'
-        ) {
-          this.cooking.setStrainerPlaced(true);
-          // Return strainer to strainer rest slot so player's hands are free to pour
-          const strainerSlot = this.getSlot('slot_counter_strainer');
-          if (strainerSlot && !strainerSlot.occupantItemId) {
-            strainerSlot.occupantItemId = held.id;
-            held.slotId = strainerSlot.id;
-            this.heldItemId = null;
-          }
-          return {
-            ok: true,
-            message: 'Brass Tea Strainer set ready — next pour will be cleanly filtered!',
-            feedback: 'place',
-          };
-        }
-
-        // Phase 4: Held Copper Patila -> Filter & Pour directly into an empty Cup on counter
+        // Held Copper Patila -> Pour directly into an empty Cup on counter
         if (item.category === 'cup' && this.cooking && held?.id === 'item_copper_patila') {
           if (item.fillState === 'ready_chai') {
             return {
@@ -1107,7 +1052,7 @@ export class PhysicalInteractionSystem {
               feedback: 'error',
             };
           }
-          const pour = this.cooking.pourFromVesselIntoCup(this.cooking.isStrainerPlaced());
+          const pour = this.cooking.pourFromVesselIntoCup(true);
           if (!pour.ok || !pour.drink) {
             return { ok: false, message: pour.message, feedback: 'error' };
           }
@@ -1123,7 +1068,7 @@ export class PhysicalInteractionSystem {
           };
         }
 
-        // Phase 3: Held Empty Cup -> Filter & Pour from Copper Patila
+        // Held Empty Cup -> Pour directly from Copper Patila
         if (item.id === 'item_copper_patila' && this.cooking && held?.category === 'cup') {
           if (held.fillState === 'ready_chai') {
             return {
@@ -1132,7 +1077,7 @@ export class PhysicalInteractionSystem {
               feedback: 'error',
             };
           }
-          const pour = this.cooking.pourFromVesselIntoCup(this.cooking.isStrainerPlaced());
+          const pour = this.cooking.pourFromVesselIntoCup(true);
           if (!pour.ok || !pour.drink) {
             return { ok: false, message: pour.message, feedback: 'error' };
           }
@@ -1267,6 +1212,17 @@ export class PhysicalInteractionSystem {
 
       case 'stove_burner': {
         const burnerSlot = this.getSlot('slot_stove_burner');
+        if (
+          action === 'primary' &&
+          burnerSlot?.occupantItemId === 'item_copper_patila' &&
+          this.cooking &&
+          held &&
+          (held.category === 'ingredient_container' ||
+            (held.category === 'cup' && held.fillState !== 'ready_chai') ||
+            held.category === 'ladle')
+        ) {
+          return this.executeAction({ kind: 'pickup', itemId: 'item_copper_patila' }, 'primary');
+        }
         if (action === 'primary' && held && burnerSlot && !burnerSlot.occupantItemId) {
           if (!burnerSlot.allowedCategories.includes(held.category)) {
             return {
@@ -1384,10 +1340,9 @@ export class PhysicalInteractionSystem {
             feedback: 'serve',
           };
         }
-        const pct = Math.round(customer.order.patienceRatio * 100);
         return {
           ok: true,
-          message: `${customer.name} (${customer.archetypeLabel}) ordered ${customer.order.recipeName} · Patience ${pct}%`,
+          message: `${customer.name} (${customer.archetypeLabel}) ordered ${customer.order.recipeName}`,
           feedback: 'panel',
         };
       }
@@ -1482,7 +1437,7 @@ export class PhysicalInteractionSystem {
   private cycleOrToggleStoveBurner(): InteractionActionResult {
     const burnerSlot = this.getSlot('slot_stove_burner');
     if (this.cooking) {
-      const next = this.cooking.cycleFlameLevel();
+      const next = this.cooking.toggleFlame();
       this.equipment.flameLevel = next.level;
       this.equipment.stoveBurnerOn = next.level > 0;
       if (this.equipment.stoveBurnerOn && burnerSlot?.occupantItemId) {
@@ -1496,14 +1451,14 @@ export class PhysicalInteractionSystem {
         message:
           next.level === 0
             ? 'Gas Stove Burner turned OFF'
-            : `Gas Stove Flame set to ${next.label.toUpperCase()}`,
+            : 'Gas Stove Burner ignited (Default Flame)',
         feedback: 'flame',
       };
     }
 
     // Phase 2 standalone fallback
     this.equipment.stoveBurnerOn = !this.equipment.stoveBurnerOn;
-    this.equipment.flameLevel = this.equipment.stoveBurnerOn ? 2 : 0;
+    this.equipment.flameLevel = this.equipment.stoveBurnerOn ? 1 : 0;
     if (this.equipment.stoveBurnerOn && burnerSlot?.occupantItemId) {
       const vessel = this.getItem(burnerSlot.occupantItemId);
       if (vessel && vessel.category === 'vessel') {

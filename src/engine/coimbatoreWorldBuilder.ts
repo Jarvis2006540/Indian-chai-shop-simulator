@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { sampleCityGroundElevation } from '../core/cityMapLayout';
 import type { AabbCollider } from '../core/playerController';
+import { WorldChunkStreamer } from '../core/worldStreaming';
 import {
   animateArticulatedHuman,
   createArticulatedHuman,
@@ -175,262 +176,15 @@ interface StreetShopKeeperVisual {
 const _floorRay = new THREE.Raycaster();
 const _downDir = new THREE.Vector3(0, -1, 0);
 
-const HOUSE_PLACEMENTS: readonly PlacementSpec[] = [
-  // --- Central Market Rear Row (replacing blk_cm_n3 behind player shop) ---
-  {
-    name: 'House_CM_N3_Peach',
-    url: '/models/coimbatore/houses/house-05-pastel-peach.glb',
-    x: 3.5,
-    y: -0.02,
-    z: -22.2,
-    rotY: Math.PI,
-    collider: true,
-    colliderInset: 0.35,
-  },
-  {
-    name: 'House_CM_N3_CornerCarport',
-    url: '/models/coimbatore/houses/house-03-corner-carport.glb',
-    x: 15.5,
-    y: -0.02,
-    z: -22.2,
-    rotY: Math.PI,
-    collider: true,
-    colliderInset: 0.35,
-  },
-  {
-    name: 'House_CM_N3_EastCottage',
-    url: '/models/coimbatore/houses/house-01-tiled-cottage.glb',
-    x: -6.5,
-    y: -0.02,
-    z: -22.5,
-    rotY: Math.PI,
-    collider: true,
-    colliderInset: 0.35,
-  },
-
-  // --- Central Market South Mid-Block (replacing blk_cm_s1..s3, facing South College Rd) ---
-  {
-    name: 'House_CM_S1_TwoStory',
-    url: '/models/coimbatore/houses/house-02-narrow-twostory.glb',
-    x: -31.5,
-    y: -0.02,
-    z: 34.5,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.35,
-  },
-  {
-    name: 'House_CM_S1_Cottage',
-    url: '/models/coimbatore/houses/house-01-tiled-cottage.glb',
-    x: -21.5,
-    y: -0.02,
-    z: 35.0,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.35,
-  },
-  {
-    name: 'House_CM_S2_Apartment',
-    url: '/models/coimbatore/houses/house-04-apartment-3story.glb',
-    x: -8.5,
-    y: -0.02,
-    z: 34.8,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.4,
-  },
-  {
-    name: 'House_CM_S2_Peach',
-    url: '/models/coimbatore/houses/house-05-pastel-peach.glb',
-    x: 4.0,
-    y: -0.02,
-    z: 35.2,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.35,
-  },
-  {
-    name: 'House_CM_S3_Carport',
-    url: '/models/coimbatore/houses/house-03-corner-carport.glb',
-    x: 15.8,
-    y: -0.02,
-    z: 34.8,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.35,
-  },
-
-  // --- Saibaba Colony Residential District (replacing blk_res_1..5) ---
-  {
-    name: 'Res_TiledCottage_1',
-    url: '/models/coimbatore/houses/house-01-tiled-cottage.glb',
-    x: -29.5,
-    y: -0.02,
-    z: -57.5,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.35,
-  },
-  {
-    name: 'Res_PastelPeach_1',
-    url: '/models/coimbatore/houses/house-05-pastel-peach.glb',
-    x: -18.5,
-    y: -0.02,
-    z: -57.8,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.35,
-  },
-  {
-    name: 'Res_NarrowTwoStory_1',
-    url: '/models/coimbatore/houses/house-02-narrow-twostory.glb',
-    x: -7.5,
-    y: -0.02,
-    z: -57.5,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.35,
-  },
-  {
-    name: 'Res_Apartment_1',
-    url: '/models/coimbatore/houses/house-04-apartment-3story.glb',
-    x: 4.5,
-    y: -0.02,
-    z: -57.5,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.4,
-  },
-  {
-    name: 'Res_CornerCarport_1',
-    url: '/models/coimbatore/houses/house-03-corner-carport.glb',
-    x: 16.5,
-    y: -0.02,
-    z: -57.5,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.35,
-  },
-  // Back lane of Saibaba Colony
-  {
-    name: 'Res_Apartment_2',
-    url: '/models/coimbatore/houses/house-04-apartment-3story.glb',
-    x: -24.0,
-    y: -0.02,
-    z: -82.0,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.4,
-  },
-  {
-    name: 'Res_NarrowTwoStory_2',
-    url: '/models/coimbatore/houses/house-02-narrow-twostory.glb',
-    x: -10.5,
-    y: -0.02,
-    z: -82.0,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.35,
-  },
-  {
-    name: 'Res_TiledCottage_2',
-    url: '/models/coimbatore/houses/house-01-tiled-cottage.glb',
-    x: 1.5,
-    y: -0.02,
-    z: -82.0,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.35,
-  },
-  {
-    name: 'Res_CornerCarport_2',
-    url: '/models/coimbatore/houses/house-03-corner-carport.glb',
-    x: 13.5,
-    y: -0.02,
-    z: -82.0,
-    rotY: 0,
-    collider: true,
-    colliderInset: 0.35,
-  },
-];
+// Replaced by full enterable 2-story LivingHousesVisuals with real interiors, stairs, opening doors & beds
+const HOUSE_PLACEMENTS: readonly PlacementSpec[] = [];
 
 const VERANDA_TOP_Y = 0.2;
 const SIDEWALK_TOP_Y = 0.04;
 const SNACK_TABLE_TOP_Y = 1.0; // Height of our wooden exterior snack display tables atop Chai Adda veranda (0.20m)
 
 const STREET_PROP_PLACEMENTS: readonly PlacementSpec[] = [
-  // --- Player's Chai Adda Front Veranda (leaving central entrance x:-0.8..3.8 clear!) ---
-  {
-    name: 'ChaiShop_AFrameSigns',
-    url: '/models/coimbatore/props/prop-11-aframe-signs.glb',
-    x: -2.2,
-    y: SIDEWALK_TOP_Y,
-    z: 6.28,
-    rotY: 0.14,
-    collider: false,
-  },
-  {
-    name: 'ChaiShop_BenchesStools_East',
-    url: '/models/coimbatore/props/prop-02-benches-stools.glb',
-    x: 8.15,
-    y: VERANDA_TOP_Y,
-    z: 4.95,
-    rotY: -0.08,
-    collider: true,
-    colliderInset: 0.15,
-  },
-  {
-    name: 'ChaiShop_BenchesStools_West',
-    url: '/models/coimbatore/props/prop-02-benches-stools.glb',
-    x: -8.0,
-    y: VERANDA_TOP_Y,
-    z: 5.1,
-    rotY: 0.06,
-    collider: true,
-    colliderInset: 0.15,
-  },
-  {
-    name: 'ChaiShop_SodaCrates',
-    url: '/models/coimbatore/props/prop-08-soda-bottle-crates.glb',
-    x: 9.22,
-    y: VERANDA_TOP_Y,
-    z: 4.14,
-    rotY: -0.18,
-    collider: true,
-    colliderInset: 0.1,
-  },
-  {
-    name: 'ChaiShop_BrassSamovarDisplay',
-    url: '/models/coimbatore/props/prop-04-brass-samovar-set.glb',
-    x: -2.65,
-    y: VERANDA_TOP_Y,
-    z: 4.58,
-    rotY: 0.06,
-    collider: true,
-    colliderInset: 0.1,
-  },
-  {
-    name: 'ChaiShop_KadaiFryingTable',
-    url: '/models/coimbatore/props/prop-05-kadai-frying-table.glb',
-    x: -6.35,
-    y: VERANDA_TOP_Y,
-    z: 4.38,
-    rotY: 0.04,
-    collider: true,
-    colliderInset: 0.1,
-  },
-  {
-    name: 'ChaiShop_LpgGasStove_Side',
-    url: '/models/coimbatore/props/prop-03-lpg-gas-stove.glb',
-    x: -9.15,
-    y: VERANDA_TOP_Y,
-    z: 4.35,
-    rotY: 0.12,
-    collider: true,
-    colliderInset: 0.1,
-  },
-
-  // --- Street & Landmark Props across Grand Ave ---
+  // --- Street & Landmark Props across Grand Ave (Chai Adda storefront kept clean & unobstructed) ---
   {
     name: 'BanyanPlaza_CharpaiCot',
     url: '/models/coimbatore/props/prop-01-charpai-cot.glb',
@@ -444,9 +198,9 @@ const STREET_PROP_PLACEMENTS: readonly PlacementSpec[] = [
   {
     name: 'Dhaba_CharpaiCot',
     url: '/models/coimbatore/props/prop-01-charpai-cot.glb',
-    x: -58.8,
+    x: -62.4,
     y: 0.0,
-    z: 17.8,
+    z: 16.5,
     rotY: -0.2,
     collider: true,
     colliderInset: 0.1,
@@ -470,45 +224,6 @@ const STREET_PROP_PLACEMENTS: readonly PlacementSpec[] = [
     rotY: -0.5,
     collider: true,
     colliderInset: 0.1,
-  },
-  {
-    name: 'Depot_CargoStack',
-    url: '/models/coimbatore/props/prop-09-cargo-stack.glb',
-    x: 21.1,
-    y: SIDEWALK_TOP_Y,
-    z: 1.9,
-    rotY: 0.08,
-    collider: true,
-    colliderInset: 0.1,
-  },
-  {
-    name: 'Kirana_CargoStack',
-    url: '/models/coimbatore/props/prop-09-cargo-stack.glb',
-    x: -21.2,
-    y: SIDEWALK_TOP_Y,
-    z: 1.9,
-    rotY: -0.08,
-    collider: true,
-    colliderInset: 0.1,
-  },
-  {
-    name: 'Bakery_SodaCrates',
-    url: '/models/coimbatore/props/prop-08-soda-bottle-crates.glb',
-    x: -17.2,
-    y: SIDEWALK_TOP_Y,
-    z: 16.4,
-    rotY: 0.12,
-    collider: true,
-    colliderInset: 0.1,
-  },
-  {
-    name: 'Bakery_AFrameSigns',
-    url: '/models/coimbatore/props/prop-11-aframe-signs.glb',
-    x: -21.0,
-    y: SIDEWALK_TOP_Y,
-    z: 15.6,
-    rotY: Math.PI - 0.15,
-    collider: false,
   },
 
   // --- Authentic Tamil Nadu EB Transformer Poles lining Grand Ave ---
@@ -600,14 +315,6 @@ const FOOD_PLACEMENTS: readonly PlacementSpec[] = [
     rotY: 0.12,
     scale: 0.9,
   },
-  {
-    name: 'Food_HangingSnacks',
-    url: '/models/coimbatore/food/food-03-hanging-snacks.glb',
-    x: 5.0,
-    y: 2.28,
-    z: 5.72,
-    rotY: 0,
-  },
   // West Tiffin & Chai Counter Table (x: -5.27..-3.22, z: 4.05..4.91, top y = 0.785)
   {
     name: 'Food_TawaGriddle',
@@ -634,14 +341,6 @@ const FOOD_PLACEMENTS: readonly PlacementSpec[] = [
     rotY: -0.06,
   },
   {
-    name: 'Food_EggCartons',
-    url: '/models/coimbatore/food/food-07-egg-cartons.glb',
-    x: -4.55,
-    y: SNACK_TABLE_TOP_Y,
-    z: 4.72,
-    rotY: 0,
-  },
-  {
     name: 'Food_PaperwareSet',
     url: '/models/coimbatore/food/food-10-paperware-set.glb',
     x: 4.35,
@@ -661,74 +360,8 @@ const FOOD_PLACEMENTS: readonly PlacementSpec[] = [
   },
 ];
 
-const PARKED_VEHICLE_PLACEMENTS: readonly PlacementSpec[] = [
-  // Iconic Tamil Nadu TVS XL Moped parked right outside the Chai Shop east curb
-  {
-    name: 'Parked_TvsXlMoped_Shop',
-    url: '/models/coimbatore/vehicles/vehicle-tvs-xl-moped.glb',
-    x: 8.6,
-    y: -0.02,
-    z: 7.05,
-    rotY: Math.PI / 2 - 0.08,
-    collider: true,
-    colliderInset: 0.15,
-  },
-  // Classic Yellow-Black Coimbatore Auto Rickshaw waiting cleanly along curb (clear of crosswalk)
-  {
-    name: 'Parked_AutoRickshaw_East',
-    url: '/models/coimbatore/vehicles/vehicle-auto-rickshaw.glb',
-    x: 16.8,
-    y: -0.02,
-    z: 7.65,
-    rotY: -Math.PI / 2,
-    collider: true,
-    colliderInset: 0.2,
-  },
-  // Cargo Auto (Piaggio Ape style) parked by Sri Murugan Provisions / Clock Tower
-  {
-    name: 'Parked_CargoAuto_Provisions',
-    url: '/models/coimbatore/vehicles/vehicle-cargo-auto.glb',
-    x: -60.5,
-    y: -0.02,
-    z: 7.4,
-    rotY: Math.PI / 2,
-    collider: true,
-    colliderInset: 0.2,
-  },
-  // Cycle Rickshaw waiting near Kovai Bakery / Banyan Plaza
-  {
-    name: 'Parked_CycleRickshaw_Bakery',
-    url: '/models/coimbatore/vehicles/vehicle-cycle-rickshaw.glb',
-    x: -23.5,
-    y: -0.02,
-    z: 12.6,
-    rotY: Math.PI / 2 + 0.06,
-    collider: true,
-    colliderInset: 0.2,
-  },
-  // Milk/Newspaper Delivery Bicycle leaning near the Chai Shop west side
-  {
-    name: 'Parked_DeliveryBicycle_Shop',
-    url: '/models/coimbatore/vehicles/vehicle-delivery-bicycle.glb',
-    x: -10.0,
-    y: -0.02,
-    z: 6.85,
-    rotY: Math.PI / 2 + 0.14,
-    collider: true,
-    colliderInset: 0.1,
-  },
-  // Tata Ace Mini-Truck (Chai & Wholesale supply) parked outside Tea Warehouse
-  {
-    name: 'Parked_TataAceTruck_Warehouse',
-    url: '/models/coimbatore/vehicles/vehicle-tata-ace-truck.glb',
-    x: -72.5,
-    y: -0.02,
-    z: 7.55,
-    rotY: Math.PI / 2,
-    collider: true,
-    colliderInset: 0.25,
-  },
-];
+// Drivable vehicles already provide street vehicles cleanly without duplicate static props
+const PARKED_VEHICLE_PLACEMENTS: readonly PlacementSpec[] = [];
 
 export class CoimbatoreWorldLayer {
   public readonly group = new THREE.Group();
@@ -742,6 +375,7 @@ export class CoimbatoreWorldLayer {
   private readonly chulhaFires: THREE.Object3D[] = [];
   private readonly nightEmissiveMats: { mat: THREE.MeshStandardMaterial; baseIntensity: number }[] = [];
   private readonly shopKeepers: StreetShopKeeperVisual[] = [];
+  private readonly streamer = new WorldChunkStreamer(56);
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
   private readonly disposableMats: THREE.Material[] = [];
   private readonly isLowPower: boolean;
@@ -1004,6 +638,14 @@ export class CoimbatoreWorldLayer {
     if (spec.rotY) root.rotation.y = spec.rotY;
     this.group.add(root);
     this.loadedCount++;
+    this.streamer.register({
+      x: spec.x,
+      z: spec.z,
+      radiusBias: 24,
+      setVisible: (vis) => {
+        root.visible = vis;
+      },
+    });
 
     if (spec.collider) {
       root.updateMatrixWorld(true);
@@ -1179,15 +821,15 @@ export class CoimbatoreWorldLayer {
     // Sub-wave B: Grand Ave landmarks, street shops, props & parked vehicles
     await runBatched(
       [...BUILDING_PLACEMENTS, ...STREET_PROP_PLACEMENTS, ...PARKED_VEHICLE_PLACEMENTS],
-      4,
-      16,
+      6,
+      6,
     );
     if (!this.disposed) {
       onCollidersUpdated?.();
     }
 
     // Sub-wave C: Residential houses streamed smoothly in small chunks
-    await runBatched([...HOUSE_PLACEMENTS], 3, 20);
+    await runBatched([...HOUSE_PLACEMENTS], 5, 10);
     if (!this.disposed) {
       onCollidersUpdated?.();
     }
@@ -1196,6 +838,7 @@ export class CoimbatoreWorldLayer {
   public update(tSec: number, sunElevation: number, playerX = 0, playerZ = 6.75): void {
     const dt = this.lastUpdateTSec < 0 ? 0.016 : Math.min(0.05, Math.max(0, tSec - this.lastUpdateTSec));
     this.lastUpdateTSec = tSec;
+    this.streamer.update(playerX, playerZ, this.isLowPower ? 'potato' : 'balanced');
 
     // Gentle breeze sway on Pazhamudir hanging fruit scale
     for (let i = 0; i < this.hangingScales.length; i++) {
@@ -1267,6 +910,7 @@ export class CoimbatoreWorldLayer {
 
   public dispose(): void {
     this.disposed = true;
+    this.streamer.clear();
     for (const sk of this.shopKeepers) sk.coimbatoreChar?.dispose();
     this.shopKeepers.length = 0;
     for (const g of this.disposableGeos) g.dispose();

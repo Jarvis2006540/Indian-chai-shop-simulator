@@ -3,6 +3,8 @@ import test from 'node:test';
 import { CityWorldSystem } from './cityWorld';
 import { ConstructionSystem } from './construction';
 import { ChaiCookingSystem } from './cooking';
+import { CustomerAISystem } from './customers';
+import { EmployeeAISystem } from './employees';
 import { OnlineDeliverySystem } from './onlineDelivery';
 import { ReputationSystem } from './reputation';
 import { GameManager } from './Services';
@@ -188,7 +190,7 @@ test('Phase 11: Kovai Nagar manages 6 progressive districts, competitor tracking
   gm.progression.adjustReputation(30);
 
   const city = new CityWorldSystem(gm);
-  assert.equal(city.getDistricts().length, 6);
+  assert.equal(city.getDistricts().length, 10);
   assert.equal(city.getActiveDistrict().id, 'central_market');
 
   // Cannot travel to locked College District yet
@@ -219,4 +221,132 @@ test('Phase 11: Kovai Nagar manages 6 progressive districts, competitor tracking
   assert.equal(city2.getActiveDistrict().id, 'college_district');
   assert.equal(city2.getWeather().condition, 'monsoon_drizzle');
   assert.equal(city2.isDistrictUnlocked('college_district'), true);
+});
+
+test('All 10 Kovai Nagar branches are playable, support hiring per branch, and earn net cash minus employee coolie', () => {
+  const gm = new GameManager();
+  gm.startNewGame();
+  gm.economy.credit(80000, 'Multi-Branch Empire Seed', 1, '06:00 AM', 'Other');
+  gm.progression.adjustReputation(60);
+
+  const cooking = new ChaiCookingSystem(gm);
+  const customers = new CustomerAISystem(gm, cooking);
+  const employees = new EmployeeAISystem(gm, cooking, customers);
+  const city = new CityWorldSystem(gm);
+
+  employees.setBranchSimContext(() => ({
+    getBranchMultipliers: (districtId) => {
+      const d = city.getDistricts().find((x) => x.id === districtId) ?? city.getDistricts()[0];
+      return {
+        districtName: d.name,
+        footfallMultiplier: d.footfallMultiplier,
+        priceToleranceMultiplier: d.priceToleranceMultiplier,
+        weatherMultiplier: city.getWeather().hotChaiDemandMultiplier,
+        cookSpeedMultiplier: 1.0,
+      };
+    },
+    onBranchSale: (districtId, earned) => {
+      city.recordBranchSale(earned, 4.5, districtId);
+    },
+  }));
+
+  // Unlock all remaining 5 districts and verify counter playability + branch employee hiring
+  for (const d of city.getDistricts()) {
+    if (!city.isDistrictUnlocked(d.id)) {
+      const unlock = city.unlockDistrict(d.id, 4);
+      assert.equal(unlock.ok, true, `Failed to unlock ${d.id}: ${unlock.message}`);
+    }
+    const travel = city.travelToDistrict(d.id);
+    assert.equal(travel.ok, true);
+
+    // Direct counter serve works at every branch
+    const served = city.serveCounterOrderAtBranch(d.id);
+    assert.equal(served.ok, true);
+    assert.ok(served.earned > 0);
+
+    // Hire at least 1 employee per chai shop branch (with dynamic recruit replenishment)
+    const cand = employees.getCandidates()[0];
+    assert.ok(cand, `Candidate missing for ${d.id}`);
+    const hired = employees.hireCandidate(cand.candidateId, 'FullDay', d.id);
+    assert.equal(hired.ok, true, `Failed to hire for ${d.id}: ${hired.message}`);
+    assert.equal(hired.employee?.assignedDistrictId, d.id);
+  }
+
+  // Advance ~2.5 real minutes of open shift -> outer branch staff earn well over their daily coolie
+  for (let i = 0; i < 600; i++) {
+    employees.update(0.25);
+  }
+
+  for (const d of city.getDistricts()) {
+    if (d.id === 'central_market') continue;
+    const fin = employees.getBranchFinancialSummary(d.id, city.getBranchStats(d.id).revenueEarnedHere);
+    assert.equal(fin.staffCount, 1);
+    assert.ok(fin.employeeCoolie > 0);
+    assert.ok(fin.grossRevenue > fin.employeeCoolie, `${d.name} gross ${fin.grossRevenue} should exceed coolie ${fin.employeeCoolie}`);
+    assert.equal(fin.netAfterCoolie, fin.grossRevenue - fin.employeeCoolie);
+  }
+
+  // Reassigning an employee between branches works cleanly
+  const firstOuterEmp = employees.getEmployees('college_district')[0];
+  const moveRes = employees.setEmployeeBranch(firstOuterEmp.id, 'industrial_district');
+  assert.equal(moveRes.ok, true);
+  assert.equal(employees.getEmployees('industrial_district').length, 2);
+});
+
+test('All 12 Equipment Store blueprints auto-place cleanly and apply storage, cook speed, and extra seat bonuses', () => {
+  const gm = new GameManager();
+  gm.startNewGame();
+  gm.economy.credit(60000, 'Construction Full Catalog Seed', 1, '06:00 AM', 'Other');
+  gm.progression.adjustReputation(60);
+
+  const construction = new ConstructionSystem(gm);
+  const cooking = new ChaiCookingSystem(gm);
+  const customers = new CustomerAISystem(gm, cooking);
+
+  // Expand to Premium Restaurant so all 12 blueprints and slots are unlocked
+  assert.equal(construction.expandShopTier(10).ok, true);
+  assert.equal(construction.expandShopTier(20).ok, true);
+  assert.equal(construction.expandShopTier(40).ok, true);
+
+  for (const bp of construction.getCatalog()) {
+    const spot = construction.findAutoSpot(bp.id);
+    assert.ok(spot, `findAutoSpot should find valid placement for ${bp.id}`);
+    const placed = construction.purchaseAndPlace(bp.id, spot.x, spot.z, 0);
+    assert.equal(placed.ok, true, `purchaseAndPlace failed for ${bp.id}: ${placed.message}`);
+  }
+
+  const bonuses = construction.getGameplayBonuses();
+  assert.equal(bonuses.activeEquipmentCount, 12);
+  assert.ok(bonuses.cookSpeedMultiplier > 1.3);
+  assert.ok(bonuses.storageCapacityBonus >= 35);
+  assert.equal(bonuses.extraSeats, 2);
+
+  // Inventory max capacity increases with refrigerator + storage rack
+  const baseMilkCap = gm.inventory.getEffectiveMaxCapacity('fresh_milk');
+  gm.inventory.setExtraCapacityBonus(bonuses.storageCapacityBonus);
+  assert.equal(gm.inventory.getEffectiveMaxCapacity('fresh_milk'), baseMilkCap + bonuses.storageCapacityBonus);
+
+  // Extra placed table provides additional live seats in CustomerAISystem
+  customers.setGameplayHooks(() => ({
+    customSeats: [
+      {
+        pos: { x: 2.5, z: 1.5 },
+        approachPos: { x: 2.5, z: 1.0 },
+        faceYaw: Math.PI,
+        label: 'Custom Table 1 (Seat A)',
+      },
+      {
+        pos: { x: 2.5, z: 2.5 },
+        approachPos: { x: 2.5, z: 3.0 },
+        faceYaw: 0,
+        label: 'Custom Table 1 (Seat B)',
+      },
+    ],
+  }));
+
+  for (let i = 0; i < 6; i++) {
+    const spawned = customers.spawnCustomer();
+    assert.ok(spawned, `Expected custom table capacity to support guest #${i + 1}`);
+  }
+  assert.equal(customers.isTableFull(), true);
 });

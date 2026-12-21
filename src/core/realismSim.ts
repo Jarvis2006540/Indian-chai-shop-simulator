@@ -242,9 +242,9 @@ export function computeBoilingAudioParams(
   overflowMeter: number,
   isBurnt: boolean,
 ): BoilingAudioParams {
-  const clampedFlame = clamp(flameLevel, 0, 3);
-  const burnerGain = clampedFlame > 0 ? 0.012 + clampedFlame * 0.011 : 0;
-  const burnerCutoffHz = 420 + clampedFlame * 260;
+  const burnerLit = flameLevel > 0;
+  const burnerGain = burnerLit ? 0.034 : 0;
+  const burnerCutoffHz = burnerLit ? 880 : 420;
 
   const boilFactor = isBurnt ? 0 : clamp((tempC - 74) / 26, 0, 1);
   const boilGain = boilFactor * 0.038;

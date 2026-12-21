@@ -89,6 +89,7 @@ export class InventoryService implements IInventoryService {
   private readonly definitions: readonly IngredientData[];
   private readonly stock = new Map<string, number>();
   private readonly events: EventBus<CoreEventMap>;
+  private extraCapacityBonus = 0;
 
   constructor(definitions: readonly IngredientData[], events: EventBus<CoreEventMap>) {
     this.definitions = definitions;
@@ -96,8 +97,18 @@ export class InventoryService implements IInventoryService {
     this.resetToInitial();
   }
 
+  public setExtraCapacityBonus(bonus: number): void {
+    this.extraCapacityBonus = Math.max(0, Math.round(bonus));
+  }
+
+  public getEffectiveMaxCapacity(ingredientId: string): number {
+    const def = this.definitions.find((d) => d.id === ingredientId);
+    return def ? def.maxCapacity + this.extraCapacityBonus : 20 + this.extraCapacityBonus;
+  }
+
   public resetToInitial(): void {
     this.stock.clear();
+    this.extraCapacityBonus = 0;
     for (const def of this.definitions) {
       this.stock.set(def.id, def.initialStock);
     }
@@ -108,7 +119,7 @@ export class InventoryService implements IInventoryService {
       const raw = map[def.id];
       const clamped =
         typeof raw === 'number' && Number.isFinite(raw)
-          ? Math.max(0, Math.min(def.maxCapacity, raw))
+          ? Math.max(0, Math.min(def.maxCapacity + this.extraCapacityBonus, raw))
           : def.initialStock;
       this.stock.set(def.id, clamped);
     }
@@ -149,7 +160,7 @@ export class InventoryService implements IInventoryService {
     if (!def) return 0;
 
     const current = this.getStock(ingredientId);
-    const next = Math.min(def.maxCapacity, current + amount);
+    const next = Math.min(def.maxCapacity + this.extraCapacityBonus, current + amount);
     const added = next - current;
     if (added > 0) {
       this.stock.set(ingredientId, next);
@@ -516,8 +527,8 @@ export class EconomyService implements IEconomyService {
       this.pendingElectricityAccrual += dt * elecRate;
     }
     if (usage.stoveFlameLevel > 0) {
-      // LPG Gas burns proportional to flame level (1=Low, 2=Med, 3=High)
-      const gasRate = 0.22 * usage.stoveFlameLevel;
+      // Single default flame LPG Gas meter accrual
+      const gasRate = 0.35;
       this.pendingGasAccrual += dt * gasRate;
     }
   }
@@ -1136,6 +1147,8 @@ export class GameManager {
   private lastDaySummary: DaySummarySnapshot | null = null;
   private lastLoadedSaveData: GameSaveData | null = null;
   private payrollProvider: (() => { totalWages: number; activeCount: number }) | null = null;
+  private sleepToCompleteDayEnabled = false;
+  private shopClosedForNight = false;
 
   constructor(options?: {
     config?: ShopConfig;
@@ -1155,6 +1168,42 @@ export class GameManager {
     this.economy = new EconomyService(this.config, this.events);
     this.progression = new ProgressionService(this.recipes, this.events);
     this.saveManager = new SaveManager(options?.storage);
+  }
+
+  public enableSleepToCompleteDay(enabled = true): void {
+    this.sleepToCompleteDayEnabled = enabled;
+  }
+
+  public isShopClosedForNight(): boolean {
+    return this.shopClosedForNight;
+  }
+
+  public completeShopShiftForNight(): void {
+    if (this.shopClosedForNight) return;
+    this.shopClosedForNight = true;
+    const snap = this.time.getSnapshot();
+    this.events.publish('shopClosingForNight', { day: snap.day, closedForNight: true });
+    this.events.publish('notification', {
+      message: `Shop shift complete! Walk home to #10 Kovai Chai House and sleep in your bed [E] to finish Day ${snap.day}.`,
+      tone: 'info',
+    });
+  }
+
+  public sleepInHomeBed(): { ok: boolean; message: string; summary?: DaySummarySnapshot } {
+    const canSleep = this.shopClosedForNight || this.time.getSnapshot().minuteOfDay >= 19 * 60;
+    if (!canSleep) {
+      return {
+        ok: false,
+        message: 'Shop shift is still open! Serve customers or finish your shift via Shift Clock before sleeping.',
+      };
+    }
+    this.shopClosedForNight = false;
+    const summary = this.endDay();
+    return {
+      ok: true,
+      message: `Good night! Day ${summary.day} settled cleanly.`,
+      summary,
+    };
   }
 
   public setPayrollProvider(provider: (() => { totalWages: number; activeCount: number }) | null): void {
@@ -1190,6 +1239,7 @@ export class GameManager {
       eq.efficiencyMultiplier = 1.0;
     });
     this.lastDaySummary = null;
+    this.shopClosedForNight = false;
     this.setState('Playing');
     this.events.publish('timeTick', this.time.getSnapshot());
   }
@@ -1235,7 +1285,11 @@ export class GameManager {
       this.events.publish('timeTick', this.time.getSnapshot());
     }
     if (result.reachedClosingTime) {
-      this.endDay();
+      if (this.sleepToCompleteDayEnabled) {
+        this.completeShopShiftForNight();
+      } else {
+        this.endDay();
+      }
     }
   }
 
@@ -1244,7 +1298,7 @@ export class GameManager {
     if (!def) return { ok: false, message: 'Unknown ingredient definition.' };
 
     const current = this.inventory.getStock(ingredientId);
-    const spaceLeft = def.maxCapacity - current;
+    const spaceLeft = this.inventory.getEffectiveMaxCapacity(def.id) - current;
     if (spaceLeft <= 0) {
       return { ok: false, message: `${def.displayName} jar is already at max capacity.` };
     }
@@ -1352,6 +1406,7 @@ export class GameManager {
       transactionsCount: this.economy.getRecentTransactions().filter((t) => t.day === clock.day).length,
     };
     this.lastDaySummary = summary;
+    this.shopClosedForNight = false;
     this.setState('GameOver');
     this.events.publish('dayEnded', summary);
     return summary;
@@ -1362,12 +1417,14 @@ export class GameManager {
       this.startNewGame();
       return;
     }
+    this.shopClosedForNight = false;
     this.time.startNextDay();
     this.economy.markNewDayOpening();
     this.progression.resetDailyCounters();
     this.lastDaySummary = null;
     this.setState('Playing');
     const snap = this.time.getSnapshot();
+    this.events.publish('shopClosingForNight', { day: snap.day, closedForNight: false });
     this.events.publish('dayChanged', { day: snap.day });
     this.events.publish('timeTick', snap);
   }

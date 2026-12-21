@@ -324,6 +324,7 @@ export interface CoreEventMap {
   economyChanged: { balance: number; delta: number; label: string };
   progressionChanged: ProgressionSnapshot;
   dayEnded: DaySummarySnapshot;
+  shopClosingForNight: { day: number; closedForNight: boolean };
   gameSaved: { savedAtIso: string };
   notification: { message: string; tone: 'info' | 'success' | 'warning' };
 }

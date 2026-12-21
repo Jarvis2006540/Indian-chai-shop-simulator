@@ -9,10 +9,8 @@ import {
   type ArticulatedHumanInstance,
 } from './articulatedHumanRig';
 import {
-  animateRealCharacter,
   type CharacterModelKey,
   type RealAssetLibrary,
-  type RealCharacterInstance,
 } from './assetLoader';
 
 import {
@@ -28,8 +26,6 @@ interface AmbientPedestrianVisual {
   root: THREE.Group;
   articulatedChar: ArticulatedHumanInstance;
   coimbatoreChar: CoimbatoreRigInstance | null;
-  realChar: RealCharacterInstance | null;
-  mixamoRequested: boolean;
   shadowMesh: THREE.Mesh;
   proxyMesh: THREE.Mesh;
 }
@@ -88,13 +84,12 @@ export class AmbientPedestrianVisuals {
     const dt = this.lastSyncTSec < 0 ? 0.016 : Math.min(0.05, Math.max(0, tSec - this.lastSyncTSec));
     this.lastSyncTSec = tSec;
 
-    // Sort nearest first so Mixamo hero budget goes strictly to closest visible pedestrians
+    // Sort nearest first so shadow & Coimbatore detail stays crisp on closest visible pedestrians
     const sorted = pedestrians.slice().sort((a, b) => a.distanceToPlayer - b.distanceToPlayer);
-    let mixamoUsed = 0;
 
     const isPotato = qualityProfile.tier === 'potato';
-    const maxPedestrians = isPotato ? Math.min(5, qualityProfile.maxPedestrians) : qualityProfile.maxPedestrians;
-    const maxDist = isPotato ? Math.min(30, qualityProfile.viewDistance) : qualityProfile.viewDistance;
+    const maxPedestrians = qualityProfile.maxPedestrians;
+    const maxDist = isPotato ? Math.max(65, qualityProfile.viewDistance * 0.55) : qualityProfile.viewDistance;
 
     for (let i = 0; i < sorted.length; i++) {
       const p = sorted[i];
@@ -110,16 +105,7 @@ export class AmbientPedestrianVisuals {
         this.parent.add(visual.root);
       }
 
-      const allowMixamo =
-        qualityProfile.useMixamoCharacterGlbs &&
-        mixamoUsed < qualityProfile.maxHeroMixamoPedestrians &&
-        p.lodLevel === 0;
-
-      if (allowMixamo) {
-        mixamoUsed++;
-      }
-
-      this.updateVisual(visual, p, tSec, dt, allowMixamo, qualityProfile, playerX, playerZ);
+      this.updateVisual(visual, p, tSec, dt, qualityProfile, playerX, playerZ);
     }
 
     for (const [id, visual] of this.visuals.entries()) {
@@ -164,8 +150,6 @@ export class AmbientPedestrianVisuals {
       root,
       articulatedChar,
       coimbatoreChar: null,
-      realChar: null,
-      mixamoRequested: false,
       shadowMesh: shadow,
       proxyMesh,
     };
@@ -176,27 +160,11 @@ export class AmbientPedestrianVisuals {
     p: AmbientPedestrianSnapshot,
     tSec: number,
     dt: number,
-    allowMixamo: boolean,
     qualityProfile: QualityProfile,
     _playerX: number,
     _playerZ: number,
   ): void {
-    if (allowMixamo && this.assets && !visual.realChar) {
-      if (!visual.mixamoRequested) {
-        visual.mixamoRequested = true;
-        this.assets.loadModel(visual.modelKey);
-      }
-      if (this.assets.isLoaded(visual.modelKey)) {
-        const real = this.assets.instantiateCharacter(visual.modelKey, 1.72, qualityProfile.shadowsEnabled);
-        if (real) {
-          visual.realChar = real;
-          visual.root.add(real.root);
-        }
-      }
-    }
-
-    const useReal = allowMixamo && visual.realChar !== null;
-    if (!useReal && !visual.coimbatoreChar && p.lodLevel <= 1) {
+    if (!visual.coimbatoreChar && p.lodLevel <= 1) {
       const kovai = tryInstantiateCoimbatoreHuman(visual.coimbatoreUrl, {
         targetHeight: 1.68,
         castShadow: qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato' && p.lodLevel === 0,
@@ -206,14 +174,16 @@ export class AmbientPedestrianVisuals {
         visual.root.add(kovai.root);
       }
     }
-    const useKovai = !useReal && visual.coimbatoreChar !== null;
-    if (visual.realChar) {
-      visual.realChar.root.visible = useReal;
-    }
+    const useKovai = visual.coimbatoreChar !== null;
     if (visual.coimbatoreChar) {
       visual.coimbatoreChar.root.visible = useKovai;
+      if (useKovai) {
+        visual.coimbatoreChar.setCastShadow(
+          qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato' && p.lodLevel === 0,
+        );
+      }
     }
-    visual.articulatedChar.root.visible = !useReal && !useKovai;
+    visual.articulatedChar.root.visible = !useKovai;
     visual.articulatedChar.castShadow(
       qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato' && p.lodLevel === 0,
     );
@@ -226,18 +196,7 @@ export class AmbientPedestrianVisuals {
     const isWaiting = p.state === 'waiting';
     const isIdle = p.state === 'idle';
 
-    if (useReal && visual.realChar) {
-      animateRealCharacter(visual.realChar, {
-        isMoving,
-        walkCycle: p.walkCycle,
-        tSec,
-        holdingCup: false,
-        sipping: false,
-        impatient: isWaiting,
-        workingAction: isWaiting || isIdle ? 'idle' : undefined,
-        seed: p.seed,
-      });
-    } else if (useKovai && visual.coimbatoreChar) {
+    if (useKovai && visual.coimbatoreChar) {
       visual.coimbatoreChar.play(isMoving ? 'Walk' : isIdle ? 'Talk' : 'Idle', 0.26);
       visual.coimbatoreChar.update(dt);
     } else {
@@ -260,9 +219,6 @@ export class AmbientPedestrianVisuals {
 
   private disposeVisual(visual: AmbientPedestrianVisual): void {
     visual.coimbatoreChar?.dispose();
-    if (visual.realChar) {
-      for (const m of visual.realChar.materials) m.dispose();
-    }
   }
 
   public dispose(): void {

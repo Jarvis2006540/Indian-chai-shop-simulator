@@ -71,8 +71,9 @@ function stripStaticDecoyNodes(shellRoot: THREE.Object3D): void {
     // 1. Strip baked static mannequin humans + their ground shadow disks (never touch wide furniture/floors)
     if (_filterBox.max.y < 2.25 && _filterSize.x < 1.15 && _filterSize.z < 1.15) {
       let isMannequin = false;
+      const matchRadius = _filterSize.y < 0.12 ? 0.85 : 0.65;
       for (const [mx, mz] of BAKED_MANNEQUIN_CENTERS) {
-        if (Math.hypot(_filterCenter.x - mx, _filterCenter.z - mz) < 0.65) {
+        if (Math.hypot(_filterCenter.x - mx, _filterCenter.z - mz) < matchRadius) {
           isMannequin = true;
           break;
         }
@@ -362,11 +363,29 @@ export function buildFlagshipExpansion(ctx: ChaiAddaShellContext): ChaiAddaShell
   root.add(rearLane);
 
   const wallMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xbda588, roughness: 0.9 }));
-  const rearWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(58, 2.2, 0.28)), wallMat);
-  rearWall.position.set(0, 0.95, -13.2);
-  const rearCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(58.2, 0.14, 0.36)), terracottaMat);
-  rearCap.position.set(0, 2.1, -13.2);
-  root.add(rearWall, rearCap);
+  // Segmented rear compound wall with open backyard gate behind Chai Adda (-2..2) and side alleys (-13..-9.8, 10.2..13)
+  for (const [segMinX, segMaxX] of [
+    [-29, -13],
+    [-9.8, -2],
+    [2, 10.2],
+    [13, 29],
+  ] as const) {
+    const segW = segMaxX - segMinX;
+    const segCx = (segMinX + segMaxX) * 0.5;
+    const segWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(segW, 2.2, 0.28)), wallMat);
+    segWall.position.set(segCx, 0.95, -13.2);
+    const segCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(segW + 0.16, 0.14, 0.36)), terracottaMat);
+    segCap.position.set(segCx, 2.1, -13.2);
+    root.add(segWall, segCap);
+    colliders.push({ minX: segMinX, maxX: segMaxX, minZ: -13.4, maxZ: -13.0 });
+  }
+  for (const px of [-2.05, 2.05]) {
+    const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 2.55, 0.42)), wallMat);
+    post.position.set(px, 1.15, -13.2);
+    const postCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.52, 0.18, 0.52)), terracottaMat);
+    postCap.position.set(px, 2.5, -13.2);
+    root.add(post, postCap);
+  }
 
   // Exact structural & furniture colliders matching chai-adda-shop.glb (at 0, -0.02, -0.65)
   colliders.push(

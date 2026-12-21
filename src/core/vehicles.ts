@@ -279,35 +279,35 @@ export interface TrafficPoint {
   z: number;
 }
 
-// Connected closed traffic loops matching CITY_ROADS lanes and both Kovai Canal Bridges
+// Connected Left-Hand-Traffic (LHT) loops matching CITY_ROADS lanes with zero opposing-lane overlap
 const TRAFFIC_LOOPS: readonly (readonly TrafficPoint[])[] = [
-  // Loop 0 (Inner/Eastbound Grand Ave z=8.45 -> Transport East Ave x=129.55 -> South College Rd z=55.55 -> RS Puram West x=-44.45)
+  // Loop 0 (Clockwise Central-East Ring: Grand Ave Eastbound z=8.25 -> Transport East Southbound x=129.75 -> South College Westbound z=55.75 -> RS Puram Northbound x=-47.75)
   [
-    { x: -44.45, z: 8.45 },
-    { x: 129.55, z: 8.45 },
-    { x: 129.55, z: 55.55 },
-    { x: -44.45, z: 55.55 },
+    { x: -47.75, z: 8.25 },
+    { x: 129.75, z: 8.25 },
+    { x: 129.75, z: 55.75 },
+    { x: -47.75, z: 55.75 },
   ],
-  // Loop 1 (Clockwise ring: RS Puram Southbound x=-47.55 -> South College Rd z=52.45 -> Downtown Northbound x=95.55 -> Grand Ave Westbound z=11.45)
+  // Loop 1 (Counter-Clockwise Inner Ring: RS Puram Southbound x=-44.25 -> South College Eastbound z=52.25 -> Downtown Northbound x=92.25 -> Grand Ave Westbound z=11.75)
   [
-    { x: -47.55, z: 11.45 },
-    { x: -47.55, z: 52.45 },
-    { x: 95.55, z: 52.45 },
-    { x: 95.55, z: 11.45 },
+    { x: -44.25, z: 11.75 },
+    { x: -44.25, z: 52.25 },
+    { x: 92.25, z: 52.25 },
+    { x: 92.25, z: 11.75 },
   ],
-  // Loop 2 (West Industrial Loop: Far West Ave x=-162.45 -> South College Rd z=55.55 -> RS Puram Ave x=-47.55 -> Outer North West z=-100.45)
+  // Loop 2 (Clockwise West Industrial Loop: Outer North Eastbound z=-103.75 -> RS Puram Southbound x=-44.25 -> South College Westbound z=55.75 -> Far West Northbound x=-165.75)
   [
-    { x: -162.45, z: -100.45 },
-    { x: -162.45, z: 55.55 },
-    { x: -47.55, z: 55.55 },
-    { x: -47.55, z: -100.45 },
+    { x: -165.75, z: -103.75 },
+    { x: -44.25, z: -103.75 },
+    { x: -44.25, z: 55.75 },
+    { x: -165.75, z: 55.75 },
   ],
-  // Loop 3 (East IT & Transport Loop: Downtown Ave x=95.55 -> Outer South East z=112.45 -> Far East Ave x=175.55 -> Outer North East z=-100.45)
+  // Loop 3 (Clockwise East IT & Transport Loop: Outer North Eastbound z=-103.75 -> Far East Southbound x=175.75 -> Outer South Westbound z=115.75 -> Downtown Northbound x=92.25)
   [
-    { x: 95.55, z: -100.45 },
-    { x: 95.55, z: 112.45 },
-    { x: 175.55, z: 112.45 },
-    { x: 175.55, z: -100.45 },
+    { x: 92.25, z: -103.75 },
+    { x: 175.75, z: -103.75 },
+    { x: 175.75, z: 115.75 },
+    { x: 92.25, z: 115.75 },
   ],
 ];
 
@@ -392,7 +392,7 @@ export class DrivableVehicleSystem {
         label: 'TVS XL 100 (TN 38 CC 8634)',
         kind: 'tvs_xl100',
         x: -12.6,
-        z: 6.05,
+        z: 5.45,
         yaw: Math.PI / 2,
         colorHex: 0x2a668a,
       },
@@ -401,7 +401,7 @@ export class DrivableVehicleSystem {
         label: 'Auto Rickshaw (TN 38 AZ 5192)',
         kind: 'auto_rickshaw',
         x: -18.2,
-        z: 6.1,
+        z: 5.45,
         yaw: Math.PI / 2,
         colorHex: 0xefb422,
       },
@@ -410,7 +410,7 @@ export class DrivableVehicleSystem {
         label: 'Goods 3-Wheeler (TN 38 BL 7412)',
         kind: 'cargo_auto',
         x: -24.8,
-        z: 6.1,
+        z: 5.45,
         yaw: Math.PI / 2,
         colorHex: 0xdca11d,
       },
@@ -418,8 +418,8 @@ export class DrivableVehicleSystem {
         id: 'veh_dairy_omni_van',
         label: 'Maruti Omni Van (TN 38 AK 2105)',
         kind: 'omni_van',
-        x: 12.6,
-        z: 6.05,
+        x: 20.8,
+        z: 5.45,
         yaw: -Math.PI / 2,
         colorHex: 0xdbe2e8,
       },
@@ -427,8 +427,8 @@ export class DrivableVehicleSystem {
         id: 'veh_canal_bolero_pikup',
         label: 'Mahindra Bolero Pik-Up (TN 38 CF 6720)',
         kind: 'bolero_pikup',
-        x: 24.5,
-        z: 6.05,
+        x: 26.2,
+        z: 5.45,
         yaw: -Math.PI / 2,
         colorHex: 0xc9d2da,
       },
@@ -437,7 +437,7 @@ export class DrivableVehicleSystem {
         label: 'Ashok Leyland Lorry (TN 38)',
         kind: 'ashok_leyland_lorry',
         x: -82.5,
-        z: 6.0,
+        z: 5.25,
         yaw: Math.PI / 2,
         colorHex: 0xd17e2a,
       },
@@ -446,7 +446,7 @@ export class DrivableVehicleSystem {
         label: 'Coimbatore Town Bus (TN 38 AB 4022)',
         kind: 'town_bus',
         x: -58.5,
-        z: 14.0,
+        z: 14.75,
         yaw: Math.PI / 2,
         colorHex: 0x25725a,
       },
@@ -455,7 +455,7 @@ export class DrivableVehicleSystem {
         label: 'Tata Ace (TN 38 BM 1845)',
         kind: 'tata_ace',
         x: 103.5,
-        z: 13.8,
+        z: 14.55,
         yaw: -Math.PI / 2,
         colorHex: 0x396b88,
       },
@@ -464,7 +464,7 @@ export class DrivableVehicleSystem {
         label: 'Downtown Auto Rickshaw (TN 38 AZ 5192)',
         kind: 'auto_rickshaw',
         x: 99.5,
-        z: 6.15,
+        z: 5.45,
         yaw: -Math.PI / 2,
         colorHex: 0xefb422,
       },
@@ -473,7 +473,7 @@ export class DrivableVehicleSystem {
         label: 'City Center TVS XL 100 (TN 38 CC 8634)',
         kind: 'tvs_xl100',
         x: 107.2,
-        z: 13.8,
+        z: 14.55,
         yaw: Math.PI,
         colorHex: 0x2b7566,
       },
@@ -529,7 +529,7 @@ export class DrivableVehicleSystem {
         routeIdx: 0,
         targetWp: 1,
         x: -22,
-        z: 8.45,
+        z: 8.25,
         speed: 5.0,
         driver: 'man_kurta',
         colorHex: 0xefb422,
@@ -540,9 +540,9 @@ export class DrivableVehicleSystem {
         kind: 'tvs_xl100',
         routeIdx: 0,
         targetWp: 1,
-        x: 12,
-        z: 8.45,
-        speed: 5.8,
+        x: 16,
+        z: 8.25,
+        speed: 5.6,
         driver: 'man_sunglasses',
         colorHex: 0x2d698f,
       },
@@ -552,8 +552,8 @@ export class DrivableVehicleSystem {
         kind: 'tata_ace',
         routeIdx: 0,
         targetWp: 1,
-        x: -36,
-        z: 8.45,
+        x: -38,
+        z: 8.25,
         speed: 4.8,
         driver: 'man_shaven',
         colorHex: 0xd17e2a,
@@ -564,9 +564,9 @@ export class DrivableVehicleSystem {
         kind: 'cargo_auto',
         routeIdx: 0,
         targetWp: 1,
-        x: -4,
-        z: 8.45,
-        speed: 4.6,
+        x: -3,
+        z: 8.25,
+        speed: 4.8,
         driver: 'teenager',
         colorHex: 0x2f6b4e,
       },
@@ -577,7 +577,7 @@ export class DrivableVehicleSystem {
         routeIdx: 1,
         targetWp: 0,
         x: 56,
-        z: 11.45,
+        z: 11.75,
         speed: 4.6,
         driver: 'man_kurta_2',
         colorHex: 0x1e6b54,
@@ -588,8 +588,8 @@ export class DrivableVehicleSystem {
         kind: 'auto_rickshaw',
         routeIdx: 1,
         targetWp: 0,
-        x: 20,
-        z: 11.45,
+        x: 14,
+        z: 11.75,
         speed: 5.1,
         driver: 'man_casual',
         colorHex: 0xefb422,
@@ -601,8 +601,8 @@ export class DrivableVehicleSystem {
         routeIdx: 1,
         targetWp: 2,
         x: 10,
-        z: 52.45,
-        speed: 6.2,
+        z: 52.25,
+        speed: 6.0,
         driver: 'office_woman',
         colorHex: 0xdbe2e8,
       },
@@ -612,9 +612,9 @@ export class DrivableVehicleSystem {
         kind: 'bolero_pikup',
         routeIdx: 0,
         targetWp: 2,
-        x: 129.55,
+        x: 129.75,
         z: 28,
-        speed: 5.6,
+        speed: 5.4,
         driver: 'man_dhoti',
         colorHex: 0xc9d2da,
       },
@@ -624,7 +624,7 @@ export class DrivableVehicleSystem {
         kind: 'ashok_leyland_lorry',
         routeIdx: 1,
         targetWp: 1,
-        x: -47.55,
+        x: -44.25,
         z: 32,
         speed: 4.5,
         driver: 'man_kurta',
@@ -636,8 +636,8 @@ export class DrivableVehicleSystem {
         kind: 'bolero_pikup',
         routeIdx: 2,
         targetWp: 1,
-        x: -162.45,
-        z: -24,
+        x: -105,
+        z: -103.75,
         speed: 5.4,
         driver: 'man_shaven',
         colorHex: 0xc9d2da,
@@ -647,9 +647,9 @@ export class DrivableVehicleSystem {
         label: 'Ashok Leyland Lorry West (TN 38)',
         kind: 'ashok_leyland_lorry',
         routeIdx: 2,
-        targetWp: 3,
-        x: -47.55,
-        z: -62,
+        targetWp: 2,
+        x: -44.25,
+        z: -56,
         speed: 4.6,
         driver: 'man_dhoti',
         colorHex: 0xd17e2a,
@@ -659,9 +659,9 @@ export class DrivableVehicleSystem {
         label: 'Maruti Omni Van East (TN 38 AK 2105)',
         kind: 'omni_van',
         routeIdx: 3,
-        targetWp: 2,
+        targetWp: 1,
         x: 136,
-        z: 112.45,
+        z: -103.75,
         speed: 6.0,
         driver: 'office_woman',
         colorHex: 0xdbe2e8,
@@ -671,9 +671,9 @@ export class DrivableVehicleSystem {
         label: 'Coimbatore Town Bus East (TN 38 AB 4022)',
         kind: 'town_bus',
         routeIdx: 3,
-        targetWp: 0,
-        x: 175.55,
-        z: -20,
+        targetWp: 2,
+        x: 175.75,
+        z: 18,
         speed: 4.8,
         driver: 'man_kurta_2',
         colorHex: 0x1e6b54,
@@ -941,19 +941,29 @@ export class DrivableVehicleSystem {
       }
     }
 
-    // 3. Lead-Vehicle Following / Safe Braking Gap (only yield to vehicles blocking this driving lane)
+    // 3. Lead-Vehicle Following / Safe Bumper-to-Bumper Gap (sized by real half-lengths)
     if (desired > 0) {
+      const myExt = VEHICLE_HALF_EXTENTS[v.kind];
       for (const other of this.vehicles.values()) {
         if (other.id === v.id) continue;
+        const otherExt = VEHICLE_HALF_EXTENTS[other.kind];
         const dx = other.x - v.x;
         const dz = other.z - v.z;
         const along = dx * fwdX + dz * fwdZ;
-        const minGap = v.radius + other.radius + 4.8;
+        const minGap = myExt.hl + otherExt.hl + 4.2;
         if (along > 0.2 && along < minGap) {
           const lateral = Math.abs(dx * -fwdZ + dz * fwdX);
-          const laneTol = other.isTraffic || other.occupiedByPlayer
-            ? Math.min(2.05, (v.radius + other.radius) * 0.72)
-            : 1.35;
+          const otherFwdX = Math.sin(other.yaw);
+          const otherFwdZ = Math.cos(other.yaw);
+          const dirDot = fwdX * otherFwdX + fwdZ * otherFwdZ;
+          // Ignore opposing vehicles passing safely in the opposite LHT lane
+          if (dirDot < -0.5 && lateral > myExt.hw + otherExt.hw + 0.35) {
+            continue;
+          }
+          const laneTol =
+            other.isTraffic || other.occupiedByPlayer
+              ? myExt.hw + otherExt.hw + 0.25
+              : myExt.hw + otherExt.hw + 0.08;
           if (lateral < laneTol) {
             desired = 0;
             break;
@@ -1072,15 +1082,26 @@ export class DrivableVehicleSystem {
         const dz = targetPt.z - v.z;
         const distToPt = Math.hypot(dx, dz);
 
-        if (distToPt < 2.2) {
+        if (distToPt < 1.8) {
           v.trafficTargetWaypointIdx = (v.trafficTargetWaypointIdx + 1) % route.length;
         }
 
         const nextPt = route[v.trafficTargetWaypointIdx % route.length];
-        const tdx = nextPt.x - v.x;
-        const tdz = nextPt.z - v.z;
-        const targetYaw = Math.atan2(tdx, tdz);
-        v.yaw = lerpAngle(v.yaw, targetYaw, 5.5 * stepDt);
+        const prevPt = route[(v.trafficTargetWaypointIdx + route.length - 1) % route.length];
+        const segDx = nextPt.x - prevPt.x;
+        const segDz = nextPt.z - prevPt.z;
+        const segLen = Math.hypot(segDx, segDz) || 1;
+        const segDirX = segDx / segLen;
+        const segDirZ = segDz / segLen;
+        // Blend straight-ahead along lane + slight pull back toward segment centerline (keeps buses out of opposite lane)
+        const relX = v.x - prevPt.x;
+        const relZ = v.z - prevPt.z;
+        const proj = Math.max(0, Math.min(segLen, relX * segDirX + relZ * segDirZ));
+        const aimAhead = Math.min(segLen, proj + 7.5);
+        const aimX = prevPt.x + segDirX * aimAhead;
+        const aimZ = prevPt.z + segDirZ * aimAhead;
+        const targetYaw = Math.atan2(aimX - v.x, aimZ - v.z);
+        v.yaw = lerpAngle(v.yaw, targetYaw, 8.5 * stepDt);
 
         const fwdX = Math.sin(v.yaw);
         const fwdZ = Math.cos(v.yaw);
@@ -1092,7 +1113,7 @@ export class DrivableVehicleSystem {
           collision.pedestrians,
         );
 
-        const rate = desiredSpeed < v.speed ? 14.0 : 5.5;
+        const rate = desiredSpeed < v.speed ? 16.0 : 5.5;
         if (desiredSpeed < v.speed - 0.1) {
           v.speed = Math.max(desiredSpeed, v.speed - rate * stepDt);
           v.brakeLightOn = true;

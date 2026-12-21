@@ -91,7 +91,6 @@ test('Pricing Management directly alters real customer payments & order ticket p
   cooking.setVesselOnStove(true);
   cooking.setFlameLevel(2);
   for (let i = 0; i < 60; i++) cooking.update(0.2);
-  cooking.setStrainerPlaced(true);
 
   const poured = cooking.pourFromVesselIntoCup(true);
   assert.equal(poured.ok, true);

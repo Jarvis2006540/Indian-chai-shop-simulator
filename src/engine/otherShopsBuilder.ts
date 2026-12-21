@@ -13,10 +13,8 @@ import {
   type ArticulatedHumanInstance,
 } from './articulatedHumanRig';
 import {
-  animateRealCharacter,
   type CharacterModelKey,
   type RealAssetLibrary,
-  type RealCharacterInstance,
 } from './assetLoader';
 import { mergeStaticMeshesWithVertexColors } from './meshBatcher';
 import type { ColliderBox } from './shopBuilder';
@@ -41,8 +39,6 @@ interface OwnerVisual {
   root: THREE.Group;
   articulatedChar: ArticulatedHumanInstance;
   coimbatoreChar: CoimbatoreRigInstance | null;
-  realChar: RealCharacterInstance | null;
-  mixamoRequested: boolean;
   proxyMesh: THREE.Mesh;
   ringMesh: THREE.Mesh;
   signTex: THREE.CanvasTexture;
@@ -56,7 +52,6 @@ interface ResidentVisual {
   root: THREE.Group;
   articulatedChar: ArticulatedHumanInstance;
   coimbatoreChar: CoimbatoreRigInstance | null;
-  realChar: RealCharacterInstance | null;
   parcelMesh: THREE.Mesh;
 }
 
@@ -667,8 +662,6 @@ export class OtherShopsVisuals {
       root: ownerRoot,
       articulatedChar,
       coimbatoreChar: null,
-      realChar: null,
-      mixamoRequested: false,
       proxyMesh: proxy,
       ringMesh: ring,
       signTex,
@@ -692,7 +685,7 @@ export class OtherShopsVisuals {
     // 1. Update Shop visibility, proximity interior streaming, doors & Owner animations
     for (const [shopId, vis] of this.owners.entries()) {
       const st = sys.getShopState(shopId);
-      const shopRange = qualityProfile.tier === 'potato' ? Math.min(36, qualityProfile.viewDistance) : qualityProfile.viewDistance + 12;
+      const shopRange = Math.max(120, qualityProfile.viewDistance + 12);
       const nearView = isInProximityRange(
         playerX,
         playerZ,
@@ -746,20 +739,7 @@ export class OtherShopsVisuals {
       vis.ringMesh.visible = isFocused;
       (vis.ringMesh.material as THREE.MeshBasicMaterial).opacity = isFocused ? 0.75 : 0;
 
-      // Lazy Mixamo upgrade only when enabled by quality preset and player is within view
-      if (qualityProfile.useMixamoCharacterGlbs && !vis.mixamoRequested && nearInterior) {
-        vis.mixamoRequested = true;
-        this.whenReady(vis.shopDef.ownerModel, () => {
-          const charInst = this.assets.instantiateCharacter(vis.shopDef.ownerModel, 1.72, true);
-          if (charInst) {
-            vis.realChar = charInst;
-            vis.root.add(charInst.root);
-          }
-        });
-      }
-
-      const useReal = qualityProfile.useMixamoCharacterGlbs && vis.realChar !== null;
-      if (!useReal && !vis.coimbatoreChar && nearInterior) {
+      if (!vis.coimbatoreChar && nearInterior) {
         const kovai = tryInstantiateCoimbatoreHuman(
           pickCoimbatoreCharacterUrl(vis.shopDef.ownerModel),
           { targetHeight: 1.72, castShadow: qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato' },
@@ -769,14 +749,14 @@ export class OtherShopsVisuals {
           vis.root.add(kovai.root);
         }
       }
-      const useKovai = !useReal && vis.coimbatoreChar !== null;
-      if (vis.realChar) {
-        vis.realChar.root.visible = useReal;
-      }
+      const useKovai = vis.coimbatoreChar !== null;
       if (vis.coimbatoreChar) {
         vis.coimbatoreChar.root.visible = useKovai;
+        if (useKovai) {
+          vis.coimbatoreChar.setCastShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
+        }
       }
-      vis.articulatedChar.root.visible = !useReal && !useKovai;
+      vis.articulatedChar.root.visible = !useKovai;
 
       // Owner turns politely toward nearby player or visitor
       const distPlayer = Math.hypot(playerX - vis.shopDef.ownerX, playerZ - vis.shopDef.ownerZ);
@@ -787,17 +767,7 @@ export class OtherShopsVisuals {
       }
       vis.root.rotation.y += (targetYaw - vis.root.rotation.y) * 0.08;
 
-      if (useReal && vis.realChar) {
-        animateRealCharacter(vis.realChar, {
-          isMoving: false,
-          walkCycle: 0,
-          tSec,
-          holdingCup: false,
-          sipping: false,
-          workingAction: st?.ownerAction ?? 'idle',
-          seed: vis.shopDef.centerX,
-        });
-      } else if (useKovai && vis.coimbatoreChar) {
+      if (useKovai && vis.coimbatoreChar) {
         vis.coimbatoreChar.play(distPlayer < 4.5 ? 'Wave' : 'Idle', 0.28);
         vis.coimbatoreChar.update(dt);
       } else {
@@ -839,7 +809,6 @@ export class OtherShopsVisuals {
           root,
           articulatedChar,
           coimbatoreChar: null,
-          realChar: null,
           parcelMesh: parcel,
         };
         this.residents.set(res.id, rv);
@@ -850,21 +819,7 @@ export class OtherShopsVisuals {
       rv.root.visible = visible;
       if (!visible) continue;
 
-      if (
-        qualityProfile.useMixamoCharacterGlbs &&
-        !rv.realChar &&
-        dist < 36 &&
-        this.assets.isLoaded(rv.modelKey)
-      ) {
-        const inst = this.assets.instantiateCharacter(rv.modelKey, 1.7, true);
-        if (inst) {
-          rv.realChar = inst;
-          rv.root.add(inst.root);
-        }
-      }
-
-      const useReal = qualityProfile.useMixamoCharacterGlbs && rv.realChar !== null && dist < 38;
-      if (!useReal && !rv.coimbatoreChar && dist < 40) {
+      if (!rv.coimbatoreChar && dist < 40) {
         const kovai = tryInstantiateCoimbatoreHuman(rv.coimbatoreUrl, {
           targetHeight: 1.7,
           castShadow: qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato',
@@ -874,14 +829,14 @@ export class OtherShopsVisuals {
           rv.root.add(kovai.root);
         }
       }
-      const useKovai = !useReal && rv.coimbatoreChar !== null;
-      if (rv.realChar) {
-        rv.realChar.root.visible = useReal;
-      }
+      const useKovai = rv.coimbatoreChar !== null;
       if (rv.coimbatoreChar) {
         rv.coimbatoreChar.root.visible = useKovai;
+        if (useKovai) {
+          rv.coimbatoreChar.setCastShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
+        }
       }
-      rv.articulatedChar.root.visible = !useReal && !useKovai;
+      rv.articulatedChar.root.visible = !useKovai;
       rv.articulatedChar.castShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
 
       const groundY = sampleCityGroundElevation(res.x, res.z);
@@ -891,17 +846,7 @@ export class OtherShopsVisuals {
 
       const isResidentWalking =
         res.state === 'Walking' || res.state === 'Entering' || res.state === 'Exiting';
-      if (useReal && rv.realChar) {
-        animateRealCharacter(rv.realChar, {
-          isMoving: isResidentWalking,
-          walkCycle: res.walkCycle,
-          tSec,
-          holdingCup: false,
-          sipping: false,
-          workingAction: res.state === 'Shopping' ? 'serve' : 'idle',
-          seed: res.x,
-        });
-      } else if (useKovai && rv.coimbatoreChar) {
+      if (useKovai && rv.coimbatoreChar) {
         rv.coimbatoreChar.play(isResidentWalking ? 'Walk' : 'Talk', 0.24);
         rv.coimbatoreChar.update(dt);
       } else {

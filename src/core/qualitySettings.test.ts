@@ -35,8 +35,8 @@ test('Auto preset picks potato on software WebGL or low-core hardware and balanc
     devicePixelRatio: 2,
   });
   assert.equal(standardProfile.tier, 'balanced');
-  assert.equal(standardProfile.useMixamoCharacterGlbs, true);
-  assert.equal(standardProfile.maxHeroMixamoPedestrians, 8);
+  assert.equal(standardProfile.useMixamoCharacterGlbs, false);
+  assert.equal(standardProfile.maxHeroMixamoPedestrians, 0);
   assert.equal(standardProfile.shadowMapSize, 1024);
 });
 
@@ -60,7 +60,7 @@ test('Explicit presets enforce potato, balanced, and high graphics budgets', () 
   assert.equal(profiles[2].tier, 'high');
   assert.equal(profiles[2].shadowMapSize, 2048);
   assert.equal(profiles[2].maxPedestrians, 42);
-  assert.equal(profiles[2].maxHeroMixamoPedestrians, 14);
+  assert.equal(profiles[2].maxHeroMixamoPedestrians, 0);
   assert.equal(profiles[2].maxTrafficVehicles, 14);
   assert.equal(profiles[2].maxPointLights, 4);
   assert.equal(profiles[2].maxPixelRatio, 1.5);

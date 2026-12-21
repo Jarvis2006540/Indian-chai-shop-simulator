@@ -1,15 +1,20 @@
 import * as THREE from 'three';
 import { mergeStaticMeshesWithVertexColors } from './meshBatcher';
 import {
+  CAMPUS_AND_OFFICE_LANDMARKS,
   CITY_BUILDING_BLOCKS,
+  DISTRICT_BUS_STOPS,
   DISTRICT_KIOSK_SPOTS,
   ENTERABLE_CIVIC_VENUES,
   isInProximityRange,
+  LANDMARK_REPLACED_BLOCK_IDS,
   sampleCityGroundElevation,
+  type CampusLandmarkSpec,
   type CityBuildingBlockSpec,
   type EnterableCivicVenueSpec,
 } from '../core/cityMapLayout';
 import type { DistrictId } from '../core/cityWorld';
+import { WorldChunkStreamer, type StreamChunkStats } from '../core/worldStreaming';
 import type { ResolvedQualityTier } from '../core/qualitySettings';
 import type { AabbCollider } from '../core/playerController';
 import {
@@ -48,6 +53,7 @@ export class CityBuildingsVisuals {
   public readonly group = new THREE.Group();
   public readonly colliders: AabbCollider[] = [];
   public readonly doorProxies: THREE.Mesh[] = [];
+  public readonly branchInteractProxies: THREE.Mesh[] = [];
 
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
   private readonly disposableMats: THREE.Material[] = [];
@@ -56,8 +62,19 @@ export class CityBuildingsVisuals {
   private readonly nightWindowMat: THREE.MeshStandardMaterial;
   private readonly glassPaneMat: THREE.MeshStandardMaterial;
   private readonly venues: ProximityVenue[] = [];
-  private readonly kiosksByDistrict = new Map<DistrictId, THREE.Group>();
+  private readonly kiosksByDistrict = new Map<
+    DistrictId,
+    {
+      group: THREE.Group;
+      staffAvatars: ArticulatedHumanInstance[];
+      bulbMat: THREE.MeshStandardMaterial;
+      serveProxy: THREE.Mesh;
+      staffProxy: THREE.Mesh;
+    }
+  >();
   private readonly kioskCollidersByDistrict = new Map<DistrictId, AabbCollider>();
+  private readonly streamer = new WorldChunkStreamer(64);
+  private branchStaffCounts: Partial<Record<DistrictId, number>> = {};
   private lastUpdateTSec = -1;
   private disposed = false;
 
@@ -88,13 +105,13 @@ export class CityBuildingsVisuals {
     );
 
     this.buildDistrictBlocksInstanced(textures);
+    this.buildCampusAndOfficeLandmarks(textures);
+    this.buildDistrictBusShelters();
     for (const v of ENTERABLE_CIVIC_VENUES) {
       this.buildEnterableCivicVenue(v, textures);
     }
     this.buildDistrictKiosks(textures);
-
-    const batched = mergeStaticMeshesWithVertexColors(this.group, this.disposableMats, 0, isLowPower);
-    this.disposableGeos.push(...batched.createdGeos);
+    this.streamer.update(0, 6.75, isLowPower ? 'potato' : 'balanced', true);
   }
 
   private tg<T extends THREE.BufferGeometry>(g: T): T {
@@ -148,12 +165,38 @@ export class CityBuildingsVisuals {
     };
 
     const plinthMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x5c534a, roughness: 0.92 }));
+    const chunkStaticGroups = new Map<string, THREE.Group>();
+    const getChunkStaticGroup = (wx: number, wz: number): THREE.Group => {
+      const cx = this.streamer.getChunkCoord(wx);
+      const cz = this.streamer.getChunkCoord(wz);
+      const key = this.streamer.getChunkKey(cx, cz);
+      let cg = chunkStaticGroups.get(key);
+      if (!cg) {
+        cg = new THREE.Group();
+        cg.name = `StreamChunkStatic_${key}`;
+        this.group.add(cg);
+        chunkStaticGroups.set(key, cg);
+        const centerX = (cx + 0.5) * this.streamer.chunkSize;
+        const centerZ = (cz + 0.5) * this.streamer.chunkSize;
+        const target = cg;
+        this.streamer.register({
+          x: centerX,
+          z: centerZ,
+          radiusBias: 24,
+          setVisible: (v) => {
+            target.visible = v;
+          },
+        });
+      }
+      return cg;
+    };
 
     for (const b of CITY_BUILDING_BLOCKS) {
-      if (b.replacedByGlb) continue;
+      if (b.replacedByGlb || LANDMARK_REPLACED_BLOCK_IDS.has(b.id)) continue;
       const totalH = b.floors * b.floorHeight;
       const hw = b.width * 0.5;
       const hd = b.depth * 0.5;
+      const chunkParent = getChunkStaticGroup(b.centerX, b.centerZ);
 
       // Solid foundation plinth
       const plinth = new THREE.Mesh(this.tg(new THREE.BoxGeometry(b.width + 0.35, 0.48, b.depth + 0.35)), plinthMat);
@@ -171,7 +214,7 @@ export class CityBuildingsVisuals {
       cap.position.set(b.centerX, totalH + 0.38, b.centerZ);
       const eave = new THREE.Mesh(this.tg(new THREE.BoxGeometry(b.width + 0.85, 0.14, b.depth + 0.85)), plinthMat);
       eave.position.set(b.centerX, totalH + 0.16, b.centerZ);
-      this.group.add(plinth, body, cap, eave);
+      chunkParent.add(plinth, body, cap, eave);
 
       // Rooftop Sintex water tank & outdoor AC/solar condenser unit
       dummy.position.set(b.centerX - hw * 0.45, totalH + 1.05, b.centerZ - hd * 0.35);
@@ -286,6 +329,224 @@ export class CityBuildingsVisuals {
       this.tm(new THREE.MeshStandardMaterial({ color: 0xd0ccc2, roughness: 0.65 })),
       acTransforms,
     );
+
+    // Batch each static spatial chunk individually so distant sectors stream cleanly at 0 draw cost
+    for (const cg of chunkStaticGroups.values()) {
+      const cBatch = mergeStaticMeshesWithVertexColors(cg, this.disposableMats, 0, this.isLowPower);
+      this.disposableGeos.push(...cBatch.createdGeos);
+    }
+  }
+
+  private buildCampusAndOfficeLandmarks(textures: ProceduralTextureSet): void {
+    const stoneMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x645c53, roughness: 0.88 }));
+    const glassCurtainMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b6e92,
+        emissive: 0x163854,
+        emissiveIntensity: 0.22,
+        roughness: 0.18,
+        metalness: 0.65,
+      }),
+    );
+    const whitePillarMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xf4eee2, roughness: 0.72 }));
+
+    for (const lm of CAMPUS_AND_OFFICE_LANDMARKS) {
+      const lg = new THREE.Group();
+      lg.name = `Landmark_${lm.id}`;
+      lg.position.set(lm.centerX, 0, lm.centerZ);
+      lg.rotation.y = lm.facingYaw;
+      this.group.add(lg);
+
+      const hw = lm.width * 0.5;
+      const hd = lm.depth * 0.5;
+      const totalH = lm.floors * lm.floorHeight;
+
+      const facadeMat = this.tm(
+        new THREE.MeshStandardMaterial({
+          color: lm.primaryHex,
+          map: lm.kind === 'it_office' || this.isLowPower ? undefined : textures.plasterColor,
+          roughness: lm.kind === 'it_office' ? 0.36 : 0.82,
+          metalness: lm.kind === 'it_office' ? 0.38 : 0.04,
+        }),
+      );
+      const accentMat = this.tm(
+        new THREE.MeshStandardMaterial({
+          color: lm.accentHex,
+          roughness: 0.42,
+          metalness: lm.kind === 'it_office' ? 0.5 : 0.12,
+        }),
+      );
+
+      // Base podium
+      const plinth = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width + 0.6, 0.5, lm.depth + 0.6)), stoneMat);
+      plinth.position.y = 0.2;
+      lg.add(plinth);
+
+      if (lm.kind === 'it_office') {
+        if (lm.id === 'office_tcs') {
+          // Twin curtain-wall glass towers linked by an upper skybridge
+          for (const tx of [-hw * 0.52, hw * 0.52]) {
+            const tower = new THREE.Mesh(
+              this.tg(new THREE.BoxGeometry(lm.width * 0.44, totalH, lm.depth * 0.9)),
+              glassCurtainMat,
+            );
+            tower.position.set(tx, totalH * 0.5 + 0.4, 0);
+            const crown = new THREE.Mesh(
+              this.tg(new THREE.BoxGeometry(lm.width * 0.46, 0.55, lm.depth * 0.92)),
+              accentMat,
+            );
+            crown.position.set(tx, totalH + 0.65, 0);
+            lg.add(tower, crown);
+          }
+          const skybridge = new THREE.Mesh(
+            this.tg(new THREE.BoxGeometry(lm.width * 0.32, 3.1, lm.depth * 0.45)),
+            facadeMat,
+          );
+          skybridge.position.set(0, totalH * 0.68, 0);
+          lg.add(skybridge);
+        } else {
+          // Monolithic modern IT corporate glass & louver facade
+          const core = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width, totalH, lm.depth)), facadeMat);
+          core.position.y = totalH * 0.5 + 0.4;
+          const glassBand = new THREE.Mesh(
+            this.tg(new THREE.BoxGeometry(lm.width * 0.92, totalH * 0.84, lm.depth + 0.08)),
+            glassCurtainMat,
+          );
+          glassBand.position.y = totalH * 0.5 + 0.4;
+          const crown = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width + 0.4, 0.65, lm.depth + 0.4)), accentMat);
+          crown.position.y = totalH + 0.68;
+          lg.add(core, glassBand, crown);
+
+          // Google signature 4-color architectural facade louver stripe
+          if (lm.id === 'office_google') {
+            const gColors = [0x4285f4, 0xea4335, 0xfbbc05, 0x34a853];
+            for (let g = 0; g < 4; g++) {
+              const bar = new THREE.Mesh(
+                this.tg(new THREE.BoxGeometry(lm.width * 0.2, 0.36, lm.depth + 0.2)),
+                this.tm(new THREE.MeshBasicMaterial({ color: gColors[g] })),
+              );
+              bar.position.set(-lm.width * 0.33 + g * (lm.width * 0.22), totalH + 0.12, 0);
+              lg.add(bar);
+            }
+          }
+        }
+      } else if (lm.kind === 'college') {
+        // Grand College Main Block + Side Academic Wings + Classical Portico & Clock Tower
+        const mainBlock = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width, totalH, lm.depth * 0.72)), facadeMat);
+        mainBlock.position.set(0, totalH * 0.5 + 0.4, -hd * 0.14);
+        const pedimentTower = new THREE.Mesh(
+          this.tg(new THREE.BoxGeometry(lm.width * 0.3, totalH + 3.4, lm.depth * 0.32)),
+          facadeMat,
+        );
+        pedimentTower.position.set(0, (totalH + 3.4) * 0.5 + 0.4, hd * 0.15);
+        const clockDial = new THREE.Mesh(
+          this.tg(new THREE.CylinderGeometry(0.85, 0.85, 0.12, 16)),
+          this.tm(new THREE.MeshBasicMaterial({ color: 0xfff6dc })),
+        );
+        clockDial.rotation.x = Math.PI / 2;
+        clockDial.position.set(0, totalH + 1.85, hd * 0.32 + 0.08);
+
+        const roofBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width + 0.5, 0.48, lm.depth * 0.76)), accentMat);
+        roofBand.position.set(0, totalH + 0.56, -hd * 0.14);
+
+        // Front Neo-Classical Colonnade Pillars
+        const pillarGeo = this.tg(new THREE.CylinderGeometry(0.24, 0.28, 4.2, 10));
+        for (const px of [-3.6, -1.6, 1.6, 3.6]) {
+          const pil = new THREE.Mesh(pillarGeo, whitePillarMat);
+          pil.position.set(px, 2.5, hd * 0.48);
+          lg.add(pil);
+        }
+        const porchRoof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(9.2, 0.42, 2.8)), accentMat);
+        porchRoof.position.set(0, 4.65, hd * 0.42);
+        lg.add(mainBlock, pedimentTower, clockDial, roofBand, porchRoof);
+      } else {
+        // Retail Shopping Mall & Showroom Complex
+        const hall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width, totalH, lm.depth)), facadeMat);
+        hall.position.y = totalH * 0.5 + 0.4;
+        const storefrontGlass = new THREE.Mesh(
+          this.tg(new THREE.BoxGeometry(lm.width * 0.86, 3.4, 0.14)),
+          glassCurtainMat,
+        );
+        storefrontGlass.position.set(0, 2.1, hd + 0.06);
+        const marqueeAwning = new THREE.Mesh(
+          this.tg(new THREE.BoxGeometry(lm.width * 0.92, 0.32, 1.4)),
+          accentMat,
+        );
+        marqueeAwning.position.set(0, 3.95, hd + 0.68);
+        lg.add(hall, storefrontGlass, marqueeAwning);
+      }
+
+      // Large High-Contrast Illuminated Banner facing street
+      const signTex = this.paintSign(lm.title, lm.subtitle, lm.accentHex);
+      const signMesh = new THREE.Mesh(
+        this.tg(new THREE.PlaneGeometry(Math.min(18.5, lm.width * 0.86), 2.5)),
+        this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
+      );
+      signMesh.position.set(0, lm.kind === 'it_office' ? totalH - 1.4 : totalH + 1.45, hd + 0.36);
+      signMesh.userData.noMerge = true;
+      lg.add(signMesh);
+
+      const batch = mergeStaticMeshesWithVertexColors(lg, this.disposableMats, 0, this.isLowPower);
+      this.disposableGeos.push(...batch.createdGeos);
+
+      const ref = lg;
+      this.streamer.register({
+        x: lm.centerX,
+        z: lm.centerZ,
+        radiusBias: 42,
+        setVisible: (vis) => {
+          ref.visible = vis;
+        },
+      });
+    }
+  }
+
+  private buildDistrictBusShelters(): void {
+    const steelMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x1d5849, roughness: 0.45, metalness: 0.55 }));
+    const woodMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.75 }));
+    const yellowMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xefb422, roughness: 0.55 }));
+
+    for (const bs of DISTRICT_BUS_STOPS) {
+      const g = new THREE.Group();
+      g.position.set(bs.x, 0.04, bs.z);
+      g.rotation.y = bs.yaw;
+      this.group.add(g);
+
+      const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.8, 0.14, 1.65)), steelMat);
+      roof.position.set(0, 2.55, 0);
+      for (const px of [-1.65, 1.65]) {
+        const post = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.055, 0.055, 2.5, 8)), steelMat);
+        post.position.set(px, 1.25, -0.55);
+        g.add(post);
+      }
+      const bench = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.8, 0.1, 0.46)), woodMat);
+      bench.position.set(0, 0.48, -0.35);
+      const badge = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.28, 0.28, 0.06, 14)), yellowMat);
+      badge.rotation.x = Math.PI / 2;
+      badge.position.set(2.05, 2.35, 0.45);
+
+      const tex = this.paintSign(bs.label, 'Kovai Town Bus Stop', 0xf0b844);
+      const sign = new THREE.Mesh(
+        this.tg(new THREE.PlaneGeometry(3.3, 0.48)),
+        this.tm(new THREE.MeshBasicMaterial({ map: tex })),
+      );
+      sign.position.set(0, 2.78, 0.85);
+      sign.userData.noMerge = true;
+
+      g.add(roof, bench, badge, sign);
+      const batch = mergeStaticMeshesWithVertexColors(g, this.disposableMats, 0, this.isLowPower);
+      this.disposableGeos.push(...batch.createdGeos);
+
+      const ref = g;
+      this.streamer.register({
+        x: bs.x,
+        z: bs.z,
+        radiusBias: 16,
+        setVisible: (vis) => {
+          ref.visible = vis;
+        },
+      });
+    }
   }
 
   private paintSign(title: string, sub: string, accent: number): THREE.CanvasTexture {
@@ -666,48 +927,152 @@ export class CityBuildingsVisuals {
       new THREE.MeshStandardMaterial({
         color: 0xf2e6d6,
         map: textures.teakColor,
-        roughness: 0.7,
+        roughness: 0.68,
       }),
     );
-    const brassMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xd9a23b, roughness: 0.34, metalness: 0.55 }));
-    const canopyMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x224f45, roughness: 0.78 }));
+    const tileFloorMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xd6c7b4,
+        roughness: 0.85,
+      }),
+    );
+    const steelMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xbcc4ca, roughness: 0.3, metalness: 0.72 }));
+    const brassMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xd9a23b, roughness: 0.34, metalness: 0.62 }));
+    const canopyMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x224f45, roughness: 0.74 }));
+    const flameMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0x5cc9ff, emissive: 0x2299ff, emissiveIntensity: 0.8 }),
+    );
+    const milkMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xfff8ea, roughness: 0.25 }));
 
-    for (const spot of DISTRICT_KIOSK_SPOTS) {
+    const districtLabels: Record<DistrictId, [string, string]> = {
+      central_market: ['CENTRAL MARKET', 'Coimbatore Bazaar'],
+      college_district: ['COLLEGE BRANCH', 'PSG Campus Gate'],
+      residential_district: ['SAIBABA BRANCH', 'Garden Enclave'],
+      premium_commercial: ['RACE COURSE BRANCH', 'IT & Lounge'],
+      transport_hub: ['TERMINUS BRANCH', 'Bus & Rail Hub'],
+      industrial_district: ['SIDCO BRANCH', 'Foundry Park'],
+      it_corridor: ['IT CORRIDOR BRANCH', 'TCS · Infosys · Google'],
+      university_town: ['UNIVERSITY BRANCH', 'Hindustan · Ramakrishna'],
+      gandhipuram_central: ['GANDHIPURAM BRANCH', 'Cross-Cut & Brookefields'],
+      kuniyamuthur_tech: ['KUNIYAMUTHUR BRANCH', 'South Campus Hub'],
+    };
+
+    for (let sIdx = 0; sIdx < DISTRICT_KIOSK_SPOTS.length; sIdx++) {
+      const spot = DISTRICT_KIOSK_SPOTS[sIdx];
       const kiosk = new THREE.Group();
       kiosk.userData.noMerge = true;
       kiosk.position.set(spot.x, sampleCityGroundElevation(spot.x, spot.z), spot.z);
       kiosk.rotation.y = spot.yaw;
       kiosk.visible = false;
 
-      const base = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.8, 0.98, 1.8)), woodMat);
-      base.position.y = 0.49;
-      const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.2, 0.16, 2.2)), canopyMat);
-      roof.position.y = 2.65;
-      const samovar = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.18, 0.22, 0.62, 10)), brassMat);
-      samovar.position.set(-0.6, 1.29, 0.35);
-      for (const px of [-1.35, 1.35]) {
-        for (const pz of [-0.85, 0.85]) {
-          const post = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.05, 0.05, 2.6, 6)), brassMat);
-          post.position.set(px, 1.3, pz);
+      // Raised stone & wood patio platform (4.4m x 3.2m)
+      const deck = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.4, 0.14, 3.2)), tileFloorMat);
+      deck.position.y = 0.07;
+
+      // Serving counter, granite bar top & back storage cabinet
+      const counter = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.1, 0.96, 0.82)), woodMat);
+      counter.position.set(0, 0.56, 0.65);
+      const backShelf = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.2, 1.35, 0.52)), steelMat);
+      backShelf.position.set(0, 0.78, -0.95);
+
+      // Sloped pavilion roof + support posts
+      const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.3, 0.18, 2.9)), canopyMat);
+      roof.position.set(0, 2.86, 0);
+      for (const px of [-1.95, 1.95]) {
+        for (const pz of [-1.25, 1.25]) {
+          const post = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.06, 0.06, 2.74, 8)), brassMat);
+          post.position.set(px, 1.44, pz);
           kiosk.add(post);
         }
       }
-      const signTex = this.paintSign('CHAI EMPIRE EXPRESS', `${spot.districtId.replace('_', ' ')}`, 0xe0a448);
-      const sign = new THREE.Mesh(
-        this.tg(new THREE.PlaneGeometry(2.8, 0.52)),
-        this.tm(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.5 })),
+
+      // Live Kitchen Equipment: Brass Samovar, Milk Pan & Stove Flame
+      const samovar = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.18, 0.22, 0.62, 12)), brassMat);
+      samovar.position.set(-0.78, 1.36, 0.62);
+      const milkPot = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.15, 0.14, 0.26, 12)), steelMat);
+      milkPot.position.set(-0.15, 1.22, 0.62);
+      const milkTop = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.13, 0.13, 0.03, 12)), milkMat);
+      milkTop.position.set(-0.15, 1.35, 0.62);
+      const stoveRing = new THREE.Mesh(this.tg(new THREE.TorusGeometry(0.11, 0.02, 6, 12)), flameMat);
+      stoveRing.rotation.x = Math.PI / 2;
+      stoveRing.position.set(-0.15, 1.08, 0.62);
+
+      // Digital Billing Register on east counter
+      const posStand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.42, 0.26, 0.32)), brassMat);
+      posStand.position.set(0.95, 1.16, 0.62);
+
+      // Customer Seating Bench & Small Table on right side patio
+      const cBench = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.15, 0.44, 0.42)), woodMat);
+      cBench.position.set(-1.35, 0.3, 1.28);
+
+      // Warm hanging pendant light bulb
+      const bulbMat = this.tm(
+        new THREE.MeshStandardMaterial({ color: 0xffe4a0, emissive: 0xffb347, emissiveIntensity: 0.7 }),
       );
-      sign.position.set(0, 2.98, 0.95);
+      const bulb = new THREE.Mesh(this.tg(new THREE.SphereGeometry(0.12, 10, 10)), bulbMat);
+      bulb.position.set(0, 2.66, 0.4);
+
+      const [title, sub] = districtLabels[spot.districtId] ?? ['CHAI EMPIRE', spot.districtId];
+      const signTex = this.paintSign(`CHAI EMPIRE · ${title}`, `${sub} Branch`, 0xe0a448);
+      const sign = new THREE.Mesh(
+        this.tg(new THREE.PlaneGeometry(3.4, 0.56)),
+        this.tm(new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.45 })),
+      );
+      sign.position.set(0, 3.16, 1.46);
       sign.userData.noMerge = true;
-      kiosk.add(base, roof, samovar, sign);
+
+      kiosk.add(deck, counter, backShelf, roof, samovar, milkPot, milkTop, stoveRing, posStand, cBench, bulb, sign);
       const kBatch = mergeStaticMeshesWithVertexColors(kiosk, this.disposableMats);
       this.disposableGeos.push(...kBatch.createdGeos);
+
+      // Articulated branch employee avatars behind the counter (shown dynamically up to hired count)
+      const staffAvatars: ArticulatedHumanInstance[] = [];
+      const staffX = [-0.6, 0.15, 0.85];
+      const staffColors = [0xd49235, 0x2f755a, 0x456b8c];
+      for (let st = 0; st < 3; st++) {
+        const av = createArticulatedHuman({
+          targetHeight: 1.68,
+          shirtColor: staffColors[st],
+          accessory: st === 0 ? 'apron' : 'cap',
+          seed: 400 + sIdx * 17 + st * 9,
+        });
+        av.root.position.set(staffX[st], 0.14, -0.15);
+        av.root.visible = false;
+        av.root.userData.noMerge = true;
+        kiosk.add(av.root);
+        staffAvatars.push(av);
+      }
+
+      // Interactive proxies for playing at the branch counter & hiring branch staff
+      const proxyMat = this.tm(new THREE.MeshBasicMaterial({ visible: false }));
+      const serveProxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.75, 1.45, 1.15)), proxyMat);
+      serveProxy.position.set(-0.45, 1.15, 0.65);
+      serveProxy.userData.interactKey = `branch_serve:${spot.districtId}`;
+      serveProxy.userData.districtId = spot.districtId;
+      serveProxy.userData.noMerge = true;
+
+      const staffProxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.05, 1.45, 1.05)), proxyMat);
+      staffProxy.position.set(0.95, 1.15, 0.65);
+      staffProxy.userData.interactKey = `branch_staff:${spot.districtId}`;
+      staffProxy.userData.districtId = spot.districtId;
+      staffProxy.userData.noMerge = true;
+
+      kiosk.add(serveProxy, staffProxy);
+      this.branchInteractProxies.push(serveProxy, staffProxy);
+
       this.group.add(kiosk);
-      this.kiosksByDistrict.set(spot.districtId, kiosk);
+      this.kiosksByDistrict.set(spot.districtId, {
+        group: kiosk,
+        staffAvatars,
+        bulbMat,
+        serveProxy,
+        staffProxy,
+      });
+
       const kCos = Math.abs(Math.cos(spot.yaw));
       const kSin = Math.abs(Math.sin(spot.yaw));
-      const khw = 1.45 * kCos + 0.95 * kSin;
-      const khd = 1.45 * kSin + 0.95 * kCos;
+      const khw = 2.2 * kCos + 1.55 * kSin;
+      const khd = 2.2 * kSin + 1.55 * kCos;
       this.kioskCollidersByDistrict.set(spot.districtId, {
         minX: spot.x - khw,
         maxX: spot.x + khw,
@@ -715,6 +1080,10 @@ export class CityBuildingsVisuals {
         maxZ: spot.z + khd,
       });
     }
+  }
+
+  public syncBranchStaffCounts(counts: Partial<Record<DistrictId, number>>): void {
+    this.branchStaffCounts = counts;
   }
 
   public appendActiveKioskColliders(
@@ -739,6 +1108,7 @@ export class CityBuildingsVisuals {
     this.lastUpdateTSec = tSec;
     const isNight = sunElevation < 0.22;
     this.nightWindowMat.emissiveIntensity = isNight ? 0.52 : 0.06;
+    this.streamer.update(playerX, playerZ, qualityTier);
 
     const streamDist = qualityTier === 'potato' ? 32 : qualityTier === 'balanced' ? 46 : 62;
     for (const v of this.venues) {
@@ -793,13 +1163,42 @@ export class CityBuildingsVisuals {
       }
     }
 
-    for (const [id, kiosk] of this.kiosksByDistrict.entries()) {
-      kiosk.visible = unlockedDistricts.includes(id);
+    for (const [id, entry] of this.kiosksByDistrict.entries()) {
+      const unlocked = unlockedDistricts.includes(id);
+      const spot = DISTRICT_KIOSK_SPOTS.find((s) => s.districtId === id);
+      const inRange = !spot || isInProximityRange(playerX, playerZ, spot.x, spot.z, 195);
+      entry.group.visible = unlocked && inRange;
+      entry.serveProxy.visible = unlocked && inRange;
+      entry.staffProxy.visible = unlocked && inRange;
+      if (!unlocked || !inRange) continue;
+
+      entry.bulbMat.emissiveIntensity = isNight ? 1.85 : 0.65;
+      const hiredCount = this.branchStaffCounts[id] ?? 0;
+      for (let i = 0; i < entry.staffAvatars.length; i++) {
+        const av = entry.staffAvatars[i];
+        const active = i < hiredCount;
+        av.root.visible = active;
+        if (active) {
+          animateArticulatedHuman(av, {
+            isMoving: false,
+            walkCycle: 0,
+            tSec,
+            workingAction: i === 0 ? 'brew' : 'serve',
+            talking: false,
+            seed: 400 + i * 17,
+          });
+        }
+      }
     }
+  }
+
+  public getStreamingStats(): StreamChunkStats {
+    return this.streamer.getStats();
   }
 
   public dispose(): void {
     this.disposed = true;
+    this.streamer.clear();
     for (const v of this.venues) v.coimbatoreClerk?.dispose();
     for (const g of this.disposableGeos) g.dispose();
     for (const m of this.disposableMats) m.dispose();

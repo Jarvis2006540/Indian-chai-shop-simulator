@@ -1,14 +1,18 @@
 import React, { useState } from 'react';
-import type { CityWorldSystem, WeatherConditionId } from '../core/cityWorld';
+import type { CityWorldSystem, DistrictId, WeatherConditionId } from '../core/cityWorld';
 import type { ConstructionSystem } from '../core/construction';
+import type { EmployeeAISystem } from '../core/employees';
 import type { GameManager } from '../core/Services';
 
 interface CityMapModalProps {
   gameManager: GameManager;
   cityWorld: CityWorldSystem;
   construction: ConstructionSystem;
+  employeeSystem?: EmployeeAISystem;
   version: number;
   onClose: () => void;
+  onTravelToDistrict?: (districtId: DistrictId) => void;
+  onOpenBranchStaff?: (districtId: DistrictId) => void;
   onActionFeedback: (kind: 'coin' | 'tap' | 'bell') => void;
   onRefresh: () => void;
 }
@@ -17,8 +21,11 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
   gameManager,
   cityWorld,
   construction,
+  employeeSystem,
   version: _version,
   onClose,
+  onTravelToDistrict,
+  onOpenBranchStaff,
   onActionFeedback,
   onRefresh,
 }) => {
@@ -125,7 +132,7 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
           <section className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display text-base font-bold text-[#f5cb78]">
-                6 Playable Kovai Nagar Districts ({cityWorld.getUnlockedDistrictIds().length}/6 Unlocked)
+                {districts.length} Playable Kovai Nagar Districts ({cityWorld.getUnlockedDistrictIds().length}/{districts.length} Unlocked)
               </h3>
               <span className="text-xs text-[#a79075]">
                 Your Shop Tier: {tier.title} · Reputation: {rep}/100 · Cash: ₹{cash.toLocaleString('en-IN')}
@@ -182,42 +189,97 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
-                      <span className="text-[11px] text-[#a79075]">
-                        {unlocked
-                          ? `Branch Sales: ${branch.ordersServedHere} orders · ₹${branch.revenueEarnedHere.toLocaleString('en-IN')}`
-                          : `Requires ${d.minReputation} Rep & Tier ${d.minShopTierIndex + 1}`}
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                      <div className="text-[11px] text-[#a79075]">
+                        {unlocked ? (
+                          (() => {
+                            const fin = employeeSystem?.getBranchFinancialSummary(d.id, branch.revenueEarnedHere);
+                            const staffCnt = fin?.staffCount ?? 0;
+                            const coolie = fin?.employeeCoolie ?? 0;
+                            const gross = Math.max(branch.revenueEarnedHere, fin?.grossRevenue ?? 0);
+                            const net = gross - coolie;
+                            return (
+                              <span>
+                                Sales: <strong className="text-[#f5cb78] font-mono-num">₹{gross.toLocaleString('en-IN')}</strong> ({branch.ordersServedHere} orders)
+                                {' · '}Staff: <strong className="text-[#84d6c1] font-mono-num">{staffCnt}</strong>
+                                {coolie > 0 && (
+                                  <>
+                                    {' · '}Coolie: <strong className="text-[#f29e74] font-mono-num">-₹{coolie}</strong>
+                                    {' · '}Net:{' '}
+                                    <strong className={net >= 0 ? 'text-[#84d6c1] font-mono-num' : 'text-[#f29e74] font-mono-num'}>
+                                      ₹{net.toLocaleString('en-IN')}
+                                    </strong>
+                                  </>
+                                )}
+                              </span>
+                            );
+                          })()
+                        ) : (
+                          `Requires ${d.minReputation} Rep & Tier ${d.minShopTierIndex + 1}`
+                        )}
+                      </div>
 
-                      {isCurrent ? (
-                        <span className="text-xs font-semibold text-[#f5cb78]">Currently Here</span>
-                      ) : unlocked ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const res = cityWorld.travelToDistrict(d.id);
-                            onActionFeedback('bell');
-                            setBanner({ text: res.message, tone: 'ok' });
-                            onRefresh();
-                          }}
-                          className="px-3.5 py-1.5 rounded bg-[#1e3d37] hover:bg-[#28524a] text-[#e1f5f0] text-xs font-semibold cursor-pointer whitespace-nowrap"
-                        >
-                          Travel Here
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const res = cityWorld.unlockDistrict(d.id, tier.index);
-                            onActionFeedback(res.ok ? 'bell' : 'tap');
-                            setBanner({ text: res.message, tone: res.ok ? 'ok' : 'warn' });
-                            onRefresh();
-                          }}
-                          className="px-3.5 py-1.5 rounded bg-[#d49235] hover:bg-[#e5a548] text-[#170f09] text-xs font-bold cursor-pointer whitespace-nowrap"
-                        >
-                          Unlock Lease (₹{d.unlockCost.toLocaleString('en-IN')})
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {unlocked && onOpenBranchStaff && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onActionFeedback('tap');
+                              onOpenBranchStaff(d.id);
+                            }}
+                            className="px-2.5 py-1.5 rounded bg-[#2a1f16] hover:bg-[#3a2a1d] border border-[#d4963a]/35 text-[#f5d28c] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            Hire Staff
+                          </button>
+                        )}
+                        {isCurrent ? (
+                          onTravelToDistrict ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onTravelToDistrict(d.id);
+                                onActionFeedback('bell');
+                                onRefresh();
+                              }}
+                              className="px-3 py-1.5 rounded bg-[#1e3d37] hover:bg-[#28524a] text-[#e1f5f0] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                            >
+                              Go to Shop
+                            </button>
+                          ) : (
+                            <span className="text-xs font-semibold text-[#f5cb78]">Currently Here</span>
+                          )
+                        ) : unlocked ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (onTravelToDistrict) {
+                                onTravelToDistrict(d.id);
+                              } else {
+                                const res = cityWorld.travelToDistrict(d.id);
+                                setBanner({ text: res.message, tone: 'ok' });
+                              }
+                              onActionFeedback('bell');
+                              onRefresh();
+                            }}
+                            className="px-3.5 py-1.5 rounded bg-[#1e3d37] hover:bg-[#28524a] text-[#e1f5f0] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            Travel Here
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = cityWorld.unlockDistrict(d.id, tier.index);
+                              onActionFeedback(res.ok ? 'bell' : 'tap');
+                              setBanner({ text: res.message, tone: res.ok ? 'ok' : 'warn' });
+                              onRefresh();
+                            }}
+                            className="px-3.5 py-1.5 rounded bg-[#d49235] hover:bg-[#e5a548] text-[#170f09] text-xs font-bold cursor-pointer whitespace-nowrap"
+                          >
+                            Unlock Lease (₹{d.unlockCost.toLocaleString('en-IN')})
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );

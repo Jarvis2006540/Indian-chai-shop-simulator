@@ -11,7 +11,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { CoimbatoreActionName } from './coimbatoreCharacterScripts';
-import { waitForHeroAssetsReady } from './shopInteriorPropsBuilder';
 
 /** Solo standing character GLBs suitable for customers, staff, shop owners & pedestrians */
 export const COIMBATORE_SOLO_CHARACTER_URLS = [
@@ -90,13 +89,13 @@ export function pickCoimbatoreCharacterUrl(seedOrKey: string | number): string {
 }
 
 export function preloadCoimbatoreHumans(): void {
-  void waitForHeroAssetsReady().then(async () => {
-    const chunk = 3;
+  void (async () => {
+    const chunk = 4;
     for (let i = 0; i < COIMBATORE_SOLO_CHARACTER_URLS.length; i += chunk) {
       await Promise.all(COIMBATORE_SOLO_CHARACTER_URLS.slice(i, i + chunk).map((url) => loadCached(url)));
-      await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 15));
     }
-  });
+  })();
 }
 
 export function requestCoimbatoreHuman(url: string): void {

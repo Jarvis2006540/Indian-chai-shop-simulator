@@ -1,7 +1,7 @@
 import type { GameManager } from './Services';
 import type { RecipeData } from './types';
 
-export type FlameLevel = 0 | 1 | 2 | 3; // 0=Off, 1=Low, 2=Medium, 3=High
+export type FlameLevel = 0 | 1; // 0=Off, 1=Default Flame (On)
 
 export type CookingStage =
   | 'Empty'
@@ -63,7 +63,8 @@ export interface CustomerOrderTicket {
 export interface VesselCookingSnapshot {
   isOnStove: boolean;
   flameLevel: FlameLevel;
-  flameLabel: 'Off' | 'Low' | 'Medium' | 'High';
+  flameLabel: 'Off' | 'On';
+  stoveLit: boolean;
   temperatureC: number;
   stage: CookingStage;
   ingredients: Record<string, number>;
@@ -97,11 +98,9 @@ export interface CookingStepFeedback {
 }
 
 const AMBIENT_TEMP_C = 24;
-const FLAME_LABELS: Record<FlameLevel, 'Off' | 'Low' | 'Medium' | 'High'> = {
+const FLAME_LABELS: Record<FlameLevel, 'Off' | 'On'> = {
   0: 'Off',
-  1: 'Low',
-  2: 'Medium',
-  3: 'High',
+  1: 'On',
 };
 
 const CUSTOMER_NAMES = [
@@ -243,13 +242,23 @@ export class ChaiCookingSystem {
     return this.drinksServedCount;
   }
 
-  public cycleFlameLevel(): { level: FlameLevel; label: string } {
-    this.flameLevel = ((this.flameLevel + 1) % 4) as FlameLevel;
+  public toggleFlame(): { level: FlameLevel; label: 'Off' | 'On' } {
+    this.flameLevel = this.flameLevel > 0 ? 0 : 1;
     return { level: this.flameLevel, label: FLAME_LABELS[this.flameLevel] };
   }
 
-  public setFlameLevel(level: FlameLevel): void {
-    this.flameLevel = level;
+  public cycleFlameLevel(): { level: FlameLevel; label: string } {
+    return this.toggleFlame();
+  }
+
+  public igniteStoveOnce(): void {
+    if (this.flameLevel === 0) {
+      this.flameLevel = 1;
+    }
+  }
+
+  public setFlameLevel(level: number): void {
+    this.flameLevel = level > 0 ? 1 : 0;
   }
 
   public isRecipeUnlocked(recipeId: string): boolean {
@@ -596,22 +605,21 @@ export class ChaiCookingSystem {
     const matched = this.matchBestRecipe();
     const idealTemp = matched?.recipe.idealTempC ?? 95;
     const idealBoil = matched?.recipe.idealBoilSeconds ?? 8;
-    const burnGrace = matched?.recipe.burnGraceSeconds ?? 10;
+    const burnGrace = (matched?.recipe.burnGraceSeconds ?? 10) + 36;
 
     if (this.isVesselOnStove && this.flameLevel > 0) {
-      const heatRates: Record<FlameLevel, number> = { 0: 0, 1: 4.8, 2: 9.8, 3: 17.0 };
-      const maxTemp = liquid > 0 ? (this.flameLevel === 3 ? 106 : this.flameLevel === 2 ? 100 : 94) : 120;
-      const rate = heatRates[this.flameLevel];
+      // Single steady default cooking flame: smooth boil with zero boil-over hazard
+      const heatRate = 17.5;
+      const maxTemp = liquid > 0 ? 100 : 112;
       if (this.temperatureC < maxTemp) {
-        this.temperatureC = Math.min(maxTemp, this.temperatureC + rate * dt);
+        this.temperatureC = Math.min(maxTemp, this.temperatureC + heatRate * dt);
       } else {
         this.temperatureC = Math.max(maxTemp, this.temperatureC - 2.5 * dt);
       }
 
       // Advance boiling/cooking timer once temperature enters simmering zone
-      if (hasContents && liquid > 0 && this.temperatureC >= idealTemp - 8 && this.burnMeter < 100) {
-        const speedMult = this.flameLevel === 3 ? 1.25 : this.flameLevel === 2 ? 1.0 : 0.7;
-        this.cookElapsedSeconds += dt * speedMult;
+      if (hasContents && liquid > 0 && this.temperatureC >= idealTemp - 10 && this.burnMeter < 100) {
+        this.cookElapsedSeconds += dt * 1.35;
       }
 
       // Track pre-milk tea & spice decoction boil time for 4-step process authenticity
@@ -628,30 +636,15 @@ export class ChaiCookingSystem {
         this.decoctionSimmerSeconds += dt;
       }
 
-      // Milk boil-over condition: High heat + milk + >= 98°C
-      if (this.hasMilk() && this.flameLevel === 3 && this.temperatureC >= 98 && this.burnMeter < 100) {
-        this.overflowMeter = Math.min(100, this.overflowMeter + 18 * dt);
-        if (this.overflowMeter >= 100) {
-          this.overflowCount += 1;
-          this.overflowMeter = 35; // froth splashes over then drops slightly
-          this.overflowPulsePending = true;
-          if (this.ingredients['fresh_milk']) {
-            this.ingredients['fresh_milk'] = round2(Math.max(0.05, this.ingredients['fresh_milk'] * 0.82));
-          }
-        }
-      } else {
-        this.overflowMeter = Math.max(0, this.overflowMeter - 16 * dt);
-      }
+      this.overflowMeter = Math.max(0, this.overflowMeter - 16 * dt);
 
-      // Burning condition: overcooking past grace window OR scorching dry vessel
+      // Burning only occurs if a finished batch is left unattended far past burnGrace or dry-scorched
       const overcooked = hasContents && liquid > 0 && this.cookElapsedSeconds > idealBoil + burnGrace;
-      const scorchingDelicate =
-        matched?.recipe.id === 'green_tea' && this.flameLevel === 3 && this.temperatureC > 95;
       const dryScorch = hasContents && liquid === 0 && this.temperatureC > 95;
 
-      if (overcooked || scorchingDelicate || dryScorch) {
+      if (overcooked || dryScorch) {
         const prevBurn = this.burnMeter;
-        const burnRate = this.flameLevel === 3 ? 22 : this.flameLevel === 2 ? 14 : 8;
+        const burnRate = 10;
         this.burnMeter = Math.min(100, this.burnMeter + burnRate * dt);
         if (prevBurn < 100 && this.burnMeter >= 100) {
           this.burnPulsePending = true;
@@ -713,36 +706,23 @@ export class ChaiCookingSystem {
     const stage = this.getCookingStage();
     const idealBoil = targetRecipe?.idealBoilSeconds ?? 8;
     const isReadyToServe = stage === 'Ready' || this.cookElapsedSeconds >= idealBoil * 0.85;
-    const reqIds = targetRecipe ? targetRecipe.ingredients.map((i) => i.ingredientId) : [];
-    const crushTargets = reqIds.filter((id) => isCrushableIngredient(id));
-    const needsCrush = crushTargets.length > 0;
-    const needsMilk = reqIds.includes('fresh_milk');
-    const needsWater = reqIds.includes('water');
+    const reqIngredients = targetRecipe?.ingredients ?? [];
+    const defs = this.gm.inventory.getIngredientDefinitions();
+    const missingNames = reqIngredients
+      .filter((req) => (this.ingredients[req.ingredientId] ?? 0) <= 0)
+      .map((req) => defs.find((d) => d.id === req.ingredientId)?.displayName ?? req.ingredientId);
+    const step1Done =
+      reqIngredients.length > 0
+        ? missingNames.length === 0
+        : Object.keys(this.ingredients).length > 0;
 
-    const baseLeafId =
-      (['green_tea', 'filter_coffee', 'sukku_malli', 'assam_tea', 'badam_mix', 'horlicks_malt'] as const).find(
-        (id) => reqIds.includes(id),
-      ) ?? null;
-
-    const crushInVesselDone =
-      crushTargets.length > 0 && crushTargets.every((id) => (this.ingredients[id] ?? 0) > 0);
-    const crushInMortarReady = crushTargets.some((id) => (this.mortarIngredients[id] ?? 0) > 0);
-    const hasWaterBase = !needsWater || (this.ingredients['water'] ?? 0) > 0;
-    const hasBaseTea = !baseLeafId || (this.ingredients[baseLeafId] ?? 0) > 0;
-    const hasMilkNow = (this.ingredients['fresh_milk'] ?? 0) > 0;
-    const hasSugar = !reqIds.includes('cane_sugar') || (this.ingredients['cane_sugar'] ?? 0) > 0;
-    const decoctionHot =
-      hasWaterBase &&
-      hasBaseTea &&
-      (this.decoctionSimmerSeconds >= 1.0 || this.temperatureC >= 68 || this.cookElapsedSeconds >= 1.2);
-
-    const resolveSteps = (defs: Array<{ label: string; detail: string; done: boolean }>): {
+    const resolveSteps = (defsList: Array<{ label: string; detail: string; done: boolean }>): {
       steps: BrewStepView[];
       activeStep: 1 | 2 | 3 | 4;
     } => {
-      let activeStep: 1 | 2 | 3 | 4 = 4;
+      let activeStep: 1 | 2 | 3 | 4 = 3;
       let foundActive = false;
-      const steps: BrewStepView[] = defs.map((d, idx) => {
+      const steps: BrewStepView[] = defsList.map((d, idx) => {
         const stepNum = (idx + 1) as 1 | 2 | 3 | 4;
         let status: BrewStepStatus;
         if (d.done && !foundActive) {
@@ -759,144 +739,33 @@ export class ChaiCookingSystem {
       return { steps, activeStep };
     };
 
-    const rid = targetRecipe?.id ?? 'normal_chai';
-    if (needsCrush) {
-      const step1Label =
-        rid === 'ginger_chai' || rid === 'sukku_malli_tea'
-          ? 'Crushing Fresh Ginger'
-          : rid === 'masala_chai'
-            ? 'Crushing Whole Spices'
-            : 'Crushing Cardamom';
-      const step2Label =
-        rid === 'ginger_chai'
-          ? 'Boiling Ginger & Tea'
-          : rid === 'masala_chai'
-            ? 'Brewing Spices & Tea Leaves'
-            : rid === 'badam_milk'
-              ? 'Warming Milk & Aromatics'
-              : 'Brewing Spices & Tea';
-      const step3Label =
-        rid === 'masala_chai'
-          ? 'Adding Milk & Double Boiling'
-          : needsMilk
-            ? 'Adding Milk & Rolling Boil'
-            : 'Rolling Boil & Stirring';
-      const step4Label =
-        rid === 'masala_chai' ? 'Straining & Serving in Kulhads' : 'Straining & Hot Serving';
+    const step1Detail = step1Done
+      ? `All ingredients in Patila${targetRecipe ? ` (${targetRecipe.displayName})` : ''}`
+      : `Add to Patila: ${missingNames.join(', ')}`;
 
-      return resolveSteps([
-        {
-          label: step1Label,
-          done: crushInVesselDone,
-          detail: crushInVesselDone
-            ? 'Freshly crushed & added to Patila'
-            : crushInMortarReady
-              ? 'Crushed in Mortar — press E on Mortar to add to Patila'
-              : 'Hold Ginger/Spices & press E on Stone Mortar',
-        },
-        {
-          label: step2Label,
-          done:
-            crushInVesselDone &&
-            hasWaterBase &&
-            hasBaseTea &&
-            (decoctionHot || (needsMilk && hasMilkNow && this.cookElapsedSeconds >= 0.5)),
-          detail:
-            !hasWaterBase || !hasBaseTea
-              ? 'Add Water, Assam Tea (+ Sugar) & light Stove'
-              : 'Heat until spice decoction begins simmering',
-        },
-        {
-          label: step3Label,
-          done: (needsMilk ? hasMilkNow : true) && isReadyToServe,
-          detail:
-            needsMilk && !hasMilkNow
-              ? 'Pour Fresh Milk from Dairy Fridge & simmer'
-              : this.ladleStirCount === 0
-                ? 'Simmer to Ready & stir with Steel Ladle'
-                : 'Ladle aerated! Watch gauge to Ready',
-        },
-        {
-          label: step4Label,
-          done: false,
-          detail:
-            targetRecipe?.requiresFilter && !this.strainerPlaced
-              ? 'Attach Brass Strainer, pour into Kulhad & serve'
-              : 'Pour steaming chai into Kulhad/Glass & serve',
-        },
-      ]);
-    }
-
-    if (needsMilk) {
-      const step1Done =
-        rid === 'horlicks'
-          ? hasMilkNow && this.temperatureC >= 55
-          : hasWaterBase && hasBaseTea && decoctionHot;
-      const step2Done =
-        rid === 'horlicks' ? hasBaseTea && hasMilkNow && hasSugar : step1Done && hasMilkNow;
-      return resolveSteps([
-        {
-          label: rid === 'horlicks' ? 'Warming Fresh Milk' : 'Boiling Water & Tea Leaves',
-          done: step1Done,
-          detail:
-            rid === 'horlicks'
-              ? 'Pour Fresh Milk & warm on stove'
-              : !hasWaterBase || !hasBaseTea
-                ? 'Add Water + Assam Tea (+ Sugar) & light stove'
-                : 'Heat decoction to simmer (~70°C)',
-        },
-        {
-          label: rid === 'horlicks' ? 'Adding MaltVibe & Sugar' : 'Adding Fresh Milk',
-          done: step2Done,
-          detail: hasMilkNow ? 'Fresh Milk poured' : 'Open Dairy Fridge & pour Fresh Milk',
-        },
-        {
-          label: 'Rolling Boil & Simmering',
-          done: step2Done && isReadyToServe,
-          detail:
-            this.ladleStirCount === 0
-              ? 'Stir with Steel Ladle while bringing to rolling boil'
-              : 'Ladle stirred! Simmer until Ready',
-        },
-        {
-          label: targetRecipe?.requiresFilter ? 'Straining & Serving' : 'Whisking & Hot Serving',
-          done: false,
-          detail:
-            targetRecipe?.requiresFilter && !this.strainerPlaced
-              ? 'Attach Brass Strainer, pour into Kulhad & serve'
-              : 'Pour hot brew into Kulhad/Glass & serve',
-        },
-      ]);
-    }
+    const step2Detail = !this.isVesselOnStove
+      ? 'Place Copper Patila onto Gas Stove Burner'
+      : this.flameLevel === 0
+        ? 'Ignite Gas Burner once (or add ingredient) to start boiling'
+        : isReadyToServe
+          ? 'Freshly boiled and ready!'
+          : `Boiling on Stove (${Math.round(this.temperatureC)}°C) — wait for Ready`;
 
     return resolveSteps([
       {
-        label: 'Boiling Water & Tea Leaves',
-        done: hasWaterBase && hasBaseTea && hasSugar,
-        detail: 'Add Water + Tea Leaves (+ Sugar) to Patila',
+        label: '1. Add Ingredients',
+        done: step1Done,
+        detail: step1Detail,
       },
       {
-        label:
-          rid === 'lemon_tea'
-            ? 'Adding Citrus & Steeping'
-            : rid === 'green_tea'
-              ? 'Gentle Low-Heat Steep'
-              : 'Extracting Tea Decoction',
-        done: hasWaterBase && hasBaseTea && (rid !== 'lemon_tea' || (this.ingredients['lemon_juice'] ?? 0) > 0) && this.temperatureC >= 68,
-        detail: rid === 'green_tea' ? 'Steep gently on Low/Med flame' : 'Simmer leaves briskly',
+        label: '2. Boil in Patila',
+        done: step1Done && isReadyToServe,
+        detail: step2Detail,
       },
       {
-        label: 'Simmering & Ladle Stir',
-        done: isReadyToServe,
-        detail:
-          this.ladleStirCount === 0
-            ? 'Stir lightly with Steel Ladle while simmering'
-            : 'Ready soon!',
-      },
-      {
-        label: 'Straining & Hot Serving',
+        label: '3. Pour & Serve',
         done: false,
-        detail: 'Attach Brass Strainer, pour & serve hot',
+        detail: 'Pick Kulhad/Glass, click Patila to pour & serve',
       },
     ]);
   }
@@ -912,6 +781,7 @@ export class ChaiCookingSystem {
       isOnStove: this.isVesselOnStove,
       flameLevel: this.flameLevel,
       flameLabel: FLAME_LABELS[this.flameLevel],
+      stoveLit: this.flameLevel > 0,
       temperatureC: Math.round(this.temperatureC),
       stage,
       ingredients: { ...this.ingredients },
@@ -959,67 +829,56 @@ export class ChaiCookingSystem {
     const matched = this.matchBestRecipe();
     const recipe = matched?.recipe ?? null;
     const isBurnt = this.burnMeter >= 100;
-    const filtered = useStrainer || this.strainerPlaced;
+    const filtered = true;
 
-    // Calculate quality score out of 100 (authentic 4-step bonuses earn Grade S & peak price)
-    let score = 92;
+    // Calculate quality score out of 100 (forgiving direct brew, optional bonuses for mortar/ladle)
+    let score = 95;
     const notes: string[] = [];
     const crushTargets = recipe
       ? recipe.ingredients.filter((i) => isCrushableIngredient(i.ingredientId)).map((i) => i.ingredientId)
       : [];
     const crushedAromaticsUsed =
       crushTargets.length > 0 && crushTargets.every((id) => this.crushedInVessel.has(id));
-    const hasUncrushedPenalty = this.rawUncrushedInVessel.size > 0;
     const ladleStirred = this.ladleStirCount >= 1;
     const decoctionSteepedFirst = this.decoctionSimmeredBeforeMilk;
     let brewMethodBonus = 0;
 
     if (!recipe) {
-      score -= 40;
+      score -= 35;
       notes.push('Unrecognized mix');
     } else {
-      const ratioPenalty = Math.round((1 - (matched?.accuracy ?? 0)) * 45);
+      const ratioPenalty = Math.round((1 - (matched?.accuracy ?? 0)) * 40);
       if (ratioPenalty > 0) {
         score -= ratioPenalty;
         notes.push('Imbalanced ingredients');
       }
 
       const idealBoil = recipe.idealBoilSeconds ?? 8;
-      if (this.cookElapsedSeconds < idealBoil * 0.55) {
-        score -= 32;
+      if (this.cookElapsedSeconds < idealBoil * 0.45) {
+        score -= 24;
         notes.push('Under-boiled');
       } else if (this.cookElapsedSeconds < idealBoil * 0.85) {
-        score -= 12;
+        score -= 8;
         notes.push('Slightly light boil');
-      } else if (this.cookElapsedSeconds <= idealBoil + 4) {
+      } else if (this.cookElapsedSeconds <= idealBoil + 12) {
         notes.push('Perfect simmer');
       } else {
-        score -= 14;
+        score -= 10;
         notes.push('Over-reduced');
       }
 
-      if (recipe.requiresFilter && !filtered) {
-        score -= 26;
-        notes.push('Unfiltered tea leaves');
-      } else if (recipe.requiresFilter && filtered) {
-        notes.push('Strained clean');
-      }
-
       if (crushedAromaticsUsed) {
-        brewMethodBonus += 5;
+        brewMethodBonus += 3;
         notes.push('Mortar-crushed aromatics');
-      } else if (hasUncrushedPenalty) {
-        score -= 12;
-        notes.push('Spices added uncrushed');
       }
 
       if (decoctionSteepedFirst) {
-        brewMethodBonus += 4;
+        brewMethodBonus += 2;
         notes.push('Decoction boiled before milk');
       }
 
       if (ladleStirred) {
-        brewMethodBonus += 5;
+        brewMethodBonus += 3;
         notes.push('Ladle-aerated boil');
       }
     }

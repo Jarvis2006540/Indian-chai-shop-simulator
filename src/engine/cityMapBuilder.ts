@@ -32,6 +32,7 @@ export class CityMapLayer {
   public readonly spatialIndex = new CitySpatialIndex();
   public readonly colliders: AabbCollider[] = [];
   public readonly streetLampPositions: { x: number; y: number; z: number }[] = [];
+  public readonly branchInteractProxies: THREE.Mesh[] = [];
 
   private readonly openWorldCity: OpenWorldCityVisuals;
   private readonly canalWater: CanalWaterSystem;
@@ -64,10 +65,15 @@ export class CityMapLayer {
       ...this.cityBuildings.colliders,
     );
     this.streetLampPositions.push(...this.openWorldCity.streetLampPositions);
+    this.branchInteractProxies.push(...this.cityBuildings.branchInteractProxies);
 
     if (onLoaded) {
       queueMicrotask(() => onLoaded(this.colliders));
     }
+  }
+
+  public syncBranchStaffCounts(counts: Partial<Record<DistrictId, number>>): void {
+    this.cityBuildings.syncBranchStaffCounts(counts);
   }
 
   public appendActiveKioskColliders(
@@ -75,6 +81,10 @@ export class CityMapLayer {
     out: AabbCollider[],
   ): void {
     this.cityBuildings.appendActiveKioskColliders(unlockedDistricts, out);
+  }
+
+  public getStreamingStats() {
+    return this.cityBuildings.getStreamingStats();
   }
 
   public update(

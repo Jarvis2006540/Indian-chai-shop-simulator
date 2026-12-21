@@ -3,9 +3,12 @@ import {
   CitySpatialIndex,
   getTrafficSignalPhase,
 } from './cityMapLayout';
+import { LIVING_HOUSES } from './livingHouses';
 import type { GameManager } from './Services';
 
 export type AmbientPedestrianState = 'walking' | 'waiting' | 'idle' | 'crossing' | 'fleeing';
+
+export type PedestrianRoutineRole = 'college_student' | 'office_worker' | 'bus_commuter' | 'shopper';
 
 export interface Waypoint {
   x: number;
@@ -13,6 +16,8 @@ export interface Waypoint {
   connections: number[];
   type: 'sidewalk' | 'crosswalk' | 'plaza' | 'building_entrance' | 'bus_stop' | 'parked_vehicle';
   crossAxis?: 'ew' | 'ns';
+  destinationTag?: 'college' | 'office' | 'bus_stop' | 'shop' | 'home';
+  label?: string;
 }
 
 export interface AmbientPedestrianAgent {
@@ -23,6 +28,8 @@ export interface AmbientPedestrianAgent {
   speed: number;
   targetSpeed: number;
   state: AmbientPedestrianState;
+  routineRole: PedestrianRoutineRole;
+  routineLabel: string;
   modelKey: string;
   skinTone: number;
   shirtColor: number;
@@ -61,9 +68,9 @@ const WAIT_AT_CROSSWALK_MAX = 2.6;
 const IDLE_AT_POI_MIN = 2.5;
 const IDLE_AT_POI_MAX = 6.5;
 const SPAWN_DISTANCE_MIN = 18;
-const SPAWN_DISTANCE_MAX = 115;
-const DESPAWN_DISTANCE = 148;
-const HARD_MAX_PEDESTRIANS = 48;
+const SPAWN_DISTANCE_MAX = 135;
+const DESPAWN_DISTANCE = 170;
+const HARD_MAX_PEDESTRIANS = 72;
 const CROSSWALK_SPEED_MULT = 1.32;
 const FLEE_SPEED_MULT = 2.25;
 
@@ -74,9 +81,11 @@ function buildCityPedestrianGraph(): Waypoint[] {
     z: number,
     type: Waypoint['type'] = 'sidewalk',
     crossAxis?: 'ew' | 'ns',
+    destinationTag?: Waypoint['destinationTag'],
+    label?: string,
   ): number => {
     const idx = nodes.length;
-    nodes.push({ x, z, connections: [], type, crossAxis });
+    nodes.push({ x, z, connections: [], type, crossAxis, destinationTag, label });
     return idx;
   };
   const connect = (a: number, b: number) => {
@@ -201,13 +210,99 @@ function buildCityPedestrianGraph(): Waypoint[] {
   const medicalsFront = addNode(26, 16.3, 'building_entrance');
   connect(grandSouth[8], medicalsFront);
 
-  const busStop = addNode(-23.5, 16.0, 'bus_stop');
-  connect(grandSouth[4], busStop);
+  const busStop = addNode(-56.5, 15.2, 'bus_stop', undefined, 'bus_stop', 'Clock Arch Bus Stop');
+  connect(grandSouth[1], busStop);
+  connect(grandSouth[2], busStop);
 
-  const collegeGate = addNode(-20, 61.5, 'plaza');
-  connect(southSouth[3], collegeGate);
+  const theatrePlaza = addNode(-83.5, 15.2, 'plaza', undefined, 'shop', 'Shanthi Theatre');
+  connect(grandSouth[0], theatrePlaza);
+  connect(grandSouth[1], theatrePlaza);
 
-  const downtownPlaza = addNode(104, 17.0, 'plaza');
+  // Connect living houses along South College Rd & North Ring Ave so citizens visit their homes
+  for (const house of LIVING_HOUSES) {
+    if (house.z > 20 && house.z < 45) {
+      const hNode = addNode(house.x, house.z + 5.8, 'building_entrance', undefined, 'home', house.name);
+      const nearestS = house.x < -15 ? southNorth[3] : house.x < 15 ? southNorth[4] : southNorth[5];
+      connect(nearestS, hNode);
+    } else if (house.z < -45 && house.z > -70) {
+      const hNode = addNode(house.x, house.z + 5.8, 'building_entrance', undefined, 'home', house.name);
+      const nearestN = house.x < -12 ? northWest[0] : house.x < 10 ? northWest[1] : northWest[2];
+      connect(nearestN, hNode);
+    }
+  }
+
+  // PSG College of Arts & Science + Bus Bay
+  const psgGate = addNode(-20, 61.5, 'plaza', undefined, 'college', 'PSG College of Arts & Science');
+  const psgBusBay = addNode(-20, 59.5, 'bus_stop', undefined, 'bus_stop', 'PSG College Bus Bay');
+  connect(southSouth[3], psgBusBay);
+  connect(psgBusBay, psgGate);
+
+  // University Town Avenue (z = 119.5 south sidewalk -> Hindustan College & Sri Ramakrishna College)
+  const univXs = [-126, -96, -71, -41, -16, 6, 26];
+  const univStrip = univXs.map((x) => addNode(x, 119.5, 'sidewalk'));
+  linkChain(univStrip);
+  connect(southSouth[0], univStrip[1]);
+  connect(southSouth[2], univStrip[3]);
+  connect(southSouth[5], univStrip[6]);
+
+  const ramakrishnaGate = addNode(-71, 122.0, 'plaza', undefined, 'college', 'Sri Ramakrishna College');
+  connect(univStrip[2], ramakrishnaGate);
+  const hindustanBusStop = addNode(-16, 119.5, 'bus_stop', undefined, 'bus_stop', 'Hindustan College Bus Stop');
+  connect(univStrip[4], hindustanBusStop);
+  const hindustanGate = addNode(6, 122.0, 'plaza', undefined, 'college', 'Hindustan College of Arts & Science');
+  connect(univStrip[5], hindustanGate);
+  const kuniyamuthurGate = addNode(-126, 122.0, 'plaza', undefined, 'college', 'Kovai Arts & Tech');
+  connect(univStrip[0], kuniyamuthurGate);
+
+  // IT Corridor East Sidewalk (x = 133.2 -> TCS, Infosys, Google & IT Shuttle Stop)
+  const itZs = [-129, -108, -78, -42, -14, 16, 48];
+  const itCorridorWalk = itZs.map((z, idx) =>
+    addNode(
+      133.2,
+      z,
+      idx === 4 ? 'bus_stop' : 'sidewalk',
+      undefined,
+      idx === 4 ? 'bus_stop' : undefined,
+      idx === 4 ? 'TCS / Infosys IT Shuttle Stop' : undefined,
+    ),
+  );
+  linkChain(itCorridorWalk);
+  connect(grandSouth[18], itCorridorWalk[5]);
+  connect(southNorth[14], itCorridorWalk[6]);
+  connect(northEast[2], itCorridorWalk[3]);
+
+  const tcsPlaza = addNode(139.0, -14, 'plaza', undefined, 'office', 'TCS · Tata Consultancy Services');
+  const infosysPlaza = addNode(139.0, -78, 'plaza', undefined, 'office', 'Infosys Coimbatore Campus');
+  const googlePlaza = addNode(139.0, -129, 'plaza', undefined, 'office', 'Google Kovai Tech Hub');
+  connect(itCorridorWalk[4], tcsPlaza);
+  connect(itCorridorWalk[2], infosysPlaza);
+  connect(itCorridorWalk[0], googlePlaza);
+
+  // Gandhipuram Commercial Hub & Bus Stand (z = -107.6 -> Cross-Cut & Brookefields Shopping)
+  const gandhiXs = [-71, -41, -26, -10, 26];
+  const gandhiWalk = gandhiXs.map((x, idx) =>
+    addNode(
+      x,
+      -107.6,
+      idx === 2 ? 'bus_stop' : 'sidewalk',
+      undefined,
+      idx === 2 ? 'bus_stop' : undefined,
+      idx === 2 ? 'Gandhipuram Town Bus Stand' : undefined,
+    ),
+  );
+  linkChain(gandhiWalk);
+  connect(northWest[0], gandhiWalk[1]);
+  connect(northWest[3], gandhiWalk[4]);
+  const crossCutMall = addNode(-26, -118.0, 'plaza', undefined, 'shop', 'Cross-Cut Silks & Jewellery');
+  const brookefieldsMall = addNode(-71, -118.0, 'plaza', undefined, 'shop', 'Brookefields Galleria');
+  connect(gandhiWalk[2], crossCutMall);
+  connect(gandhiWalk[0], brookefieldsMall);
+
+  // Transport Hub Terminus Bus Bay
+  const terminusBusStop = addNode(110, 59.5, 'bus_stop', undefined, 'bus_stop', 'Kovai Terminus Platform 1');
+  connect(southSouth[13], terminusBusStop);
+
+  const downtownPlaza = addNode(104, 17.0, 'plaza', undefined, 'office', 'Race Course Plaza');
   connect(grandSouth[16], downtownPlaza);
 
   return nodes;
@@ -243,6 +338,58 @@ const ACCENT_COLORS = [
   0x5a2a4a, 0x6a3a5a, 0x7a4a6a, 0x8a5a7a,
 ];
 
+const COLLEGE_MODELS = ['teenager', 'woman_hoodie', 'man_casual', 'office_woman'];
+const OFFICE_MODELS = ['office_woman', 'man_sunglasses', 'man_shaven', 'man_kurta'];
+const ROUTINE_POOL: readonly PedestrianRoutineRole[] = [
+  'college_student',
+  'office_worker',
+  'bus_commuter',
+  'shopper',
+];
+
+function assignRoutineForSeed(seed: number): {
+  routineRole: PedestrianRoutineRole;
+  routineLabel: string;
+  modelKey: string;
+} {
+  const routineRole = ROUTINE_POOL[seed % ROUTINE_POOL.length];
+  if (routineRole === 'college_student') {
+    const colleges = [
+      'Going to PSG College of Arts & Science',
+      'Going to Hindustan College of Arts & Science',
+      'Going to Sri Ramakrishna College of Arts & Science',
+    ];
+    return {
+      routineRole,
+      routineLabel: colleges[seed % colleges.length],
+      modelKey: COLLEGE_MODELS[seed % COLLEGE_MODELS.length],
+    };
+  }
+  if (routineRole === 'office_worker') {
+    const offices = [
+      'Commuting to TCS · Tata Consultancy Services',
+      'Commuting to Infosys Kovai Campus',
+      'Commuting to Google Kovai Hub',
+    ];
+    return {
+      routineRole,
+      routineLabel: offices[seed % offices.length],
+      modelKey: OFFICE_MODELS[seed % OFFICE_MODELS.length],
+    };
+  }
+  if (routineRole === 'bus_commuter') {
+    return {
+      routineRole,
+      routineLabel: 'Waiting at Coimbatore Bus Stop',
+      modelKey: PEDESTRIAN_MODELS[seed % PEDESTRIAN_MODELS.length],
+    };
+  }
+  return {
+    routineRole,
+    routineLabel: 'Shopping in Kovai Nagar Market',
+    modelKey: PEDESTRIAN_MODELS[seed % PEDESTRIAN_MODELS.length],
+  };
+}
 export class AmbientPedestrianSystem {
   private readonly gm: GameManager;
   private readonly agents = new Map<string, AmbientPedestrianAgent>();
@@ -284,9 +431,9 @@ export class AmbientPedestrianSystem {
   public initialize(): void {
     if (this.isInitialized) return;
     this.isInitialized = true;
-    const initialCount = Math.min(this.maxPedestriansCap, 14);
+    const initialCount = Math.min(this.maxPedestriansCap, 22);
     for (let i = 0; i < initialCount; i++) {
-      this.trySpawnPedestrian();
+      this.trySpawnPedestrian(i % 3 === 0);
     }
   }
 
@@ -298,7 +445,8 @@ export class AmbientPedestrianSystem {
     const safeIdx = Math.max(0, Math.min(CITY_PEDESTRIAN_WAYPOINTS.length - 1, wpIndex));
     const wp = CITY_PEDESTRIAN_WAYPOINTS[safeIdx];
     const seed = this.nextAgentId++;
-    const nextWp = this.pickNextWaypoint(safeIdx, -1);
+    const profile = assignRoutineForSeed(seed);
+    const nextWp = this.pickNextWaypoint(safeIdx, -1, profile.routineRole);
     const target = CITY_PEDESTRIAN_WAYPOINTS[nextWp];
     const dx = target.x - wp.x;
     const dz = target.z - wp.z;
@@ -310,7 +458,9 @@ export class AmbientPedestrianSystem {
       speed: 0,
       targetSpeed: WALK_SPEED_BASE,
       state,
-      modelKey: PEDESTRIAN_MODELS[seed % PEDESTRIAN_MODELS.length],
+      routineRole: profile.routineRole,
+      routineLabel: profile.routineLabel,
+      modelKey: profile.modelKey,
       skinTone: SKIN_TONES[seed % SKIN_TONES.length],
       shirtColor: SHIRT_COLORS[seed % SHIRT_COLORS.length],
       accentColor: ACCENT_COLORS[seed % ACCENT_COLORS.length],
@@ -396,15 +546,22 @@ export class AmbientPedestrianSystem {
     this.applyPedestrianSeparation(dt);
   }
 
-  private trySpawnPedestrian(): void {
+  private trySpawnPedestrian(preferBusStop = false): void {
     if (this.agents.size >= this.maxPedestriansCap) return;
 
-    const spawnWpIdx = this.pickSpawnWaypoint();
+    const spawnWpIdx = this.pickSpawnWaypoint(preferBusStop);
     if (spawnWpIdx === -1) return;
 
     const wp = CITY_PEDESTRIAN_WAYPOINTS[spawnWpIdx];
     const seed = this.nextAgentId++;
-    const nextWp = this.pickNextWaypoint(spawnWpIdx, -1);
+    const profile = preferBusStop && wp.type === 'bus_stop'
+      ? {
+          routineRole: 'bus_commuter' as const,
+          routineLabel: `Waiting at ${wp.label ?? 'Bus Stop'}`,
+          modelKey: PEDESTRIAN_MODELS[seed % PEDESTRIAN_MODELS.length],
+        }
+      : assignRoutineForSeed(seed);
+    const nextWp = this.pickNextWaypoint(spawnWpIdx, -1, profile.routineRole);
     const targetWp = CITY_PEDESTRIAN_WAYPOINTS[nextWp];
     const dx = targetWp.x - wp.x;
     const dz = targetWp.z - wp.z;
@@ -418,6 +575,7 @@ export class AmbientPedestrianSystem {
       sz = wp.z;
     }
 
+    const standAtBusStop = wp.type === 'bus_stop' && (preferBusStop || profile.routineRole === 'bus_commuter');
     const agent: AmbientPedestrianAgent = {
       id: `ambient_${seed}`,
       x: sx,
@@ -425,8 +583,10 @@ export class AmbientPedestrianSystem {
       yaw: Math.atan2(dx, dz),
       speed: 0,
       targetSpeed: WALK_SPEED_BASE + (Math.random() - 0.5) * WALK_SPEED_VARIANCE,
-      state: 'walking',
-      modelKey: PEDESTRIAN_MODELS[Math.floor(Math.random() * PEDESTRIAN_MODELS.length)],
+      state: standAtBusStop ? 'idle' : 'walking',
+      routineRole: profile.routineRole,
+      routineLabel: profile.routineLabel,
+      modelKey: profile.modelKey,
       skinTone: SKIN_TONES[Math.floor(Math.random() * SKIN_TONES.length)],
       shirtColor: SHIRT_COLORS[Math.floor(Math.random() * SHIRT_COLORS.length)],
       accentColor: ACCENT_COLORS[Math.floor(Math.random() * ACCENT_COLORS.length)],
@@ -437,7 +597,7 @@ export class AmbientPedestrianSystem {
       path: [],
       pathProgress: 0,
       waitTimer: 0,
-      idleTimer: 0,
+      idleTimer: standAtBusStop ? 6.0 + Math.random() * 8.0 : 0,
       seed,
       distanceToPlayer: 0,
       lodLevel: 0,
@@ -446,25 +606,51 @@ export class AmbientPedestrianSystem {
     this.agents.set(agent.id, agent);
   }
 
-  private pickSpawnWaypoint(): number {
+  private pickSpawnWaypoint(preferBusStop = false): number {
     const candidates: number[] = [];
+    const busStops: number[] = [];
     for (let i = 0; i < CITY_PEDESTRIAN_WAYPOINTS.length; i++) {
       const wp = CITY_PEDESTRIAN_WAYPOINTS[i];
       if (wp.type === 'crosswalk') continue;
       const dist = Math.hypot(wp.x - this.playerPos.x, wp.z - this.playerPos.z);
+      if (preferBusStop && wp.type === 'bus_stop' && dist <= DESPAWN_DISTANCE) {
+        busStops.push(i);
+      }
       if (dist >= SPAWN_DISTANCE_MIN && dist <= SPAWN_DISTANCE_MAX) {
         candidates.push(i);
       }
+    }
+    if (preferBusStop && busStops.length > 0) {
+      return busStops[Math.floor(Math.random() * busStops.length)];
     }
     if (candidates.length === 0) return -1;
     return candidates[Math.floor(Math.random() * candidates.length)];
   }
 
-  private pickNextWaypoint(current: number, previous: number): number {
+  private pickNextWaypoint(
+    current: number,
+    previous: number,
+    routineRole?: PedestrianRoutineRole,
+  ): number {
     const wp = CITY_PEDESTRIAN_WAYPOINTS[current];
     if (!wp || wp.connections.length === 0) return current;
     const valid = wp.connections.filter((c) => c !== previous);
     const pool = valid.length > 0 ? valid : wp.connections;
+    if (routineRole && pool.length > 1) {
+      // Bias selection slightly toward matching routine destination (college, office, bus_stop, shop)
+      const desiredTag =
+        routineRole === 'college_student'
+          ? 'college'
+          : routineRole === 'office_worker'
+            ? 'office'
+            : routineRole === 'bus_commuter'
+              ? 'bus_stop'
+              : 'shop';
+      const preferred = pool.filter((idx) => CITY_PEDESTRIAN_WAYPOINTS[idx]?.destinationTag === desiredTag);
+      if (preferred.length > 0 && Math.random() < 0.75) {
+        return preferred[Math.floor(Math.random() * preferred.length)];
+      }
+    }
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
@@ -664,7 +850,7 @@ export class AmbientPedestrianSystem {
       agent.currentWaypoint = agent.targetWaypoint;
 
       const reachedWp = CITY_PEDESTRIAN_WAYPOINTS[agent.currentWaypoint];
-      const nextWp = this.pickNextWaypoint(agent.currentWaypoint, prev);
+      const nextWp = this.pickNextWaypoint(agent.currentWaypoint, prev, agent.routineRole);
       const nextNode = CITY_PEDESTRIAN_WAYPOINTS[nextWp];
       const isAboutToCrossRoad =
         reachedWp.type === 'crosswalk' &&
@@ -683,10 +869,19 @@ export class AmbientPedestrianSystem {
         reachedWp.type === 'bus_stop' ||
         reachedWp.type === 'plaza'
       ) {
-        if (Math.random() < 0.35) {
+        const isBusStopWaiter = reachedWp.type === 'bus_stop' && (agent.routineRole === 'bus_commuter' || Math.random() < 0.72);
+        if (isBusStopWaiter || Math.random() < 0.42) {
           agent.state = 'idle';
-          agent.idleTimer = IDLE_AT_POI_MIN + Math.random() * (IDLE_AT_POI_MAX - IDLE_AT_POI_MIN);
+          agent.idleTimer = isBusStopWaiter
+            ? 6.5 + Math.random() * 8.5
+            : IDLE_AT_POI_MIN + Math.random() * (IDLE_AT_POI_MAX - IDLE_AT_POI_MIN);
           agent.targetSpeed = 0;
+          if (reachedWp.label) {
+            agent.routineLabel =
+              reachedWp.type === 'bus_stop'
+                ? `Waiting for bus at ${reachedWp.label}`
+                : `Visiting ${reachedWp.label}`;
+          }
         } else {
           agent.targetWaypoint = nextWp;
         }
@@ -782,7 +977,7 @@ export class AmbientPedestrianSystem {
 
     if (agent.idleTimer <= 0) {
       agent.state = 'walking';
-      agent.targetWaypoint = this.pickNextWaypoint(agent.currentWaypoint, agent.previousWaypoint);
+      agent.targetWaypoint = this.pickNextWaypoint(agent.currentWaypoint, agent.previousWaypoint, agent.routineRole);
     }
   }
 
@@ -804,7 +999,7 @@ export class AmbientPedestrianSystem {
       agent.previousWaypoint = prev;
       agent.currentWaypoint = agent.targetWaypoint;
       agent.state = 'walking';
-      agent.targetWaypoint = this.pickNextWaypoint(agent.currentWaypoint, prev);
+      agent.targetWaypoint = this.pickNextWaypoint(agent.currentWaypoint, prev, agent.routineRole);
     }
   }
 
@@ -835,7 +1030,7 @@ export class AmbientPedestrianSystem {
       agent.state = 'walking';
       agent.currentWaypoint = nearestIdx;
       agent.previousWaypoint = nearestIdx;
-      agent.targetWaypoint = this.pickNextWaypoint(nearestIdx, -1);
+      agent.targetWaypoint = this.pickNextWaypoint(nearestIdx, -1, agent.routineRole);
     }
   }
 

@@ -32,6 +32,8 @@ import {
   resolveCircleVsVehicleObb,
   VEHICLE_SPECS,
 } from '../core/vehicles';
+import { DISTRICT_KIOSK_SPOTS } from '../core/cityMapLayout';
+import type { DistrictId } from '../core/cityWorld';
 import {
   computeAtmosphericSkyParams,
   computeBoilingAudioParams,
@@ -48,7 +50,9 @@ import { CoimbatoreWorldLayer } from './coimbatoreWorldBuilder';
 import { CustomerVisualPool } from './customerBuilder';
 import { EmployeeVisualPool } from './employeeBuilder';
 import { FirstPersonRig } from './firstPersonRig';
+import { LivingHousesVisuals } from './livingHousesBuilder';
 import { OtherShopsVisuals } from './otherShopsBuilder';
+import { getPlayerHomeSpec } from '../core/livingHouses';
 import {
   buildChaiShopWorld,
   type BuiltShopScene,
@@ -103,6 +107,8 @@ export interface EngineCallbacks {
   onDrivingChange?: (driving: DrivingHudState | null) => void;
   onOpenOtherShop?: (shopId: OtherShopId) => void;
   onShopShutterChange?: (isOpen: boolean) => void;
+  onShopNightStatusChange?: (status: { closedForNight: boolean; homeDistanceM: number }) => void;
+  onOpenStaffForDistrict?: (districtId: DistrictId) => void;
   onInteractStation: (stationId: StationId) => void;
   onTogglePause: () => void;
   onToggleRecipeBook: () => void;
@@ -224,6 +230,7 @@ export class ChaiShopEngine {
   private readonly cityMapLayer: CityMapLayer;
   private readonly otherShopsSystem: OtherShopsSystem;
   private readonly otherShopsVisuals: OtherShopsVisuals;
+  private readonly livingHouses: LivingHousesVisuals;
   private readonly vehicleSystem: DrivableVehicleSystem;
   private readonly vehicleVisuals: DrivableVehicleVisuals;
   private readonly firstPersonRig: FirstPersonRig;
@@ -236,6 +243,13 @@ export class ChaiShopEngine {
   // Driving camera & focus tracking
   private focusedVehicleId: string | null = null;
   private focusedOtherShopId: OtherShopId | null = null;
+  private focusedHouseDoorKey: string | null = null;
+  private focusedHouseBedKey: string | null = null;
+  private focusedBranchActionKey: string | null = null;
+  private focusedPlacedEqId: string | null = null;
+  private unsubShopNight?: () => void;
+  private lastNightSig = '';
+  private nightUiCooldown = 0;
   private drivingFirstPerson = false;
   private lastDrivingSig = '';
   private drivingUiCooldown = 0;
@@ -536,6 +550,17 @@ export class ChaiShopEngine {
       this.assetLibrary,
       isLowPower,
     );
+    this.livingHouses = new LivingHousesVisuals(this.world.root, this.textures, isLowPower);
+    this.gameManager.enableSleepToCompleteDay(true);
+    this.unsubShopNight = this.gameManager.events.subscribe('shopClosingForNight', ({ closedForNight }) => {
+      if (closedForNight) {
+        this.sound.playBrassBell();
+      }
+      const home = getPlayerHomeSpec();
+      const homeDist = Math.round(Math.hypot(this.playerPos.x - home.x, this.playerPos.z - home.z));
+      this.lastNightSig = `${closedForNight}|${homeDist}`;
+      this.callbacks.onShopNightStatusChange?.({ closedForNight, homeDistanceM: homeDist });
+    });
     this.vehicleVisuals = new DrivableVehicleVisuals(this.world.root, this.textures, this.assetLibrary);
     this.firstPersonRig = new FirstPersonRig(this.scene);
     // Initialize city-wide intelligent ambient pedestrians with spatial obstacle & signal awareness
@@ -603,6 +628,7 @@ export class ChaiShopEngine {
       isAfterHours: this.gameManager.isAfterHoursMode(),
       coimbatoreModelsLoaded: this.coimbatoreWorldLayer.getLoadedCount(),
       coimbatoreCitizens: this.coimbatoreCitizenCrowd.getStatusSummary(),
+      streamStats: this.cityMapLayer.getStreamingStats(),
       drawCalls: this.renderer.info.render.calls,
       triangles: this.renderer.info.render.triangles,
       visibleBreakdown: (() => {
@@ -773,14 +799,29 @@ export class ChaiShopEngine {
     this.targetPitch = next.pitch;
   }
 
-  public snapToPlayerSpawn(options?: { insideShop?: boolean }): void {
+  public snapToPlayerSpawn(options?: { insideShop?: boolean; atHome?: boolean }): void {
     if (this.vehicleSystem.isDriving()) {
       this.vehicleSystem.exitVehicle();
       this.callbacks.onDrivingChange?.(null);
       this.lastDrivingSig = '';
     }
     const startInside = options?.insideShop ?? this.interaction.isShopShutterOpen();
-    if (startInside) {
+    if (options?.atHome) {
+      const home = getPlayerHomeSpec();
+      const porchX = home.x;
+      const porchZ = home.z + home.depth * 0.5 + 1.15;
+      this.playerGroundY = getOpenWorldElevationAt(
+        porchX,
+        porchZ,
+        (wx, wz) => this.cityMapLayer.spatialIndex.sampleGroundY(wx, wz),
+      );
+      this.playerPos.set(porchX, EYE_HEIGHT + this.playerGroundY, porchZ);
+      this.playerYaw = Math.PI - 0.14;
+      this.playerPitch = -0.04;
+      this.targetYaw = this.playerYaw;
+      this.targetPitch = -0.04;
+      this.world.shopShutter.openProgress = 0;
+    } else if (startInside) {
       this.playerGroundY = 0.34;
       this.playerPos.set(-3.4, EYE_HEIGHT + 0.34, -1.95);
       this.playerYaw = Math.PI - 0.14;
@@ -816,6 +857,56 @@ export class ChaiShopEngine {
     this.updateCenterRaycast(0.1);
     this.callbacks.onShopShutterChange?.(this.interaction.isShopShutterOpen());
     this.renderer.render(this.scene, this.camera);
+  }
+
+  public travelToDistrictIn3D(districtId: DistrictId): { ok: boolean; message: string } {
+    if (!this.cityWorld) {
+      return { ok: false, message: 'City map not active.' };
+    }
+    const res = this.cityWorld.travelToDistrict(districtId);
+    if (!res.ok) return { ok: false, message: res.message };
+
+    if (this.vehicleSystem.isDriving()) {
+      this.vehicleSystem.exitVehicle();
+      this.callbacks.onDrivingChange?.(null);
+      this.lastDrivingSig = '';
+    }
+
+    if (districtId === 'central_market') {
+      this.playerGroundY = getOpenWorldElevationAt(1.6, 6.75, (wx, wz) =>
+        this.cityMapLayer.spatialIndex.sampleGroundY(wx, wz),
+      );
+      this.playerPos.set(1.6, EYE_HEIGHT + this.playerGroundY, 6.75);
+      this.playerYaw = 0;
+      this.targetYaw = 0;
+      this.playerPitch = 0.04;
+      this.targetPitch = 0.04;
+    } else {
+      const spot = DISTRICT_KIOSK_SPOTS.find((s) => s.districtId === districtId);
+      if (spot) {
+        const sx = spot.x + Math.sin(spot.yaw) * 3.15;
+        const sz = spot.z + Math.cos(spot.yaw) * 3.15;
+        this.playerGroundY = getOpenWorldElevationAt(sx, sz, (wx, wz) =>
+          this.cityMapLayer.spatialIndex.sampleGroundY(wx, wz),
+        );
+        this.playerPos.set(sx, EYE_HEIGHT + this.playerGroundY, sz);
+        this.playerYaw = spot.yaw;
+        this.targetYaw = spot.yaw;
+        this.playerPitch = -0.04;
+        this.targetPitch = -0.04;
+      }
+    }
+
+    this.keysHeld.clear();
+    this.camera.position.copy(this.playerPos);
+    this.camera.rotation.set(this.playerPitch, this.playerYaw, 0, 'YXZ');
+    this.camera.updateMatrixWorld(true);
+    this.clearFocus();
+    this.lastPromptSignature = '__force_refresh__';
+    this.updateCenterRaycast(0.1);
+    this.gameManager.events.publish('notification', { message: res.message, tone: 'success' });
+    this.renderer.render(this.scene, this.camera);
+    return { ok: true, message: res.message };
   }
 
   private applyShutterVisualTransform(): void {
@@ -931,10 +1022,13 @@ export class ChaiShopEngine {
         if (item.id === 'item_copper_patila' && cookSnap) {
           const hasLiquid = cookSnap.totalLiquidUnits > 0 || cookSnap.ingredientCount > 0;
           visual.liquidMesh.visible = hasLiquid;
+          this.world.patilaLiquidBodyMesh.visible = hasLiquid;
           if (hasLiquid) {
             const mat = visual.liquidMesh.material as THREE.MeshStandardMaterial;
             mat.color.set(cookSnap.liquidColorHex);
-            visual.liquidMesh.position.y = 0.085 + Math.min(0.052, cookSnap.totalLiquidUnits * 0.032);
+            const depth = 0.026 + Math.min(0.076, cookSnap.totalLiquidUnits * 0.045);
+            this.world.patilaLiquidBodyMesh.scale.set(1, depth, 1);
+            visual.liquidMesh.position.y = 0.015 + depth;
           }
         } else {
           visual.liquidMesh.visible = item.fillState !== 'empty';
@@ -1061,6 +1155,109 @@ export class ChaiShopEngine {
     if (this.focusedOtherShopId) {
       this.sound.playBrassBell();
       this.callbacks.onOpenOtherShop?.(this.focusedOtherShopId);
+      return;
+    }
+
+    // Open / Close hinged Main or Bedroom doors on any residential living house
+    if (this.focusedHouseDoorKey) {
+      const res = this.livingHouses.toggleDoor(this.focusedHouseDoorKey);
+      if (res.ok) {
+        this.sound.playDoorSwing(res.isOpen);
+        this.firstPersonRig.triggerActionPulse();
+        this.gameManager.events.publish('notification', {
+          message: res.message,
+          tone: 'info',
+        });
+        this.lastPromptSignature = '__force_refresh__';
+      }
+      return;
+    }
+
+    // Interact with a bed — sleep in #10 Kovai Chai House to complete the day!
+    if (this.focusedHouseBedKey) {
+      const bed = this.livingHouses.beds.get(this.focusedHouseBedKey);
+      if (!bed) return;
+      if (bed.isPlayerHome) {
+        const sleepRes = this.gameManager.sleepInHomeBed();
+        if (sleepRes.ok) {
+          this.sound.playWoodTap();
+          this.clearFocus();
+        } else {
+          this.sound.playInvalidAction();
+          this.gameManager.events.publish('notification', {
+            message: sleepRes.message,
+            tone: 'warning',
+          });
+        }
+      } else {
+        this.sound.playInvalidAction();
+        this.gameManager.events.publish('notification', {
+          message: `${bed.houseName} is home to ${bed.residents.join(', ')}. Go to #10 Kovai Chai House to sleep.`,
+          tone: 'warning',
+        });
+      }
+      return;
+    }
+
+    // Playable Outer Kovai Nagar District Branch Counters & Branch Staffing
+    if (this.focusedBranchActionKey) {
+      if (this.focusedBranchActionKey.startsWith('branch_serve:')) {
+        const dId = this.focusedBranchActionKey.slice('branch_serve:'.length) as DistrictId;
+        if (this.cityWorld) {
+          const serveRes = this.cityWorld.serveCounterOrderAtBranch(dId);
+          if (serveRes.ok) {
+            this.sound.playServeChime();
+            this.firstPersonRig.triggerActionPulse();
+            this.gameManager.progression.addXp(8, serveRes.recipeName);
+          } else {
+            this.sound.playInvalidAction();
+          }
+        }
+      } else if (this.focusedBranchActionKey.startsWith('branch_staff:')) {
+        const dId = this.focusedBranchActionKey.slice('branch_staff:'.length) as DistrictId;
+        this.sound.playBrassBell();
+        if (this.callbacks.onOpenStaffForDistrict) {
+          this.callbacks.onOpenStaffForDistrict(dId);
+        } else {
+          this.callbacks.onToggleStaffModal?.();
+        }
+      }
+      return;
+    }
+
+    // Placed Equipment Direct 3D Interaction (Repair / Upgrade with [E], Rotate with LMB)
+    if (this.focusedPlacedEqId && this.construction) {
+      if (action === 'secondary') {
+        const rotRes = this.construction.rotatePlacedEquipment(this.focusedPlacedEqId);
+        if (rotRes.ok) {
+          this.sound.playWoodTap();
+          this.expansionVisuals.syncPlacedEquipment(this.construction, performance.now() * 0.001);
+        } else {
+          this.sound.playInvalidAction();
+        }
+        this.gameManager.events.publish('notification', {
+          message: rotRes.message,
+          tone: rotRes.ok ? 'info' : 'warning',
+        });
+        return;
+      }
+      const repairCost = this.construction.getRepairCost(this.focusedPlacedEqId);
+      const res =
+        repairCost > 0
+          ? this.construction.repairEquipment(this.focusedPlacedEqId)
+          : this.construction.upgradePlacedEquipment(this.focusedPlacedEqId);
+      if (res.ok) {
+        this.sound.playBrassBell();
+        this.firstPersonRig.triggerActionPulse();
+        this.expansionVisuals.syncPlacedEquipment(this.construction, performance.now() * 0.001);
+        this.lastPromptSignature = '__force_refresh__';
+      } else {
+        this.sound.playInvalidAction();
+      }
+      this.gameManager.events.publish('notification', {
+        message: res.message,
+        tone: res.ok ? 'success' : 'warning',
+      });
       return;
     }
 
@@ -1621,6 +1818,7 @@ export class ChaiShopEngine {
 
     if (state === 'Playing') {
       const shopOpened = this.interaction.isShopShutterOpen();
+      const shopClosedForNight = this.gameManager.isShopClosedForNight();
 
       // Day clock, utilities, customers, staff, and online orders begin once the player opens the rolling shop shutter
       if (shopOpened) {
@@ -1633,16 +1831,28 @@ export class ChaiShopEngine {
         });
       }
 
+      this.nightUiCooldown -= dt;
+      if (this.nightUiCooldown <= 0) {
+        this.nightUiCooldown = 0.25;
+        const home = getPlayerHomeSpec();
+        const homeDist = Math.round(Math.hypot(this.playerPos.x - home.x, this.playerPos.z - home.z));
+        const nightSig = `${shopClosedForNight}|${shopClosedForNight ? homeDist : -1}`;
+        if (nightSig !== this.lastNightSig) {
+          this.lastNightSig = nightSig;
+          this.callbacks.onShopNightStatusChange?.({
+            closedForNight: shopClosedForNight,
+            homeDistanceM: homeDist,
+          });
+        }
+      }
+
       const cooking = this.interaction.getCookingSystem();
       if (cooking) {
-        const events = shopOpened ? cooking.update(dt) : { overflowedNow: false, burntNow: false };
+        const cookSpeedMult = this.construction?.getGameplayBonuses().cookSpeedMultiplier ?? 1;
+        const events = shopOpened ? cooking.update(dt * cookSpeedMult) : { overflowedNow: false, burntNow: false };
         if (events.overflowedNow) {
           this.sound.playOverflowSizzle();
           this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.25);
-          this.gameManager.events.publish('notification', {
-            message: 'Milk boiling over! Lower the Gas Stove flame to Medium or Low!',
-            tone: 'warning',
-          });
         }
         if (events.burntNow) {
           this.sound.playBurnAlert();
@@ -1664,9 +1874,18 @@ export class ChaiShopEngine {
           if (patilaVisual?.liquidMesh) {
             const hasLiquid = snap.totalLiquidUnits > 0 || snap.ingredientCount > 0;
             patilaVisual.liquidMesh.visible = hasLiquid;
+            this.world.patilaLiquidBodyMesh.visible = hasLiquid;
             if (hasLiquid) {
               (patilaVisual.liquidMesh.material as THREE.MeshStandardMaterial).color.set(snap.liquidColorHex);
-              patilaVisual.liquidMesh.position.y = 0.085 + Math.min(0.052, snap.totalLiquidUnits * 0.032);
+              const boilIntensity =
+                snap.temperatureC >= 82 && snap.stage !== 'Burnt'
+                  ? Math.min(1, (snap.temperatureC - 82) / 18)
+                  : 0;
+              const baseDepth = 0.026 + Math.min(0.076, snap.totalLiquidUnits * 0.045);
+              const milkRise = (snap.ingredients['fresh_milk'] ?? 0) > 0 ? boilIntensity * 0.018 : boilIntensity * 0.006;
+              const depth = Math.min(0.125, baseDepth + milkRise);
+              this.world.patilaLiquidBodyMesh.scale.set(1, depth, 1);
+              patilaVisual.liquidMesh.position.y = 0.015 + depth;
             }
           }
           const order = cooking.getCurrentOrder();
@@ -1692,7 +1911,7 @@ export class ChaiShopEngine {
         }
       }
       const customers = this.interaction.getCustomerSystem();
-      if (customers && shopOpened) {
+      if (customers && (shopOpened || shopClosedForNight)) {
         const custEvents = customers.update(dt);
         if (custEvents.newArrivals.length > 0) {
           const arrival = custEvents.newArrivals[0];
@@ -1721,7 +1940,7 @@ export class ChaiShopEngine {
         }
       }
       if (this.employees) {
-        if (shopOpened) {
+        if (shopOpened || shopClosedForNight) {
           const empEvents = this.employees.update(dt);
           if (empEvents.completedJobs.length > 0) {
             const job = empEvents.completedJobs[0];
@@ -1739,7 +1958,7 @@ export class ChaiShopEngine {
           }
         }
         this.employeeVisuals.sync(
-          this.employees.getEmployees(),
+          this.employees.getEmployees('central_market'),
           this.employees.getDirtyMesses(),
           this.employees.getReadyTrayDrinks(),
           now * 0.001,
@@ -1788,8 +2007,14 @@ export class ChaiShopEngine {
             tone: 'warning',
           });
         }
-        this.expansionVisuals.syncBranding(this.construction.getBranding());
+        this.expansionVisuals.syncBranding(
+          this.construction.getBranding(),
+          this.construction.getCurrentTier().index,
+        );
         this.expansionVisuals.syncPlacedEquipment(this.construction, now * 0.001);
+        this.gameManager.inventory.setExtraCapacityBonus(
+          this.construction.getGameplayBonuses().storageCapacityBonus,
+        );
         this.updateConstructionGhost();
       }
       if (this.onlineDelivery) {
@@ -1941,6 +2166,14 @@ export class ChaiShopEngine {
         this.playerPos.z,
         skyNow.sunElevationDeg,
       );
+      this.livingHouses.update(
+        this.playerPos.x,
+        this.playerPos.z,
+        skyNow.sunElevationDeg,
+        this.qualityProfile.tier,
+        simTimeSec,
+        shopClosedForNight,
+      );
 
       if (isDriving) {
         this.updateDrivingCamera(moveDt);
@@ -1966,6 +2199,7 @@ export class ChaiShopEngine {
       const tSecMenu = now * 0.001;
       this.otherShopsVisuals.sync(this.otherShopsSystem, null, 0, 6.75, tSecMenu, this.qualityProfile);
       this.vehicleVisuals.sync(this.vehicleSystem, null, false, tSecMenu, this.qualityProfile, 0, 6.75, 40);
+      this.livingHouses.update(0, 6.75, 40, this.qualityProfile.tier, tSecMenu, false);
       this.syncCustomerVisuals(tSecMenu);
       // Update ambient pedestrians on title screen too
       this.ambientPedestrianSystem.update(dt, 0, 6.75, 0);
@@ -2201,6 +2435,7 @@ export class ChaiShopEngine {
           this.frameColliders.push(door.collider);
         }
       }
+      this.livingHouses.appendClosedDoorColliders(this.frameColliders);
 
       this.cityMapLayer.appendActiveKioskColliders(
         this.cityWorld?.getUnlockedDistrictIds() ?? ['central_market'],
@@ -2239,6 +2474,7 @@ export class ChaiShopEngine {
         const moveRes = stepFirstPersonMovement({
           x: curX,
           z: curZ,
+          playerY: this.playerGroundY,
           yaw: this.playerYaw,
           forward: forwardInput,
           strafe: strafeInput,
@@ -2454,6 +2690,16 @@ export class ChaiShopEngine {
     for (let i = 0; i < this.otherShopsVisuals.interactProxies.length; i++) {
       this.raycastPool.push(this.otherShopsVisuals.interactProxies[i]);
     }
+    for (let i = 0; i < this.livingHouses.interactProxies.length; i++) {
+      this.raycastPool.push(this.livingHouses.interactProxies[i]);
+    }
+    for (let i = 0; i < this.cityMapLayer.branchInteractProxies.length; i++) {
+      const bp = this.cityMapLayer.branchInteractProxies[i];
+      if (bp.visible) this.raycastPool.push(bp);
+    }
+    for (let i = 0; i < this.expansionVisuals.placedInteractProxies.length; i++) {
+      this.raycastPool.push(this.expansionVisuals.placedInteractProxies[i]);
+    }
 
     const hits = this.raycaster.intersectObjects(this.raycastPool, false);
 
@@ -2461,6 +2707,10 @@ export class ChaiShopEngine {
     let hitCustomerId: string | null = null;
     let hitVehicleId: string | null = null;
     let hitOtherShopId: OtherShopId | null = null;
+    let hitHouseDoorKey: string | null = null;
+    let hitHouseBedKey: string | null = null;
+    let hitBranchActionKey: string | null = null;
+    let hitPlacedEqId: string | null = null;
     for (const hit of hits) {
       const key = hit.object.userData.interactKey as string | undefined;
       if (!key || key === heldKey) continue;
@@ -2481,6 +2731,26 @@ export class ChaiShopEngine {
       }
 
       if (hit.distance > this.interaction.getInteractionDistance()) continue;
+
+      if (key.startsWith('housedoor:')) {
+        hitHouseDoorKey = key;
+        break;
+      }
+
+      if (key.startsWith('housebed:')) {
+        hitHouseBedKey = key;
+        break;
+      }
+
+      if (key.startsWith('branch_serve:') || key.startsWith('branch_staff:')) {
+        hitBranchActionKey = key;
+        break;
+      }
+
+      if (key.startsWith('placedeq:')) {
+        hitPlacedEqId = hit.object.userData.placedEqId as string;
+        break;
+      }
 
       const candidate = this.interactableByKey.get(key);
       if (!candidate) continue;
@@ -2534,6 +2804,94 @@ export class ChaiShopEngine {
           unavailableReason: null,
         };
       }
+    } else if (hitHouseDoorKey) {
+      const door = this.livingHouses.doors.get(hitHouseDoorKey);
+      if (door) {
+        prompt = {
+          targetKey: hitHouseDoorKey,
+          title: `${door.houseName} — ${door.doorLabel}`,
+          subtitle: door.isOpen ? 'Door is open · Enter or close behind you' : 'Door is closed · Swing open to enter',
+          primaryLabel: door.isOpen ? 'Close Door [E]' : 'Open Door [E]',
+          secondaryLabel: null,
+          available: true,
+          unavailableReason: null,
+        };
+      }
+    } else if (hitHouseBedKey) {
+      const bed = this.livingHouses.beds.get(hitHouseBedKey);
+      if (bed) {
+        const isClosedForNight = this.gameManager.isShopClosedForNight();
+        const isAfterLateShift = this.gameManager.time.getSnapshot().minuteOfDay >= 19 * 60;
+        const canSleepNow = bed.isPlayerHome && (isClosedForNight || isAfterLateShift);
+        prompt = {
+          targetKey: hitHouseBedKey,
+          title: bed.isPlayerHome ? 'Your Master Bed (#10 Kovai Chai House)' : `${bed.houseName} — Bed`,
+          subtitle: bed.isPlayerHome
+            ? canSleepNow
+              ? 'Sleep now to settle rent & start tomorrow morning'
+              : 'Finish today’s shop shift first (after 7 PM or close via Clock) before sleeping'
+            : `Residents: ${bed.residents.join(', ')}`,
+          primaryLabel: bed.isPlayerHome ? 'Sleep & Complete Day [E]' : 'Inspect Home',
+          secondaryLabel: null,
+          available: canSleepNow,
+          unavailableReason: bed.isPlayerHome
+            ? canSleepNow
+              ? null
+              : 'Shop shift is still active — close for the night via Shift Clock or work until 10:00 PM.'
+            : 'Neighbors live here',
+        };
+      }
+    } else if (hitBranchActionKey) {
+      if (hitBranchActionKey.startsWith('branch_serve:')) {
+        const dId = hitBranchActionKey.slice('branch_serve:'.length) as DistrictId;
+        const dDef = this.cityWorld?.getDistricts().find((d) => d.id === dId);
+        const branchStaff = this.employees?.getEmployees(dId).length ?? 0;
+        prompt = {
+          targetKey: hitBranchActionKey,
+          title: `${dDef?.name ?? 'Kovai Branch'} — Brew & Serve Counter`,
+          subtitle: `${branchStaff} staff working · Price Tolerance ${dDef?.priceToleranceMultiplier ?? 1}x`,
+          primaryLabel: 'Brew & Serve Chai [E]',
+          secondaryLabel: null,
+          available: true,
+          unavailableReason: null,
+        };
+      } else {
+        const dId = hitBranchActionKey.slice('branch_staff:'.length) as DistrictId;
+        const dDef = this.cityWorld?.getDistricts().find((d) => d.id === dId);
+        const stCount = this.employees?.getEmployees(dId).length ?? 0;
+        prompt = {
+          targetKey: hitBranchActionKey,
+          title: `${dDef?.name ?? 'Kovai Branch'} — Branch Register`,
+          subtitle: `${stCount}/4 Branch Employees Hired · View Sales minus Employee Coolie`,
+          primaryLabel: 'Hire / Manage Branch Staff [E]',
+          secondaryLabel: null,
+          available: true,
+          unavailableReason: null,
+        };
+      }
+    } else if (hitPlacedEqId && this.construction) {
+      const inst = this.construction.getPlacedEquipment().find((p) => p.instanceId === hitPlacedEqId);
+      if (inst) {
+        const bp = this.construction.getBlueprint(inst.blueprintId);
+        const repairCost = this.construction.getRepairCost(inst.instanceId);
+        const upgCost = Math.round(bp.upgradeBaseCost * inst.level);
+        prompt = {
+          targetKey: `placedeq:${inst.instanceId}`,
+          title: `${bp.name} (Lv.${inst.level}/3)`,
+          subtitle: inst.isBroken
+            ? `Broken (0%) · Repair for ₹${repairCost}`
+            : `Durability ${Math.round(inst.durability)}% · +Effects Active`,
+          primaryLabel:
+            repairCost > 0
+              ? `Repair (₹${repairCost}) [E]`
+              : inst.level < 3
+                ? `Upgrade Lv.${inst.level + 1} (₹${upgCost}) [E]`
+                : 'Max Level (Lv.3)',
+          secondaryLabel: 'Rotate 90° [Click]',
+          available: repairCost > 0 || inst.level < 3,
+          unavailableReason: null,
+        };
+      }
     } else if (hitCustomerId) {
       prompt = this.interaction.describeTarget({ kind: 'customer', customerId: hitCustomerId });
     } else if (hitHandle) {
@@ -2584,6 +2942,10 @@ export class ChaiShopEngine {
     this.focusedCustomerId = hitCustomerId;
     this.focusedVehicleId = hitVehicleId;
     this.focusedOtherShopId = hitOtherShopId;
+    this.focusedHouseDoorKey = hitHouseDoorKey;
+    this.focusedHouseBedKey = hitHouseBedKey;
+    this.focusedBranchActionKey = hitBranchActionKey;
+    this.focusedPlacedEqId = hitPlacedEqId;
     this.focusedCustomerAvailable = prompt?.available ?? true;
     this.focusedHasSecondary = Boolean(prompt?.secondaryLabel);
     const sig = prompt
@@ -2601,12 +2963,20 @@ export class ChaiShopEngine {
       this.focusedCustomerId !== null ||
       this.focusedVehicleId !== null ||
       this.focusedOtherShopId !== null ||
+      this.focusedHouseDoorKey !== null ||
+      this.focusedHouseBedKey !== null ||
+      this.focusedBranchActionKey !== null ||
+      this.focusedPlacedEqId !== null ||
       this.lastPromptSignature !== ''
     ) {
       this.focusedHandle = null;
       this.focusedCustomerId = null;
       this.focusedVehicleId = null;
       this.focusedOtherShopId = null;
+      this.focusedHouseDoorKey = null;
+      this.focusedHouseBedKey = null;
+      this.focusedBranchActionKey = null;
+      this.focusedPlacedEqId = null;
       this.lastPromptSignature = '';
       this.callbacks.onPromptChange(null);
       for (const item of this.world.interactables) {
@@ -2690,14 +3060,25 @@ export class ChaiShopEngine {
             ? 0.92
             : 1.0;
 
+    const presetColor =
+      lightingPreset === 'festival_glow'
+        ? 0xffcf63
+        : lightingPreset === 'cafe_amber'
+          ? 0xffa64d
+          : lightingPreset === 'daylight_crisp'
+            ? 0xfff3de
+            : 0xffc178;
+
     const lampWarmth = skyParams.indoorWarmthFactor;
     const isOutdoorLampOn = isNight || skyParams.sunElevationDeg < 16;
     for (const bulb of this.world.pendantBulbs) {
+      bulb.emissive.setHex(presetColor);
       bulb.emissiveIntensity = (0.32 + lampWarmth * 0.68) * presetMult;
     }
     const indoorIntensity =
       this.qualityProfile.tier === 'potato' ? 0 : (0.55 + lampWarmth * 1.15) * presetMult;
     for (const iLight of this.world.interiorLights) {
+      iLight.color.setHex(presetColor);
       iLight.intensity = indoorIntensity;
     }
 
@@ -2757,40 +3138,29 @@ export class ChaiShopEngine {
       door.pivot.rotation.y = door.currentAngleY;
     }
 
-    // Live Multi-Level Gas Stove Flame & Knob Animation (Off / Low / Medium / High)
+    // Live Single Default Gas Stove Flame & Knob Animation (Off / On)
     const eq = this.interaction.getEquipmentState();
-    const flameLevel = eq.flameLevel;
     const burnerOn = eq.stoveBurnerOn;
     this.world.stoveFlameGroup.visible = burnerOn;
-    const targetKnobRot = -flameLevel * 0.72;
+    const targetKnobRot = burnerOn ? -1.4 : 0;
     this.world.stoveKnobMesh.rotation.y = THREE.MathUtils.lerp(
       this.world.stoveKnobMesh.rotation.y,
       targetKnobRot,
       1 - Math.exp(-12 * dt),
     );
     if (burnerOn && this.qualityProfile.maxPointLights > 0) {
-      const levelScale = flameLevel === 3 ? 1.45 : flameLevel === 2 ? 1.0 : 0.62;
       const pulse = 0.92 + Math.sin(tSec * 24) * 0.1 + Math.cos(tSec * 37) * 0.06;
-      this.world.stoveFlameGroup.scale.set(
-        0.85 + flameLevel * 0.12,
-        levelScale * pulse,
-        0.85 + flameLevel * 0.12,
-      );
-      this.world.stoveFlameLight.intensity = (0.48 + flameLevel * 0.36) * pulse;
+      this.world.stoveFlameGroup.scale.set(1.02, 1.04 * pulse, 1.02);
+      this.world.stoveFlameLight.intensity = 1.05 * pulse;
     } else if (burnerOn) {
-      const levelScale = flameLevel === 3 ? 1.45 : flameLevel === 2 ? 1.0 : 0.62;
       const pulse = 0.92 + Math.sin(tSec * 24) * 0.1;
-      this.world.stoveFlameGroup.scale.set(
-        0.85 + flameLevel * 0.12,
-        levelScale * pulse,
-        0.85 + flameLevel * 0.12,
-      );
+      this.world.stoveFlameGroup.scale.set(1.02, 1.04 * pulse, 1.02);
       this.world.stoveFlameLight.intensity = 0;
     } else {
       this.world.stoveFlameLight.intensity = 0;
     }
 
-    // Live Patila Boiling Froth Collar & Rising Steam / Burnt Smoke Plume
+    // Live Patila Boiling Bubbles, Floating Tea/Spice Particles, Simmering Froth Collar & Rising Steam
     const cooking = this.interaction.getCookingSystem();
     const cookSnap = cooking?.getVesselSnapshot() ?? null;
 
@@ -2808,30 +3178,116 @@ export class ChaiShopEngine {
       this.world.mortarPestleStick.position.y = 0.135;
       this.world.mortarPestleStick.rotation.x = 0.24;
     }
-    const patilaGroup = this.world.holdableProps.get('item_copper_patila')?.group;
-    if (cookSnap && patilaGroup) {
-      const showFroth = cookSnap.overflowMeter > 12 && cookSnap.stage !== 'Burnt';
+    const patilaVisual = this.world.holdableProps.get('item_copper_patila');
+    const patilaGroup = patilaVisual?.group;
+    if (cookSnap && patilaGroup && patilaVisual) {
+      const hasLiquid = cookSnap.totalLiquidUnits > 0 || cookSnap.ingredientCount > 0;
+      const hasMilk = (cookSnap.ingredients['fresh_milk'] ?? 0) > 0;
+      const boilFactor =
+        hasLiquid && cookSnap.temperatureC >= 68 && cookSnap.stage !== 'Burnt'
+          ? Math.min(1, (cookSnap.temperatureC - 68) / 32)
+          : 0;
+      const baseDepth = 0.026 + Math.min(0.076, cookSnap.totalLiquidUnits * 0.045);
+      const wavePulse = boilFactor > 0.2 ? Math.sin(tSec * 11) * 0.0025 * boilFactor : 0;
+      const milkRise = hasMilk ? boilFactor * 0.016 : boilFactor * 0.005;
+      const liquidSurfaceY = Math.min(0.128, 0.015 + baseDepth + milkRise + wavePulse);
+
+      if (patilaVisual.liquidMesh) {
+        patilaVisual.liquidMesh.visible = hasLiquid;
+        this.world.patilaLiquidBodyMesh.visible = hasLiquid;
+        if (hasLiquid) {
+          this.world.patilaLiquidBodyMesh.scale.set(1, Math.max(0.01, liquidSurfaceY - 0.015), 1);
+          patilaVisual.liquidMesh.position.y = liquidSurfaceY;
+        }
+      }
+
+      // Simmering creamy froth collar on milk tea
+      const showFroth = hasLiquid && hasMilk && cookSnap.temperatureC >= 80 && cookSnap.stage !== 'Burnt';
       this.world.patilaFrothMesh.visible = showFroth;
       if (showFroth) {
-        const frothFactor = Math.min(1, cookSnap.overflowMeter / 100);
-        const wobble = 1 + Math.sin(tSec * 16) * 0.05;
-        this.world.patilaFrothMesh.position.y = 0.132 + frothFactor * 0.032;
-        this.world.patilaFrothMesh.scale.set(wobble, 0.7 + frothFactor * 0.85, wobble);
+        const frothStrength = Math.min(1, (cookSnap.temperatureC - 78) / 22);
+        const wobble = 0.96 + Math.sin(tSec * 14) * 0.04;
+        this.world.patilaFrothMesh.position.y = liquidSurfaceY + 0.004;
+        this.world.patilaFrothMesh.scale.set(wobble, 0.55 + frothStrength * 0.65, wobble);
+      }
+
+      // Real boiling bubbles rising & popping across the tea surface
+      const showBubbles = hasLiquid && cookSnap.temperatureC >= 68 && cookSnap.stage !== 'Burnt';
+      this.world.patilaBubblesMesh.visible = showBubbles;
+      if (showBubbles) {
+        const bubbleSpeed = 0.9 + boilFactor * 2.1;
+        const activeCount = Math.max(5, Math.round(5 + boilFactor * 15));
+        for (let i = 0; i < 20; i++) {
+          if (i >= activeCount) {
+            _steamScale.setScalar(0.0001);
+            _steamPos.set(0, -1, 0);
+            _steamQuat.identity();
+            _steamMatrix.compose(_steamPos, _steamQuat, _steamScale);
+            this.world.patilaBubblesMesh.setMatrixAt(i, _steamMatrix);
+            continue;
+          }
+          const phase = (tSec * bubbleSpeed + i * 0.37) % 1;
+          const angle = i * 2.39996 + Math.sin(tSec * 1.4 + i) * 0.25;
+          const radial = 0.015 + ((i * 0.618) % 1) * 0.092;
+          const bx = Math.cos(angle) * radial;
+          const bz = Math.sin(angle) * radial;
+          const by = liquidSurfaceY - 0.004 + phase * 0.012;
+          const bScale = Math.sin(phase * Math.PI) * (0.45 + boilFactor * 0.85);
+          _steamPos.set(bx, by, bz);
+          _steamQuat.identity();
+          _steamScale.setScalar(Math.max(0.01, bScale));
+          _steamMatrix.compose(_steamPos, _steamQuat, _steamScale);
+          this.world.patilaBubblesMesh.setMatrixAt(i, _steamMatrix);
+        }
+        this.world.patilaBubblesMesh.instanceMatrix.needsUpdate = true;
+      }
+
+      // Real floating tea leaves / ginger / spice bits swirling in the pan
+      const dryCount = Object.entries(cookSnap.ingredients).reduce(
+        (acc, [k, v]) => (k !== 'water' && k !== 'fresh_milk' && k !== 'lemon_juice' && v > 0 ? acc + 1 : acc),
+        0,
+      );
+      const showBits = hasLiquid && dryCount > 0;
+      this.world.patilaIngredientsMesh.visible = showBits;
+      if (showBits) {
+        const swirlSpeed = 0.35 + boilFactor * 1.45;
+        const visibleBits = Math.min(16, 4 + dryCount * 3);
+        for (let i = 0; i < 16; i++) {
+          if (i >= visibleBits) {
+            _steamScale.setScalar(0.0001);
+            _steamPos.set(0, -1, 0);
+            _steamQuat.identity();
+            _steamMatrix.compose(_steamPos, _steamQuat, _steamScale);
+            this.world.patilaIngredientsMesh.setMatrixAt(i, _steamMatrix);
+            continue;
+          }
+          const orbitAngle = i * 1.73 + tSec * swirlSpeed * (i % 2 === 0 ? 1 : 0.75);
+          const radial = 0.018 + ((i * 0.41) % 1) * 0.088;
+          const px = Math.cos(orbitAngle) * radial;
+          const pz = Math.sin(orbitAngle) * radial;
+          const py = liquidSurfaceY + 0.001 + Math.sin(tSec * 4 + i * 1.9) * 0.003 * (0.3 + boilFactor);
+          _steamPos.set(px, py, pz);
+          _steamSpinQuat.setFromAxisAngle(_steamZAxis, tSec * 2 + i);
+          _steamScale.set(1.1, 0.5, 0.85);
+          _steamMatrix.compose(_steamPos, _steamSpinQuat, _steamScale);
+          this.world.patilaIngredientsMesh.setMatrixAt(i, _steamMatrix);
+        }
+        this.world.patilaIngredientsMesh.instanceMatrix.needsUpdate = true;
       }
 
       const vaporActive =
-        cookSnap.ingredientCount > 0 && (cookSnap.temperatureC >= 72 || cookSnap.stage === 'Burnt');
+        cookSnap.ingredientCount > 0 && (cookSnap.temperatureC >= 55 || cookSnap.stage === 'Burnt');
       if (vaporActive) {
         const isSmoke = cookSnap.stage === 'Burnt' || cookSnap.burnMeter >= 65;
         this.world.patilaVaporMat.color.setHex(isSmoke ? 0x3a322c : 0xfff5e4);
         this.world.patilaVaporMat.opacity = isSmoke
           ? 0.48
-          : Math.min(0.42, ((cookSnap.temperatureC - 70) / 34) * 0.42);
+          : Math.min(0.45, ((cookSnap.temperatureC - 55) / 45) * 0.45);
         const origin = patilaGroup.position;
         for (let i = 0; i < 12; i++) {
           const phase = (this.patilaVaporOffsets[i] + tSec * (isSmoke ? 0.52 : 0.38)) % 1;
           const vx = origin.x + Math.sin(tSec * 2.2 + i * 1.6) * (0.02 + phase * 0.11);
-          const vy = origin.y + 0.16 + phase * 0.65;
+          const vy = origin.y + liquidSurfaceY + 0.04 + phase * 0.65;
           const vz = origin.z + Math.cos(tSec * 1.7 + i * 1.1) * (0.02 + phase * 0.09);
           const sc = Math.sin(phase * Math.PI) * (0.55 + phase * 1.25);
           _steamPos.set(vx, vy, vz);
@@ -2932,6 +3388,17 @@ export class ChaiShopEngine {
       this.expansionVisuals.updateAmbient(dt, timeSnap.sunElevation, weather);
     }
 
+    // Sync branch staff counts onto Kovai Nagar kiosks so hired outer-branch employees appear behind counters
+    if (this.employees) {
+      const staffCounts: Partial<Record<DistrictId, number>> = {};
+      for (const d of this.cityWorld?.getDistricts() ?? []) {
+        if (d.id !== 'central_market') {
+          staffCounts[d.id] = this.employees.getEmployees(d.id).length;
+        }
+      }
+      this.cityMapLayer.syncBranchStaffCounts(staffCounts);
+    }
+
     // Update Kovai Nagar streetscape, canal water ripples, proximity city buildings & Coimbatore GLB layer
     this.cityMapLayer.update(
       tSec,
@@ -2954,6 +3421,7 @@ export class ChaiShopEngine {
     this.baseColliders.push(
       ...(this.expansionVisuals?.getStreetColliders() ?? []),
       ...(this.otherShopsVisuals?.colliders ?? []),
+      ...(this.livingHouses?.staticColliders ?? []),
       ...(this.cityMapLayer?.colliders ?? []),
       ...(this.coimbatoreWorldLayer?.colliders ?? []),
     );
@@ -2988,6 +3456,7 @@ export class ChaiShopEngine {
     this.unsubInventoryVisuals?.();
     this.unsubAssetSync?.();
     this.unsubPreloadProgress?.();
+    this.unsubShopNight?.();
     this.firstPersonRig.dispose();
     this.sky.geometry.dispose();
     (this.sky.material as THREE.Material).dispose();
@@ -2998,6 +3467,7 @@ export class ChaiShopEngine {
     this.expansionVisuals.dispose();
     this.cityMapLayer.dispose();
     this.otherShopsVisuals.dispose();
+    this.livingHouses.dispose();
     this.vehicleVisuals.dispose();
     this.ambientPedestrianVisuals.dispose();
     this.coimbatoreCitizenCrowd.dispose();

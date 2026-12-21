@@ -9,11 +9,9 @@ import {
   type ArticulatedHumanInstance,
 } from './articulatedHumanRig';
 import {
-  animateRealCharacter,
   CUSTOMER_CHARACTER_MODELS,
   type CharacterModelKey,
   type RealAssetLibrary,
-  type RealCharacterInstance,
 } from './assetLoader';
 
 import {
@@ -29,8 +27,6 @@ export interface CustomerRigVisual {
   root: THREE.Group;
   articulatedChar: ArticulatedHumanInstance;
   coimbatoreChar: CoimbatoreRigInstance | null;
-  realChar: RealCharacterInstance | null;
-  mixamoRequested: boolean;
   cupGroup: THREE.Group;
   cupLiquidMat: THREE.MeshStandardMaterial;
   shadowMesh: THREE.Mesh;
@@ -131,21 +127,7 @@ export class CustomerVisualPool {
         this.parent.add(rig.root);
       }
 
-      if (qualityProfile.useMixamoCharacterGlbs && this.assets && !rig.realChar) {
-        if (!rig.mixamoRequested) {
-          rig.mixamoRequested = true;
-          this.assets.loadModel(rig.modelKey);
-        }
-        if (this.assets.isLoaded(rig.modelKey)) {
-          const real = this.assets.instantiateCharacter(rig.modelKey, 1.72, qualityProfile.shadowsEnabled);
-          if (real) {
-            rig.realChar = real;
-            rig.root.add(real.root);
-          }
-        }
-      }
-
-      if (!qualityProfile.useMixamoCharacterGlbs && !rig.coimbatoreChar) {
+      if (!rig.coimbatoreChar) {
         const kovai = tryInstantiateCoimbatoreHuman(rig.coimbatoreUrl, {
           targetHeight: 1.7,
           castShadow: qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato',
@@ -157,28 +139,22 @@ export class CustomerVisualPool {
         }
       }
 
-      const useReal = qualityProfile.useMixamoCharacterGlbs && rig.realChar !== null;
-      const useKovai = !useReal && rig.coimbatoreChar !== null;
-      if (rig.realChar) {
-        rig.realChar.root.visible = useReal;
-      }
+      const useKovai = rig.coimbatoreChar !== null;
       if (rig.coimbatoreChar) {
         rig.coimbatoreChar.root.visible = useKovai;
         if (useKovai) {
           rig.coimbatoreChar.setCastShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
         }
       }
-      rig.articulatedChar.root.visible = !useReal && !useKovai;
+      rig.articulatedChar.root.visible = !useKovai;
       rig.articulatedChar.castShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
 
-      const cupMount = useReal && rig.realChar
-        ? rig.realChar.rightHandCupMount
-        : useKovai && rig.coimbatoreChar
-          ? rig.coimbatoreChar.rightHandCupMount
-          : rig.articulatedChar.rightHandCupMount;
+      const cupMount = useKovai && rig.coimbatoreChar
+        ? rig.coimbatoreChar.rightHandCupMount
+        : rig.articulatedChar.rightHandCupMount;
       if (rig.cupGroup.parent !== cupMount) {
-        rig.cupGroup.position.set(0, useReal ? 0.02 : useKovai ? 0.0 : -0.02, 0.02);
-        rig.cupGroup.rotation.set(useReal ? 0.2 : 0.7, 0, 0);
+        rig.cupGroup.position.set(0, useKovai ? 0.0 : -0.02, 0.02);
+        rig.cupGroup.rotation.set(0.7, 0, 0);
         cupMount.add(rig.cupGroup);
       }
 
@@ -187,22 +163,12 @@ export class CustomerVisualPool {
       rig.root.rotation.y = c.yaw;
 
       const isMoving = c.speed > 0.08;
-      const isImpatient = !isMoving && c.state === 'WaitingAtCounter' && (c.order?.patienceRatio ?? 1) < 0.35;
       const isSipping = !isMoving && c.state === 'SippingTea';
+      const isSeated = !isMoving && (c.state === 'WaitingAtTable' || c.state === 'SippingTea');
 
-      if (useReal && rig.realChar) {
-        animateRealCharacter(rig.realChar, {
-          isMoving,
-          walkCycle: c.walkCycle,
-          tSec,
-          holdingCup: c.holdingCup,
-          sipping: isSipping,
-          impatient: isImpatient,
-          seed: c.x * 1.7 + c.z * 0.9,
-        });
-      } else if (useKovai && rig.coimbatoreChar) {
+      if (useKovai && rig.coimbatoreChar) {
         rig.coimbatoreChar.play(
-          isMoving ? 'Walk' : isImpatient ? 'Wave' : isSipping ? 'Idle' : 'Talk',
+          isMoving ? 'Walk' : isSeated ? 'Sit' : 'Idle',
           0.24,
         );
         rig.coimbatoreChar.update(dt);
@@ -213,7 +179,8 @@ export class CustomerVisualPool {
           tSec,
           holdingCup: c.holdingCup,
           sipping: isSipping,
-          impatient: isImpatient,
+          seated: isSeated,
+          impatient: false,
           seed: c.x * 1.7 + c.z * 0.9,
         });
       }
@@ -233,29 +200,28 @@ export class CustomerVisualPool {
       } else {
         ringMat.opacity = 0;
       }
-      if (useReal && rig.realChar) {
-        for (const mat of rig.realChar.materials) {
-          if (mat.emissive) mat.emissive.setHex(emissiveHex);
-        }
-      } else if (useKovai && rig.coimbatoreChar) {
+      if (useKovai && rig.coimbatoreChar) {
         for (const mat of rig.coimbatoreChar.materials) {
           if (mat.emissive) mat.emissive.setHex(emissiveHex);
         }
       }
 
-      const showSign =
-        c.order !== null && (c.state === 'WaitingAtCounter' || c.state === 'WalkingToQueue');
-      rig.orderSprite.visible = showSign;
-      if (showSign && c.order) {
-        const bucket = Math.round(c.order.patienceRatio * 20);
-        const key = `${c.order.recipeName}|${bucket}|${c.queueIndex}`;
+      const isWaitingOrder =
+        c.order !== null &&
+        c.order.status !== 'Served' &&
+        (c.state === 'WaitingAtTable' || c.state === 'WalkingToSeat');
+      rig.orderSprite.visible = isWaitingOrder;
+      rig.orderSprite.position.y = isSeated ? 1.56 : 2.02;
+      rig.proxyMesh.position.y = isSeated ? 0.68 : 0.9;
+      if (isWaitingOrder && c.order) {
+        const key = `${c.order.recipeName}|${c.order.basePrice}|${c.state === 'WaitingAtTable' ? 1 : 0}`;
         if (key !== rig.lastOrderKey) {
           rig.lastOrderKey = key;
-          this.redrawOrderSign(rig, c.order.recipeName, c.order.patienceRatio, c.queueIndex === 0);
+          this.redrawOrderSign(rig, c.order.recipeName, c.order.basePrice, c.state === 'WaitingAtTable');
         }
       }
 
-      if (c.state === 'WaitingAtCounter' || c.state === 'WalkingToQueue') {
+      if (isWaitingOrder) {
         activeProxies.push(rig.proxyMesh);
       }
     }
@@ -347,8 +313,6 @@ export class CustomerVisualPool {
       root,
       articulatedChar,
       coimbatoreChar: null,
-      realChar: null,
-      mixamoRequested: false,
       cupGroup,
       cupLiquidMat,
       shadowMesh: shadow,
@@ -364,8 +328,8 @@ export class CustomerVisualPool {
   private redrawOrderSign(
     rig: CustomerRigVisual,
     recipeName: string,
-    patienceRatio: number,
-    isFront: boolean,
+    basePrice: number,
+    isSeated: boolean,
   ): void {
     const ctx = rig.orderCanvas.getContext('2d');
     if (!ctx) return;
@@ -376,29 +340,22 @@ export class CustomerVisualPool {
 
     ctx.fillStyle = 'rgba(20, 14, 10, 0.92)';
     ctx.beginPath();
-    ctx.roundRect(4, 4, w - 8, h - 8, 12);
+    ctx.roundRect(4, 6, w - 8, h - 12, 12);
     ctx.fill();
 
     ctx.lineWidth = 3;
-    ctx.strokeStyle = isFront ? '#e3a84a' : '#8a6b43';
+    ctx.strokeStyle = isSeated ? '#e3a84a' : '#8a6b43';
     ctx.stroke();
 
     ctx.fillStyle = '#f8ecd9';
-    ctx.font = 'bold 24px sans-serif';
+    ctx.font = 'bold 23px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(recipeName, w / 2, 30, w - 28);
+    ctx.fillText(recipeName, w / 2, 29, w - 24);
 
-    const barX = 20;
-    const barY = 52;
-    const barW = w - 40;
-    const barH = 11;
-    ctx.fillStyle = '#2a1d14';
-    ctx.fillRect(barX, barY, barW, barH);
-
-    const ratio = Math.max(0, Math.min(1, patienceRatio));
-    ctx.fillStyle = ratio > 0.5 ? '#59b89c' : ratio > 0.25 ? '#e3a84a' : '#e05a3a';
-    ctx.fillRect(barX, barY, Math.round(barW * ratio), barH);
+    ctx.fillStyle = '#f5cb78';
+    ctx.font = 'bold 17px sans-serif';
+    ctx.fillText(isSeated ? `Seated · ₹${basePrice}` : `Walking to Table · ₹${basePrice}`, w / 2, 54, w - 24);
 
     rig.orderTexture.needsUpdate = true;
   }
@@ -406,9 +363,6 @@ export class CustomerVisualPool {
   private disposeRig(rig: CustomerRigVisual): void {
     rig.cupLiquidMat.dispose();
     rig.coimbatoreChar?.dispose();
-    if (rig.realChar) {
-      for (const m of rig.realChar.materials) m.dispose();
-    }
     (rig.highlightRing.material as THREE.Material).dispose();
     rig.orderTexture.dispose();
     (rig.orderSprite.material as THREE.Material).dispose();

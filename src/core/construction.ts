@@ -390,7 +390,7 @@ export const EQUIPMENT_CATALOG: readonly EquipmentBlueprint[] = [
 // Core existing Chai Adda shop obstacles that construction placement must NEVER overlap
 const RESERVED_ZONES: readonly { minX: number; maxX: number; minZ: number; maxZ: number; label: string }[] = [
   { minX: -6.45, maxX: -0.75, minZ: -3.45, maxZ: 0.45, label: 'Existing L-Counter & Brew Station' },
-  { minX: -1.85, maxX: 3.85, minZ: -0.95, maxZ: 5.5, label: 'Counter Queue & Main Entrance' },
+  { minX: -0.45, maxX: 1.55, minZ: -0.35, maxZ: 5.4, label: 'Main Entrance Doorway Aisle' },
   { minX: -6.8, maxX: -0.8, minZ: -5.4, maxZ: -4.1, label: 'Rear Prep Bench & Dairy Fridge' },
 ];
 
@@ -628,23 +628,31 @@ export class ConstructionSystem {
    * Finds a guaranteed valid grid spot for quick-place directly from the Equipment Store modal.
    */
   public findAutoSpot(blueprintId: EquipmentBlueprintId): { x: number; z: number } | null {
-    const candidates: [number, number][] = [
+    const preferred: [number, number][] = [
       [-2.0, 2.0],
-      [2.0, 2.0],
-      [-2.0, 3.0],
-      [2.0, 3.0],
-      [-1.0, -2.5],
-      [0.5, -2.5],
-      [1.8, -2.5],
-      [-2.5, 1.0],
-      [2.5, 1.0],
-      [-2.5, 3.5],
-      [2.5, 3.5],
-      [0.0, 2.5],
+      [2.5, 2.0],
+      [-2.5, 2.5],
+      [2.5, 3.0],
+      [-3.5, 2.5],
+      [3.5, 2.5],
+      [2.5, -2.5],
+      [4.5, -2.5],
+      [-4.5, 2.0],
+      [4.5, 2.0],
+      [-2.0, 4.0],
+      [2.5, 4.0],
     ];
-    for (const [x, z] of candidates) {
+    for (const [x, z] of preferred) {
       if (this.validatePlacement(blueprintId, x, z, 0).valid) {
         return { x, z };
+      }
+    }
+    const tier = this.getCurrentTier();
+    for (let z = tier.bounds.maxZ - 0.5; z >= tier.bounds.minZ + 0.5; z -= 0.5) {
+      for (let x = tier.bounds.minX + 0.5; x <= tier.bounds.maxX - 0.5; x += 0.5) {
+        if (this.validatePlacement(blueprintId, x, z, 0).valid) {
+          return { x, z };
+        }
       }
     }
     return null;

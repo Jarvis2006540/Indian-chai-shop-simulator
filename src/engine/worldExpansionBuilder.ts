@@ -10,12 +10,10 @@ import type { DeliveryRiderAgent } from '../core/onlineDelivery';
 import { createArticulatedHuman, poseArticulatedDriver } from './articulatedHumanRig';
 import {
   EMPLOYEE_CHARACTER_MODELS,
-  poseSeatedDriverCharacter,
   VEHICLE_MODEL_FORWARD_YAW,
   type CharacterModelKey,
   type ModelKey,
   type RealAssetLibrary,
-  type RealCharacterInstance,
   type SeatedVehicleKind,
 } from './assetLoader';
 import { mergeStaticMeshesWithVertexColors } from './meshBatcher';
@@ -32,7 +30,11 @@ export class WorldExpansionVisuals {
   private readonly riderGroup = new THREE.Group();
   private readonly cityGroup = new THREE.Group();
 
-  private readonly placedMeshes = new Map<string, { group: THREE.Group; brokenBeacon: THREE.Mesh }>();
+  private readonly placedMeshes = new Map<
+    string,
+    { group: THREE.Group; brokenBeacon: THREE.Mesh; proxyMesh: THREE.Mesh; lampMat?: THREE.MeshStandardMaterial }
+  >();
+  public readonly placedInteractProxies: THREE.Mesh[] = [];
   private readonly riderMeshes = new Map<string, THREE.Group>();
   private readonly seenPlacedScratch = new Set<string>();
   private readonly seenRidersScratch = new Set<string>();
@@ -54,6 +56,7 @@ export class WorldExpansionVisuals {
   private competitorSignTex: THREE.CanvasTexture | null = null;
   private readonly busStopSignMat: THREE.MeshStandardMaterial;
   private busStopSignTex: THREE.CanvasTexture | null = null;
+  private busStopRouteTex: THREE.CanvasTexture | null = null;
   private lastDistrictId = '';
 
   private readonly rainMesh: THREE.InstancedMesh;
@@ -184,32 +187,95 @@ export class WorldExpansionVisuals {
 
   private buildCompactKovaiNagarStreet(): void {
     // Roads, sidewalks, crosswalks, streetlights & utility poles are rendered by OpenWorldCityVisuals.
-    // Here we place the district-themed Kovai Municipal Bus Stop Shelter, distant Western Ghats horizon, and drifting clouds.
+    // Kovai Municipal Bus Stop Shelter & Bay beside parked Coimbatore Town Bus (-58.5, 14.75)
     const busGroup = new THREE.Group();
     const steelMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x265249, roughness: 0.45, metalness: 0.55 }),
+      new THREE.MeshStandardMaterial({ color: 0x1d5849, roughness: 0.42, metalness: 0.55 }),
     );
-    const roof = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(3.8, 0.12, 1.45)), steelMat);
-    roof.position.set(0, 2.48, 0);
-    const poleGeo = this.trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 2.45, 8));
-    for (const px of [-1.7, 1.7]) {
+    const creamTrimMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xf2e4cc, roughness: 0.65 }),
+    );
+    const concreteMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xb7afa3, roughness: 0.9 }),
+    );
+    const yellowPaintMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xefb422, roughness: 0.65 }),
+    );
+    const woodBenchMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.75 }),
+    );
+
+    const plinth = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(5.4, 0.1, 2.2)), concreteMat);
+    plinth.position.set(0, 0.05, 0.15);
+    plinth.receiveShadow = true;
+
+    const roof = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(5.6, 0.14, 2.15)), steelMat);
+    roof.position.set(0, 2.75, 0.12);
+    roof.rotation.x = 0.06;
+    const roofTrim = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(5.68, 0.08, 2.22)), creamTrimMat);
+    roofTrim.position.set(0, 2.84, 0.12);
+    roofTrim.rotation.x = 0.06;
+
+    const backWall = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(5.0, 2.25, 0.12)), steelMat);
+    backWall.position.set(0, 1.25, 0.95);
+    const poleGeo = this.trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 2.72, 8));
+    for (const px of [-2.45, 0, 2.45]) {
       const pole = new THREE.Mesh(poleGeo, steelMat);
-      pole.position.set(px, 1.22, 0.52);
+      pole.position.set(px, 1.38, 0.92);
       busGroup.add(pole);
     }
-    const bench = new THREE.Mesh(
-      this.trackGeo(new THREE.BoxGeometry(2.6, 0.12, 0.48)),
-      this.trackMat(new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.75 })),
+    for (const px of [-2.45, 2.45]) {
+      const frontPole = new THREE.Mesh(poleGeo, steelMat);
+      frontPole.position.set(px, 1.38, -0.78);
+      busGroup.add(frontPole);
+    }
+
+    const bench = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(4.1, 0.12, 0.52)), woodBenchMat);
+    bench.position.set(0, 0.54, 0.58);
+    for (const bx of [-1.6, 0, 1.6]) {
+      const leg = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.1, 0.44, 0.42)), steelMat);
+      leg.position.set(bx, 0.27, 0.58);
+      busGroup.add(leg);
+    }
+
+    // Timetable & Coimbatore Route Map board on inner back wall
+    this.busStopRouteTex = this.paintCanvasBanner(
+      'ROUTE 1C · 11 · 70 · S1',
+      'GANDHIPURAM  ↔  RS PURAM  ↔  UKKADAM',
+      '#102a24',
+      '#e5b449',
+      '#fff4d8',
+      '#9ad6c6',
     );
-    bench.position.set(0, 0.52, 0.25);
-    const busSign = new THREE.Mesh(this.trackGeo(new THREE.PlaneGeometry(3.2, 0.48)), this.busStopSignMat);
-    busSign.position.set(0, 2.55, -0.74);
+    const routeBoard = new THREE.Mesh(
+      this.trackGeo(new THREE.PlaneGeometry(3.4, 0.72)),
+      this.trackMat(new THREE.MeshStandardMaterial({ map: this.busStopRouteTex, roughness: 0.45 })),
+    );
+    routeBoard.position.set(0, 1.56, 0.88);
+    routeBoard.rotation.y = Math.PI;
+    routeBoard.userData.noMerge = true;
+
+    const busSign = new THREE.Mesh(this.trackGeo(new THREE.PlaneGeometry(4.8, 0.58)), this.busStopSignMat);
+    busSign.position.set(0, 2.86, -0.98);
     busSign.rotation.y = Math.PI;
     busSign.userData.noMerge = true;
-    busGroup.add(roof, bench, busSign);
-    busGroup.position.set(-23.5, 0.04, 14.3);
+
+    // Roadside yellow Bus Stop emblem post & bus-bay road curb stripe
+    const signPost = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 2.6, 8)), steelMat);
+    signPost.position.set(3.25, 1.3, -1.25);
+    const roundel = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 16)), yellowPaintMat);
+    roundel.rotation.x = Math.PI / 2;
+    roundel.position.set(3.25, 2.45, -1.25);
+    const bayStripe = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(8.6, 0.03, 0.22)), yellowPaintMat);
+    bayStripe.position.set(-1.6, 0.015, -3.4);
+
+    busGroup.add(plinth, roof, roofTrim, backWall, bench, routeBoard, busSign, signPost, roundel, bayStripe);
+    busGroup.position.set(-56.5, 0.04, 16.85);
     this.cityGroup.add(busGroup);
-    this.streetColliders.push({ minX: -25.35, maxX: -21.65, minZ: 14.1, maxZ: 14.8 });
+    this.streetColliders.push(
+      { minX: -59.2, maxX: -53.8, minZ: 16.3, maxZ: 18.0 },
+      { minX: -53.45, maxX: -53.05, minZ: 15.4, maxZ: 15.8 },
+    );
 
     // Distant Western Ghats / Nilgiri Foothill Horizon Ridge far outside city_map.glb (radius 520..620m)
     const buildMountainRing = (
@@ -259,11 +325,12 @@ export class WorldExpansionVisuals {
     // Soft Sunlit Drifting Tropical Sky Clouds high above the city skyline
     const cloudMat = this.trackMat(
       new THREE.SpriteMaterial({
+        color: 0xffffff,
         map: this.textures.cloudSprite,
         transparent: true,
-        opacity: 0.68,
+        opacity: 0.42,
         depthWrite: false,
-        fog: true,
+        fog: false,
       }),
     );
     const cloudSeeds: [number, number, number, number, number][] = [
@@ -364,9 +431,8 @@ export class WorldExpansionVisuals {
   private mountSeatedDriver(
     vehicleGroup: THREE.Group,
     kind: SeatedVehicleKind,
-    charKey: CharacterModelKey,
+    _charKey: CharacterModelKey,
     shirtHex: number,
-    onReady?: (inst: RealCharacterInstance) => void,
   ): void {
     const driverMount = new THREE.Group();
     const fallback = this.createSeatedDriverFallback(kind, shirtHex);
@@ -388,19 +454,6 @@ export class WorldExpansionVisuals {
     poseArticulatedDriver(artDriver, kind, 0);
     fallback.visible = false;
     driverMount.add(artDriver.root);
-
-    if (this.isLowPower) return;
-
-    this.whenModelReady(charKey, () => {
-      const driverChar = this.assets!.instantiateCharacter(charKey, seatSpec.height, false);
-      if (driverChar) {
-        driverChar.root.position.set(0, seatSpec.y, seatSpec.z);
-        poseSeatedDriverCharacter(driverChar, kind);
-        artDriver.root.visible = false;
-        driverMount.add(driverChar.root);
-        onReady?.(driverChar);
-      }
-    });
   }
 
   private createSeatedDriverFallback(kind: SeatedVehicleKind, shirtHex: number): THREE.Group {
@@ -495,125 +548,294 @@ export class WorldExpansionVisuals {
     return g;
   }
 
-  private createEquipmentMesh(bpId: EquipmentBlueprintId, accentHex: string): {
+  private createEquipmentMesh(
+    bpId: EquipmentBlueprintId,
+    accentHex: string,
+    instanceId: string,
+  ): {
     group: THREE.Group;
     brokenBeacon: THREE.Mesh;
+    proxyMesh: THREE.Mesh;
+    lampMat?: THREE.MeshStandardMaterial;
   } {
     const g = new THREE.Group();
     const steelMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xb9c2c9, roughness: 0.32, metalness: 0.72 }),
+      new THREE.MeshStandardMaterial({ color: 0xbec7ce, roughness: 0.3, metalness: 0.74 }),
     );
     const woodMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x6b3e22, roughness: 0.72, metalness: 0.05 }),
+      new THREE.MeshStandardMaterial({ color: 0x6b3e22, roughness: 0.72, metalness: 0.06 }),
+    );
+    const graniteMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x262a2e, roughness: 0.32, metalness: 0.18 }),
     );
     const accentMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.38, metalness: 0.42 }),
+      new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.36, metalness: 0.44 }),
+    );
+    const brassMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xd9a23b, roughness: 0.28, metalness: 0.78 }),
     );
     const darkMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x262321, roughness: 0.65, metalness: 0.3 }),
+      new THREE.MeshStandardMaterial({ color: 0x201e1c, roughness: 0.65, metalness: 0.3 }),
     );
+    let lampMat: THREE.MeshStandardMaterial | undefined;
 
     if (bpId === 'eq_seating_table') {
-      const top = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.0, 0.08, 0.72)), woodMat);
+      const top = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.04, 0.08, 0.74)), woodMat);
       top.position.y = 0.76;
+      const coaster = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.32, 0.015, 0.22)), brassMat);
+      coaster.position.y = 0.805;
       const legGeo = this.trackGeo(new THREE.BoxGeometry(0.08, 0.74, 0.08));
       for (const [lx, lz] of [
-        [-0.42, -0.28],
-        [0.42, -0.28],
-        [-0.42, 0.28],
-        [0.42, 0.28],
+        [-0.44, -0.28],
+        [0.44, -0.28],
+        [-0.44, 0.28],
+        [0.44, 0.28],
       ]) {
         const leg = new THREE.Mesh(legGeo, darkMat);
         leg.position.set(lx, 0.37, lz);
         g.add(leg);
       }
-      const benchGeo = this.trackGeo(new THREE.BoxGeometry(0.86, 0.08, 0.24));
+      const benchGeo = this.trackGeo(new THREE.BoxGeometry(0.9, 0.08, 0.26));
+      const bLegGeo = this.trackGeo(new THREE.BoxGeometry(0.06, 0.42, 0.2));
       for (const bz of [-0.52, 0.52]) {
         const b = new THREE.Mesh(benchGeo, woodMat);
         b.position.set(0, 0.44, bz);
+        for (const blx of [-0.36, 0.36]) {
+          const bl = new THREE.Mesh(bLegGeo, darkMat);
+          bl.position.set(blx, 0.21, bz);
+          g.add(bl);
+        }
         g.add(b);
       }
-      g.add(top);
-    } else if (bpId === 'eq_tea_boiler' || bpId === 'eq_milk_boiler') {
+      g.add(top, coaster);
+    } else if (bpId === 'eq_gas_stove') {
+      const frame = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.86, 0.78, 0.6)), steelMat);
+      frame.position.y = 0.39;
+      const backGuard = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.86, 0.28, 0.05)), steelMat);
+      backGuard.position.set(0, 0.9, -0.27);
+      const grateGeo = this.trackGeo(new THREE.CylinderGeometry(0.14, 0.16, 0.05, 12));
+      const flameMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x5cc9ff, emissive: 0x2299ff, emissiveIntensity: 0.9 }),
+      );
+      const flameGeo = this.trackGeo(new THREE.TorusGeometry(0.08, 0.014, 6, 14));
+      flameGeo.rotateX(Math.PI / 2);
+      const knobGeo = this.trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.04, 8));
+      knobGeo.rotateX(Math.PI / 2);
+      for (const bx of [-0.21, 0.21]) {
+        const grate = new THREE.Mesh(grateGeo, darkMat);
+        grate.position.set(bx, 0.805, 0.02);
+        const flame = new THREE.Mesh(flameGeo, flameMat);
+        flame.position.set(bx, 0.81, 0.02);
+        const knob = new THREE.Mesh(knobGeo, brassMat);
+        knob.position.set(bx, 0.68, 0.31);
+        g.add(grate, flame, knob);
+      }
+      g.add(frame, backGuard);
+    } else if (bpId === 'eq_tea_boiler') {
       const stand = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.62, 0.72, 0.62)), steelMat);
       stand.position.y = 0.36;
-      const drum = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.22, 0.25, 0.62, 16)), accentMat);
+      const drum = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.22, 0.25, 0.62, 16)), brassMat);
       drum.position.y = 1.03;
-      const dome = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.22, 14, 10)), accentMat);
+      const dome = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.22, 14, 10)), brassMat);
       dome.scale.set(1, 0.6, 1);
       dome.position.y = 1.34;
       const tap = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.14, 8)), darkMat);
       tap.rotation.x = Math.PI / 2;
       tap.position.set(0, 0.86, 0.27);
-      g.add(stand, drum, dome, tap);
+      const dial = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 0.03, 12)), steelMat);
+      dial.rotation.x = Math.PI / 2;
+      dial.position.set(0.14, 1.15, 0.24);
+      g.add(stand, drum, dome, tap, dial);
       this.whenModelReady('tea_boiler', () => {
         const realBoiler = this.assets!.instantiateStaticModel('tea_boiler', { targetHeight: 0.9 });
         if (realBoiler) {
           drum.visible = false;
           dome.visible = false;
           tap.visible = false;
+          dial.visible = false;
           realBoiler.position.y = 0.72;
           g.add(realBoiler);
         }
       });
+    } else if (bpId === 'eq_milk_boiler') {
+      const stand = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.6, 0.7, 0.6)), graniteMat);
+      stand.position.y = 0.35;
+      const outerDrum = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.56, 16)), steelMat);
+      outerDrum.position.y = 0.98;
+      const copperBand = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.245, 0.245, 0.1, 16)), brassMat);
+      copperBand.position.y = 1.08;
+      const milkPool = new THREE.Mesh(
+        this.trackGeo(new THREE.CylinderGeometry(0.21, 0.21, 0.04, 14)),
+        this.trackMat(new THREE.MeshStandardMaterial({ color: 0xfff8eb, roughness: 0.22 })),
+      );
+      milkPool.position.y = 1.25;
+      const valve = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.15, 8)), brassMat);
+      valve.rotation.x = Math.PI / 2;
+      valve.position.set(0, 0.85, 0.26);
+      g.add(stand, outerDrum, copperBand, milkPool, valve);
     } else if (bpId === 'eq_refrigerator') {
-      const body = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.84, 1.72, 0.68)), steelMat);
-      body.position.y = 0.86;
-      const glass = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.7, 1.25, 0.04)), accentMat);
-      glass.position.set(0, 0.96, 0.35);
-      const handle = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.05, 0.42, 0.06)), darkMat);
-      handle.position.set(0.32, 0.96, 0.39);
-      g.add(body, glass, handle);
+      const body = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.86, 1.74, 0.7)), steelMat);
+      body.position.y = 0.87;
+      const glass = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.7, 1.24, 0.04)),
+        this.trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xa7e3f5,
+            emissive: 0x5fb8d9,
+            emissiveIntensity: 0.22,
+            roughness: 0.15,
+            metalness: 0.2,
+          }),
+        ),
+      );
+      glass.position.set(0, 0.98, 0.36);
+      const header = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.78, 0.18, 0.05)), accentMat);
+      header.position.set(0, 1.66, 0.36);
+      const handle = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.04, 0.42, 0.06)), darkMat);
+      handle.position.set(0.32, 0.98, 0.4);
+      g.add(body, glass, header, handle);
       this.whenModelReady('fridge', () => {
         const realFridge = this.assets!.instantiateStaticModel('fridge', { targetHeight: 1.85 });
         if (realFridge) {
           body.visible = false;
           glass.visible = false;
+          header.visible = false;
           handle.visible = false;
           g.add(realFridge);
         }
       });
-    } else if (bpId === 'eq_brass_lamp') {
-      const base = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.2, 0.24, 0.08, 14)), accentMat);
-      base.position.y = 0.04;
-      const stem = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.04, 0.05, 1.45, 10)), accentMat);
-      stem.position.y = 0.78;
-      const glow = new THREE.Mesh(
-        this.trackGeo(new THREE.SphereGeometry(0.16, 12, 12)),
-        this.trackMat(new THREE.MeshStandardMaterial({ color: 0xffe4a0, emissive: 0xffb347, emissiveIntensity: 0.48 })),
+    } else if (bpId === 'eq_dishwasher') {
+      const body = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.8, 0.92, 0.66)), steelMat);
+      body.position.y = 0.46;
+      const door = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.68, 0.56, 0.05)), graniteMat);
+      door.position.set(0, 0.52, 0.33);
+      const glassWin = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.48, 0.26, 0.06)), accentMat);
+      glassWin.position.set(0, 0.58, 0.34);
+      const ledBar = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.24, 0.05, 0.04)),
+        this.trackMat(new THREE.MeshBasicMaterial({ color: 0x4df2ba })),
       );
-      glow.position.y = 1.56;
-      g.add(base, stem, glow);
-    } else if (bpId === 'eq_wall_decor') {
-      const pot = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.22, 0.16, 0.38, 14)), accentMat);
-      pot.position.y = 0.19;
-      const foliageMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x2e7d53, roughness: 0.75 }));
-      const fronds = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.32, 0.72, 8)), foliageMat);
-      fronds.position.y = 0.68;
-      g.add(pot, fronds);
+      ledBar.position.set(0, 0.86, 0.34);
+      const rackTray = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.64, 0.06, 0.56)), darkMat);
+      rackTray.position.y = 0.95;
+      g.add(body, door, glassWin, ledBar, rackTray);
+    } else if (bpId === 'eq_water_filter') {
+      const tower = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.48, 1.32, 0.4)), steelMat);
+      tower.position.y = 0.66;
+      const tankMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x3b8ec2, roughness: 0.24, metalness: 0.3 }));
+      for (const cx of [-0.11, 0.11]) {
+        const cyl = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.66, 12)), tankMat);
+        cyl.position.set(cx, 0.96, 0.18);
+        g.add(cyl);
+      }
+      const uvStrip = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.3, 0.04, 0.05)),
+        this.trackMat(new THREE.MeshBasicMaterial({ color: 0x45c8ff })),
+      );
+      uvStrip.position.set(0, 1.26, 0.21);
+      const spigot = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 0.12, 8)), steelMat);
+      spigot.rotation.x = Math.PI / 2;
+      spigot.position.set(0, 0.55, 0.25);
+      g.add(tower, uvStrip, spigot);
+    } else if (bpId === 'eq_storage_rack') {
+      const postGeo = this.trackGeo(new THREE.BoxGeometry(0.05, 1.62, 0.05));
+      for (const [px, pz] of [
+        [-0.48, -0.22],
+        [0.48, -0.22],
+        [-0.48, 0.22],
+        [0.48, 0.22],
+      ]) {
+        const post = new THREE.Mesh(postGeo, darkMat);
+        post.position.set(px, 0.81, pz);
+        g.add(post);
+      }
+      const shelfGeo = this.trackGeo(new THREE.BoxGeometry(1.0, 0.04, 0.48));
+      const sackGeo = this.trackGeo(new THREE.BoxGeometry(0.28, 0.2, 0.34));
+      for (let sy = 0; sy < 4; sy++) {
+        const y = 0.2 + sy * 0.42;
+        const shelf = new THREE.Mesh(shelfGeo, woodMat);
+        shelf.position.y = y;
+        g.add(shelf);
+        if (sy < 3) {
+          const sack = new THREE.Mesh(sackGeo, sy % 2 === 0 ? accentMat : brassMat);
+          sack.position.set(-0.22 + sy * 0.2, y + 0.12, 0);
+          g.add(sack);
+        }
+      }
+    } else if (bpId === 'eq_prep_counter') {
+      const base = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.12, 0.82, 0.62)), steelMat);
+      base.position.y = 0.41;
+      const slab = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(1.18, 0.06, 0.68)), graniteMat);
+      slab.position.y = 0.85;
+      const board = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.42, 0.03, 0.32)), woodMat);
+      board.position.set(-0.22, 0.9, 0.02);
+      const bowl = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.11, 0.08, 0.1, 12)), brassMat);
+      bowl.position.set(0.28, 0.93, -0.02);
+      g.add(base, slab, board, bowl);
+    } else if (bpId === 'eq_cash_register') {
+      const pedestal = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.56, 0.86, 0.48)), woodMat);
+      pedestal.position.y = 0.43;
+      const drawer = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.44, 0.12, 0.38)), darkMat);
+      drawer.position.set(0, 0.92, 0);
+      const screen = new THREE.Mesh(
+        this.trackGeo(new THREE.BoxGeometry(0.32, 0.22, 0.03)),
+        this.trackMat(new THREE.MeshStandardMaterial({ color: 0x164a3e, emissive: 0x35d49f, emissiveIntensity: 0.45 })),
+      );
+      screen.position.set(-0.06, 1.12, -0.04);
+      screen.rotation.x = -0.35;
+      const qrStand = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.12, 0.18, 0.02)), brassMat);
+      qrStand.position.set(0.18, 1.06, 0.12);
+      g.add(pedestal, drawer, screen, qrStand);
+    } else if (bpId === 'eq_brass_lamp') {
+      const base = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.2, 0.24, 0.08, 14)), brassMat);
+      base.position.y = 0.04;
+      const stem = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.038, 0.048, 1.48, 10)), brassMat);
+      stem.position.y = 0.78;
+      const shade = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.24, 0.2, 14, 1, true)), brassMat);
+      shade.position.y = 1.56;
+      lampMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xffe4a0, emissive: 0xffb347, emissiveIntensity: 0.72 }),
+      );
+      const glow = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.12, 12, 12)), lampMat);
+      glow.position.y = 1.48;
+      g.add(base, stem, shade, glow);
     } else {
-      // Gas stove, dishwasher, water filter, storage rack, prep counter, cash register
-      const h = bpId === 'eq_storage_rack' ? 1.55 : bpId === 'eq_water_filter' ? 1.25 : 0.88;
-      const w = bpId === 'eq_prep_counter' ? 1.15 : bpId === 'eq_storage_rack' ? 1.05 : 0.78;
-      const d = bpId === 'eq_storage_rack' ? 0.5 : 0.62;
-      const cabinet = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(w, h, d)), steelMat);
-      cabinet.position.y = h / 2;
-      const trim = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(w + 0.04, 0.12, d + 0.04)), accentMat);
-      trim.position.y = h + 0.04;
-      const panel = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(w * 0.76, 0.22, 0.05)), darkMat);
-      panel.position.set(0, h * 0.72, d / 2 + 0.02);
-      g.add(cabinet, trim, panel);
+      // eq_wall_decor — Chettinad hammered brass urli & palm planter
+      const pot = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.26, 0.17, 0.36, 14)), brassMat);
+      pot.position.y = 0.18;
+      const rim = new THREE.Mesh(this.trackGeo(new THREE.TorusGeometry(0.26, 0.025, 8, 16)), brassMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.36;
+      const foliageMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x2e7d53, roughness: 0.72 }));
+      for (let f = 0; f < 5; f++) {
+        const frond = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.11, 0.62, 6)), foliageMat);
+        const angle = (f / 5) * Math.PI * 2;
+        frond.position.set(Math.cos(angle) * 0.1, 0.62, Math.sin(angle) * 0.1);
+        frond.rotation.z = -Math.cos(angle) * 0.35;
+        frond.rotation.x = Math.sin(angle) * 0.35;
+        g.add(frond);
+      }
+      g.add(pot, rim);
     }
 
     const brokenBeacon = new THREE.Mesh(
       this.trackGeo(new THREE.OctahedronGeometry(0.14)),
       this.trackMat(new THREE.MeshBasicMaterial({ color: 0xe64937 })),
     );
-    brokenBeacon.position.set(0, 1.85, 0);
+    brokenBeacon.position.set(0, 1.88, 0);
     brokenBeacon.visible = false;
     g.add(brokenBeacon);
 
-    return { group: g, brokenBeacon };
+    const proxyMesh = new THREE.Mesh(
+      this.trackGeo(new THREE.BoxGeometry(0.95, 1.45, 0.85)),
+      this.trackMat(new THREE.MeshBasicMaterial({ visible: false })),
+    );
+    proxyMesh.position.set(0, 0.75, 0);
+    proxyMesh.userData.interactKey = `placedeq:${instanceId}`;
+    proxyMesh.userData.placedEqId = instanceId;
+    g.add(proxyMesh);
+
+    return { group: g, brokenBeacon, proxyMesh, lampMat };
   }
 
   private paintCanvasBanner(
@@ -651,8 +873,8 @@ export class WorldExpansionVisuals {
     return tex;
   }
 
-  public syncBranding(branding: ShopBrandingConfig): void {
-    const key = `${branding.shopName}|${branding.tagline}|${branding.signboardTheme}`;
+  public syncBranding(branding: ShopBrandingConfig, tierIndex = 0): void {
+    const key = `${branding.shopName}|${branding.tagline}|${branding.signboardTheme}|${tierIndex}`;
     if (key === this.lastBrandingKey) return;
     this.lastBrandingKey = key;
 
@@ -667,7 +889,15 @@ export class WorldExpansionVisuals {
     };
     const [bg, border, tc, sc] = palettes[branding.signboardTheme] ?? palettes.kovai_brass;
     this.signboardTex?.dispose();
-    this.signboardTex = this.paintCanvasBanner(branding.shopName, branding.tagline, bg, border, tc, sc);
+    const tierSuffix = tierIndex > 0 ? ` · T${tierIndex + 1}` : '';
+    this.signboardTex = this.paintCanvasBanner(
+      `${branding.shopName}${tierSuffix}`,
+      branding.tagline,
+      bg,
+      border,
+      tc,
+      sc,
+    );
     this.signboardMat.map = this.signboardTex;
     this.signboardMat.needsUpdate = true;
   }
@@ -714,23 +944,39 @@ export class WorldExpansionVisuals {
     const placed = construction.getPlacedEquipment();
     const seen = this.seenPlacedScratch;
     seen.clear();
+    let proxiesDirty = false;
 
     for (const inst of placed) {
       seen.add(inst.instanceId);
       let entry = this.placedMeshes.get(inst.instanceId);
       if (!entry) {
         const bp = construction.getBlueprint(inst.blueprintId);
-        entry = this.createEquipmentMesh(inst.blueprintId, bp.accentColor);
+        entry = this.createEquipmentMesh(inst.blueprintId, bp.accentColor, inst.instanceId);
         this.placedMeshes.set(inst.instanceId, entry);
         this.placedGroup.add(entry.group);
+        proxiesDirty = true;
       }
       const groundY = Math.max(0, sampleCityGroundElevation(inst.x, inst.z));
       entry.group.position.set(inst.x, groundY, inst.z);
       entry.group.rotation.y = (inst.rotationDeg * Math.PI) / 180;
+      const scaleBoost = 1 + (inst.level - 1) * 0.045;
+      entry.group.scale.setScalar(scaleBoost);
+      if (entry.lampMat) {
+        const lighting = construction.getBranding().lightingPreset;
+        entry.lampMat.emissive.setHex(
+          lighting === 'festival_glow'
+            ? 0xffcf54
+            : lighting === 'cafe_amber'
+              ? 0xffa642
+              : lighting === 'daylight_crisp'
+                ? 0xfff4dd
+                : 0xffb347,
+        );
+      }
       entry.brokenBeacon.visible = inst.isBroken;
       if (inst.isBroken) {
         entry.brokenBeacon.rotation.y = tSec * 3.2;
-        entry.brokenBeacon.position.y = 1.85 + Math.sin(tSec * 5) * 0.08;
+        entry.brokenBeacon.position.y = 1.88 + Math.sin(tSec * 5) * 0.08;
       }
     }
 
@@ -738,6 +984,14 @@ export class WorldExpansionVisuals {
       if (!seen.has(id)) {
         this.placedGroup.remove(entry.group);
         this.placedMeshes.delete(id);
+        proxiesDirty = true;
+      }
+    }
+
+    if (proxiesDirty) {
+      this.placedInteractProxies.length = 0;
+      for (const entry of this.placedMeshes.values()) {
+        this.placedInteractProxies.push(entry.proxyMesh);
       }
     }
   }
@@ -840,6 +1094,7 @@ export class WorldExpansionVisuals {
     this.signboardTex?.dispose();
     this.competitorSignTex?.dispose();
     this.busStopSignTex?.dispose();
+    this.busStopRouteTex?.dispose();
     for (const g of this.disposableGeos) g.dispose();
     for (const m of this.disposableMats) m.dispose();
   }

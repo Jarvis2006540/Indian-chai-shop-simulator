@@ -14,11 +14,9 @@ import {
   type ArticulatedHumanInstance,
 } from './articulatedHumanRig';
 import {
-  animateRealCharacter,
   EMPLOYEE_CHARACTER_MODELS,
   type CharacterModelKey,
   type RealAssetLibrary,
-  type RealCharacterInstance,
 } from './assetLoader';
 
 import {
@@ -34,8 +32,6 @@ interface EmployeeVisualRig {
   root: THREE.Group;
   articulatedChar: ArticulatedHumanInstance;
   coimbatoreChar: CoimbatoreRigInstance | null;
-  realChar: RealCharacterInstance | null;
-  mixamoRequested: boolean;
   cupGroup: THREE.Group;
   cupLiquidMat: THREE.MeshStandardMaterial;
   broomGroup: THREE.Group;
@@ -320,8 +316,6 @@ export class EmployeeVisualPool {
       root,
       articulatedChar,
       coimbatoreChar: null,
-      realChar: null,
-      mixamoRequested: false,
       cupGroup,
       cupLiquidMat,
       broomGroup,
@@ -342,22 +336,7 @@ export class EmployeeVisualPool {
     dt: number,
     qualityProfile: QualityProfile,
   ): void {
-    if (qualityProfile.useMixamoCharacterGlbs && this.assets && !rig.realChar) {
-      if (!rig.mixamoRequested) {
-        rig.mixamoRequested = true;
-        this.assets.loadModel(rig.modelKey);
-      }
-      if (this.assets.isLoaded(rig.modelKey)) {
-        const real = this.assets.instantiateCharacter(rig.modelKey, 1.72, qualityProfile.shadowsEnabled);
-        if (real) {
-          rig.realChar = real;
-          rig.root.add(real.root);
-        }
-      }
-    }
-
-    const useReal = qualityProfile.useMixamoCharacterGlbs && rig.realChar !== null;
-    if (!useReal && !rig.coimbatoreChar) {
+    if (!rig.coimbatoreChar) {
       const kovai = tryInstantiateCoimbatoreHuman(rig.coimbatoreUrl, {
         targetHeight: 1.72,
         castShadow: qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato',
@@ -367,24 +346,22 @@ export class EmployeeVisualPool {
         rig.root.add(kovai.root);
       }
     }
-    const useKovai = !useReal && rig.coimbatoreChar !== null;
-    if (rig.realChar) {
-      rig.realChar.root.visible = useReal;
-    }
+    const useKovai = rig.coimbatoreChar !== null;
     if (rig.coimbatoreChar) {
       rig.coimbatoreChar.root.visible = useKovai;
+      if (useKovai) {
+        rig.coimbatoreChar.setCastShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
+      }
     }
-    rig.articulatedChar.root.visible = !useReal && !useKovai;
+    rig.articulatedChar.root.visible = !useKovai;
     rig.articulatedChar.castShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
 
-    const propMount = useReal && rig.realChar
-      ? rig.realChar.rightHandCupMount
-      : useKovai && rig.coimbatoreChar
-        ? rig.coimbatoreChar.rightHandCupMount
-        : rig.articulatedChar.rightHandCupMount;
+    const propMount = useKovai && rig.coimbatoreChar
+      ? rig.coimbatoreChar.rightHandCupMount
+      : rig.articulatedChar.rightHandCupMount;
     for (const prop of [rig.cupGroup, rig.broomGroup, rig.ladleGroup, rig.parcelGroup, rig.clipboardGroup]) {
       if (prop.parent !== propMount) {
-        prop.position.set(0, useReal ? 0.02 : -0.02, 0.04);
+        prop.position.set(0, -0.02, 0.04);
         propMount.add(prop);
       }
     }
@@ -409,17 +386,7 @@ export class EmployeeVisualPool {
             ? 'serve'
             : 'idle';
 
-    if (useReal && rig.realChar) {
-      animateRealCharacter(rig.realChar, {
-        isMoving: moving,
-        walkCycle: emp.walkCycle,
-        tSec,
-        holdingCup: emp.carryingProp === 'cup' || emp.carryingProp === 'parcel',
-        sipping: false,
-        workingAction,
-        seed: emp.x + emp.z,
-      });
-    } else if (useKovai && rig.coimbatoreChar) {
+    if (useKovai && rig.coimbatoreChar) {
       rig.coimbatoreChar.play(
         moving ? 'Walk' : working ? 'Talk' : 'Idle',
         0.24,
@@ -520,6 +487,7 @@ export class EmployeeVisualPool {
   public dispose(): void {
     for (const rig of this.rigs.values()) {
       this.parent.remove(rig.root);
+      rig.coimbatoreChar?.dispose();
       rig.plateTexture.dispose();
       rig.cupLiquidMat.dispose();
     }

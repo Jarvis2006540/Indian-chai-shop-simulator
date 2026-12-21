@@ -156,3 +156,32 @@ test('Opposing pedestrian streams pass across canal bridges without head-on dead
     assert.equal(spatial.isBlockedCircle(agent.x, agent.z, 0.35), false, `${agent.id} ended up in blocked canal tile`);
   }
 });
+
+test('Routine pedestrians visit Colleges, IT Offices & Bus Stops across expanded districts', () => {
+  const gm = new GameManager();
+  const sys = new AmbientPedestrianSystem(gm);
+  sys.setSpatialIndex(new CitySpatialIndex());
+  sys.setMaxPedestrians(40);
+  sys.initialize();
+
+  const roles = new Set<string>();
+  const states = new Set<string>();
+  for (let i = 0; i < 60; i++) {
+    sys.updateWithTraffic(0.1, 0, 10, 0, { simTimeSec: i * 0.1, vehicles: [] });
+  }
+  for (const a of sys.getSnapshots()) {
+    roles.add(a.routineRole);
+    states.add(a.state);
+  }
+
+  assert.equal(roles.has('college_student'), true);
+  assert.equal(roles.has('office_worker'), true);
+  assert.equal(roles.has('bus_commuter'), true);
+  assert.equal(roles.has('shopper'), true);
+  assert.equal(states.has('idle'), true, 'Bus commuters should stand waiting at bus stops');
+
+  // Verify graph includes college gates, IT office plazas & multiple bus stops
+  assert.ok(CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.destinationTag === 'college'));
+  assert.ok(CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.destinationTag === 'office'));
+  assert.ok(CITY_PEDESTRIAN_WAYPOINTS.filter((w) => w.type === 'bus_stop').length >= 5);
+});

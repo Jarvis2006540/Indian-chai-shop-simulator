@@ -166,7 +166,25 @@ export default function App() {
   // Wire live cross-service gameplay hooks so Reviews, Traffic, Equipment Bonuses & Kovai Nagar stay 100% synced
   customerSys.setGameplayHooks(() => {
     const bonuses = constructionSys.getGameplayBonuses();
-    const staff = employeeSys.getEmployees();
+    const customSeats = constructionSys
+      .getPlacedEquipment()
+      .filter((inst) => inst.blueprintId === 'eq_seating_table' && !inst.isBroken)
+      .flatMap((inst, idx) => [
+        {
+          pos: { x: inst.x, z: inst.z - 0.52 },
+          approachPos: { x: inst.x, z: inst.z - 0.95 },
+          faceYaw: 0,
+          label: `Custom Table ${idx + 1} (Seat A)`,
+        },
+        {
+          pos: { x: inst.x, z: inst.z + 0.52 },
+          approachPos: { x: inst.x, z: inst.z + 0.95 },
+          faceYaw: Math.PI,
+          label: `Custom Table ${idx + 1} (Seat B)`,
+        },
+      ])
+      .slice(0, bonuses.extraSeats);
+    const staff = employeeSys.getEmployees('central_market');
     const staffBehavior =
       staff.length > 0
         ? Math.round(staff.reduce((s, e) => s + e.performanceRating, 0) / staff.length)
@@ -182,6 +200,7 @@ export default function App() {
       trafficMultiplier,
       drinkQualityBonus: bonuses.drinkQualityBonus,
       checkoutTipBonus: bonuses.checkoutTipBonus,
+      customSeats,
       getCustomerLoyaltyTip: (name) => reputationSys.getCustomerLoyaltyTip(name),
       onOrderCompleted: (ev) => {
         reputationSys.recordExperience({
@@ -199,10 +218,31 @@ export default function App() {
           seatingComfortScore: bonuses.seatingComfortScore,
           servedBy: ev.servedBy,
         });
-        cityWorldSys.recordBranchSale(ev.totalPayout, reputationSys.getAverageStars());
+        cityWorldSys.recordBranchSale(ev.totalPayout, reputationSys.getAverageStars(), 'central_market');
       },
       onOrderExpired: (customerName, recipeName) => {
         reputationSys.recordMissedCustomer(customerName, recipeName, cleanliness);
+      },
+    };
+  });
+
+  employeeSys.setBranchSimContext(() => {
+    const bonuses = constructionSys.getGameplayBonuses();
+    const weather = cityWorldSys.getWeather();
+    const districts = cityWorldSys.getDistricts();
+    return {
+      getBranchMultipliers: (districtId) => {
+        const d = districts.find((x) => x.id === districtId) ?? districts[0];
+        return {
+          districtName: d.name,
+          footfallMultiplier: d.footfallMultiplier,
+          priceToleranceMultiplier: d.priceToleranceMultiplier,
+          weatherMultiplier: weather.hotChaiDemandMultiplier,
+          cookSpeedMultiplier: bonuses.cookSpeedMultiplier,
+        };
+      },
+      onBranchSale: (districtId, earned) => {
+        cityWorldSys.recordBranchSale(earned, reputationSys.getAverageStars(), districtId);
       },
     };
   });
@@ -247,8 +287,13 @@ export default function App() {
   const [qualityPreset, setQualityPreset] = useState<GraphicsQualityPreset>(DEFAULT_QUALITY_PRESET);
   const [qualityLabel, setQualityLabel] = useState<string>('Auto');
   const [afterHoursMode, setAfterHoursMode] = useState<boolean>(false);
+  const [shopNightStatus, setShopNightStatus] = useState<{
+    closedForNight: boolean;
+    homeDistanceM: number;
+  } | null>(null);
   const [activeOtherShop, setActiveOtherShop] = useState<OtherShopId | null>(null);
   const [activeStation, setActiveStation] = useState<StationId | null>(null);
+  const [staffTargetDistrict, setStaffTargetDistrict] = useState<import('./core/cityWorld').DistrictId | undefined>(undefined);
   const [showTutorialModal, setShowTutorialModal] = useState<boolean>(false);
   const [showMainMenuSettings, setShowMainMenuSettings] = useState<boolean>(false);
   const [tutorialCoachVisible, setTutorialCoachVisible] = useState<boolean>(
@@ -515,7 +560,15 @@ export default function App() {
       gm.events.subscribe('progressionChanged', (snap) => setProgression(snap)),
       gm.events.subscribe('dayEnded', (summary) => {
         setDaySummary(summary);
+        setShopNightStatus(null);
         soundRef.current?.playDayCompleteChord();
+      }),
+      gm.events.subscribe('shopClosingForNight', ({ closedForNight }) => {
+        if (!closedForNight) {
+          setShopNightStatus(null);
+        } else {
+          setShopNightStatus((prev) => prev ?? { closedForNight: true, homeDistanceM: 28 });
+        }
       }),
       gm.events.subscribe('gameSaved', () => setHasSavedGame(true)),
       gm.events.subscribe('notification', (payload) => {
@@ -574,7 +627,15 @@ export default function App() {
           onDrivingChange: (driving) => setDrivingState(driving),
           onOpenOtherShop: (shopId) => setActiveOtherShop(shopId),
           onShopShutterChange: (isOpen) => setShopShutterOpen(isOpen),
-          onInteractStation: (stationId) => setActiveStation(stationId),
+          onShopNightStatusChange: (status) => setShopNightStatus(status),
+          onOpenStaffForDistrict: (dId) => {
+            setStaffTargetDistrict(dId);
+            setActiveStation('staff');
+          },
+          onInteractStation: (stationId) => {
+            setStaffTargetDistrict(undefined);
+            setActiveStation(stationId);
+          },
           onTogglePause: () => callbacksRef.current.togglePause(),
           onToggleRecipeBook: () => callbacksRef.current.toggleRecipeBook(),
           onToggleSupplyStore: () => callbacksRef.current.toggleSupplyStore(),
@@ -777,6 +838,7 @@ export default function App() {
           onExitVehicle={() => engineRef.current?.exitCurrentVehicle()}
           forceTouchControls={forceTouchControls}
           shopShutterOpen={shopShutterOpen}
+          shopNightStatus={shopNightStatus}
           pointerLocked={pointerLocked}
           isCssRotatedLandscape={viewportOri.isCssRotatedLandscape}
           isTouchControlsActive={viewportOri.isTouchControlsActive}
@@ -863,9 +925,23 @@ export default function App() {
           reputationSystem={reputationSys}
           onlineDeliverySystem={onlineDeliverySys}
           cityWorldSystem={cityWorldSys}
+          initialStaffDistrictId={staffTargetDistrict}
           version={uiVersion}
-          onClose={() => setActiveStation(null)}
+          onClose={() => {
+            setStaffTargetDistrict(undefined);
+            setActiveStation(null);
+          }}
           onEnter3DBuildMode={() => setActiveStation(null)}
+          onTravelToDistrict={(dId) => {
+            engineRef.current?.travelToDistrictIn3D(dId);
+            setActiveDistrictName(cityWorldSys.getActiveDistrict().name);
+            setActiveStation(null);
+            setUiVersion((v) => v + 1);
+          }}
+          onOpenBranchStaff={(dId) => {
+            setStaffTargetDistrict(dId);
+            setActiveStation('staff');
+          }}
           onActionFeedback={handleActionFeedback}
           onSaveAll={saveAllSystems}
           onRefresh={() => {
@@ -943,11 +1019,16 @@ export default function App() {
         <GameOverModal
           summary={daySummary}
           onNextDayOrRetry={() => {
+            const wasBankrupt = daySummary.outcome === 'Bankrupt';
             interactionSys.setShopShutterOpen(false);
             setShopShutterOpen(false);
+            setShopNightStatus(null);
             gm.startNextDay();
             document.body.dataset.state = 'playing';
-            engineRef.current?.snapToPlayerSpawn({ insideShop: false });
+            engineRef.current?.snapToPlayerSpawn({
+              insideShop: false,
+              atHome: !wasBankrupt,
+            });
             soundRef.current?.playWoodTap();
             setCash(gm.economy.getBalance());
             setProgression(gm.progression.getSnapshot());
