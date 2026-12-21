@@ -2246,8 +2246,8 @@ export function buildChaiShopWorld(
   fallbackDriver.add(dTorso, dHead);
   deliveryGroup.add(fallbackDriver);
 
-  whenModelReady('autorikshaw', () => {
-    const realAuto = assets!.instantiateStaticModel('autorikshaw', {
+  whenModelReady('cargo_auto', () => {
+    const realAuto = assets!.instantiateStaticModel('cargo_auto', {
       targetMaxDim: 3.15,
       castShadow: !isSoftwareGl,
       receiveShadow: true,
@@ -2263,8 +2263,8 @@ export function buildChaiShopWorld(
   whenModelReady('man_kurta_2', () => {
     const driverChar = assets!.instantiateCharacter('man_kurta_2', 1.64, true);
     if (driverChar) {
-      driverChar.root.position.set(0, -0.27, 0.14);
-      poseSeatedDriverCharacter(driverChar, 'auto');
+      driverChar.root.position.set(0, -0.27, 0.56);
+      poseSeatedDriverCharacter(driverChar, 'cargo_auto');
       fallbackDriver.visible = false;
       deliveryCabGroup.add(driverChar.root);
     }

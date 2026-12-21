@@ -87,6 +87,7 @@ export class OpenWorldCityVisuals {
     this.lampPoolMesh = this.buildInstancedStreetProps();
     this.buildTrafficSignals();
     this.buildDistrictLandmarks();
+    this.buildOuterHorizonCityAndTrees();
 
     // Batch all static asphalt roads, paver sidewalks, bridge curbs/pylons, wires & landmark stonework
     const batched = mergeStaticMeshesWithVertexColors(this.group, this.disposableMats);
@@ -136,39 +137,59 @@ export class OpenWorldCityVisuals {
   }
 
   private buildDistrictGroundBase(): void {
-    const w = CITY_WORLD_BOUNDS.maxX - CITY_WORLD_BOUNDS.minX; // 290
-    const l = CITY_WORLD_BOUNDS.maxZ - CITY_WORLD_BOUNDS.minZ; // 240
-    const cx = (CITY_WORLD_BOUNDS.minX + CITY_WORLD_BOUNDS.maxX) * 0.5;
-    const cz = (CITY_WORLD_BOUNDS.minZ + CITY_WORLD_BOUNDS.maxZ) * 0.5;
-
-    // West & East base terrain flanking the canal (canal is x: 42..82, so never covers water!)
+    // Seamless horizon terrain skirt extending ±950m on both sides of the canal so the map never ends in empty void!
+    const horizonSpanZ = 1900;
     const earthMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xbba88c, roughness: 0.94 }));
+    const suburbGreenMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x718d57, roughness: 0.94 }));
     const grassMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x4f7f42, roughness: 0.9 }));
 
-    const westW = CANAL_BOUNDS.minX - CITY_WORLD_BOUNDS.minX; // 187m
-    const westGround = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(westW, l)), earthMat);
+    const westW = CANAL_BOUNDS.minX - -950; // 992m
+    const westGround = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(westW, horizonSpanZ)), earthMat);
     westGround.rotation.x = -Math.PI / 2;
-    westGround.position.set(CITY_WORLD_BOUNDS.minX + westW * 0.5, -0.055, cz);
+    westGround.position.set(-950 + westW * 0.5, -0.06, 5);
     westGround.receiveShadow = true;
 
-    const eastW = CITY_WORLD_BOUNDS.maxX - CANAL_BOUNDS.maxX; // 63m
-    const eastGround = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(eastW, l)), earthMat);
+    const eastW = 950 - CANAL_BOUNDS.maxX; // 868m
+    const eastGround = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(eastW, horizonSpanZ)), earthMat);
     eastGround.rotation.x = -Math.PI / 2;
-    eastGround.position.set(CANAL_BOUNDS.maxX + eastW * 0.5, -0.055, cz);
+    eastGround.position.set(CANAL_BOUNDS.maxX + eastW * 0.5, -0.06, 5);
     eastGround.receiveShadow = true;
 
-    // District green park & campus lawns
-    const collegeLawn = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(82, 52)), grassMat);
-    collegeLawn.rotation.x = -Math.PI / 2;
-    collegeLawn.position.set(-5, -0.046, 86);
-    collegeLawn.receiveShadow = true;
+    // Outer countryside green belt surrounding the expanded Kovai Nagar perimeter
+    const outerBeltStrips: [number, number, number, number][] = [
+      [-580, 5, 730, 1900],
+      [580, 5, 730, 1900],
+      [-70, -560, 290, 770],
+      [-70, 570, 290, 770],
+      [150, -560, 140, 770],
+      [150, 570, 140, 770],
+    ];
+    for (const [bx, bz, bw, bl] of outerBeltStrips) {
+      const patch = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(bw, bl)), suburbGreenMat);
+      patch.rotation.x = -Math.PI / 2;
+      patch.position.set(bx, -0.056, bz);
+      patch.receiveShadow = true;
+      this.group.add(patch);
+    }
 
-    const residentialLawn = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(76, 62)), grassMat);
-    residentialLawn.rotation.x = -Math.PI / 2;
-    residentialLawn.position.set(-4, -0.046, -74);
-    residentialLawn.receiveShadow = true;
+    // District green parks, campus quads & tree-lined commons across all 6 districts
+    const parkLawns: [number, number, number, number][] = [
+      [-5, 86, 82, 52],       // College District quad
+      [-4, -74, 76, 62],      // Residential Enclave park
+      [-130, 108, 52, 48],    // SW Polytechnic garden
+      [-71, -108, 42, 40],    // NW Saibaba Garden
+      [111, -108, 34, 42],    // Race Course North lawn
+      [151, 86, 38, 48],      // SE Transport Plaza green
+    ];
+    for (const [lx, lz, lw, ll] of parkLawns) {
+      const lawn = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(lw, ll)), grassMat);
+      lawn.rotation.x = -Math.PI / 2;
+      lawn.position.set(lx, -0.046, lz);
+      lawn.receiveShadow = true;
+      this.group.add(lawn);
+    }
 
-    this.group.add(westGround, eastGround, collegeLawn, residentialLawn);
+    this.group.add(westGround, eastGround);
   }
 
   private buildRoadNetworkAndSidewalks(): void {
@@ -365,6 +386,48 @@ export class OpenWorldCityVisuals {
     zebraMats.forEach((m, i) => zebraInst.setMatrixAt(i, m));
     zebraInst.instanceMatrix.needsUpdate = true;
     this.group.add(zebraInst);
+
+    // Visual highway extensions out to ±640m + perimeter checkpost barriers so roads never end abruptly
+    const highwayExtensions: Array<{ axis: 'x' | 'z'; center: number; s0: number; s1: number }> = [
+      { axis: 'x', center: 10, s0: -640, s1: -205 },
+      { axis: 'x', center: 10, s0: 205, s1: 640 },
+      { axis: 'x', center: 54, s0: -640, s1: -205 },
+      { axis: 'x', center: 54, s0: 205, s1: 640 },
+      { axis: 'z', center: -96, s0: -640, s1: -162 },
+      { axis: 'z', center: -96, s0: 172, s1: 640 },
+      { axis: 'z', center: -46, s0: -640, s1: -162 },
+      { axis: 'z', center: -46, s0: 172, s1: 640 },
+      { axis: 'z', center: 94, s0: -640, s1: -162 },
+      { axis: 'z', center: 94, s0: 172, s1: 640 },
+      { axis: 'z', center: 128, s0: -640, s1: -162 },
+      { axis: 'z', center: 128, s0: 172, s1: 640 },
+    ];
+    for (const h of highwayExtensions) {
+      addRoadRibbon(h.axis, h.center, h.s0, h.s1, 6.8);
+    }
+
+    const barrierMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xe3a82b, roughness: 0.55 }));
+    const postMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.6 }));
+    const barrierGeoX = this.tg(new THREE.BoxGeometry(0.24, 0.72, 7.2));
+    const barrierGeoZ = this.tg(new THREE.BoxGeometry(7.2, 0.72, 0.24));
+    for (const bx of [-205, 205]) {
+      for (const bz of [-156, -102, -38, 10, 54, 114, 166]) {
+        const b = new THREE.Mesh(barrierGeoX, barrierMat);
+        b.position.set(bx, 0.42, bz);
+        const cap = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.28, 0.14, 7.25)), postMat);
+        cap.position.set(bx, 0.8, bz);
+        this.group.add(b, cap);
+      }
+    }
+    for (const bz of [-162, 172]) {
+      for (const bx of [-164, -96, -46, 31, 94, 128, 174]) {
+        const b = new THREE.Mesh(barrierGeoZ, barrierMat);
+        b.position.set(bx, 0.42, bz);
+        const cap = new THREE.Mesh(this.tg(new THREE.BoxGeometry(7.25, 0.14, 0.28)), postMat);
+        cap.position.set(bx, 0.8, bz);
+        this.group.add(b, cap);
+      }
+    }
   }
 
   private buildArchedBridges(): void {
@@ -477,7 +540,7 @@ export class OpenWorldCityVisuals {
 
     // Collect streetlamp coordinates across all avenues + bridges
     const lamps: { x: number; y: number; z: number; rotY: number }[] = [];
-    for (let x = -112; x <= 132; x += 18) {
+    for (let x = -196; x <= 196; x += 22) {
       if (Math.abs(x) < 11) continue; // Keep front of Chai Empire veranda open
       const bridgeY = sampleBridgeHeight(x, 14.0);
       const onBridgeSpan = bridgeY !== null;
@@ -485,15 +548,17 @@ export class OpenWorldCityVisuals {
       const yBase = bridgeY !== null ? bridgeY : 0;
       lamps.push({ x, y: yBase, z: lz, rotY: 0 });
     }
-    for (let x = -100; x <= 128; x += 24) {
+    for (let x = -190; x <= 190; x += 26) {
       const bridgeY = sampleBridgeHeight(x, 58.0);
       const lz = bridgeY !== null ? 58.48 : 57.7;
       lamps.push({ x, y: bridgeY ?? 0, z: lz, rotY: 0 });
     }
-    for (let z = -76; z <= 96; z += 26) {
-      if (Math.abs(z - 10) < 9 || Math.abs(z - 54) < 9 || Math.abs(z + 38) < 9) continue;
+    for (let z = -148; z <= 156; z += 28) {
+      if (Math.abs(z - 10) < 9 || Math.abs(z - 54) < 9 || Math.abs(z + 38) < 9 || Math.abs(z + 102) < 9 || Math.abs(z - 114) < 9) continue;
       lamps.push({ x: -42.1, y: 0, z, rotY: Math.PI / 2 });
       lamps.push({ x: 97.9, y: 0, z, rotY: -Math.PI / 2 });
+      lamps.push({ x: -160.1, y: 0, z, rotY: Math.PI / 2 });
+      lamps.push({ x: 170.1, y: 0, z, rotY: -Math.PI / 2 });
     }
 
     const postGeo = this.tg(new THREE.CylinderGeometry(0.055, 0.08, 4.6, 7));
@@ -552,18 +617,24 @@ export class OpenWorldCityVisuals {
       }
     }
 
-    // Instanced Neem/Gulmohar Shade Trees + Coconut Palms along avenues & parks
+    // Instanced Neem/Gulmohar Shade Trees + Coconut Palms along avenues & parks across the full expanded city
     const treeCoords: { x: number; z: number; palm: boolean; scale: number }[] = [];
-    for (let x = -118; x <= 122; x += 19) {
+    for (let x = -196; x <= 196; x += 20) {
       if ((x > -34 && x < 24) || (x > 36 && x < 88)) continue;
       treeCoords.push({ x, z: 5.5, palm: Math.abs(x) % 2 === 1, scale: 0.95 + (Math.abs(x) % 3) * 0.12 });
       treeCoords.push({ x: x + 7, z: 14.8, palm: Math.abs(x) % 2 === 0, scale: 1.0 });
+      treeCoords.push({ x, z: 59.2, palm: Math.abs(x) % 2 === 0, scale: 1.02 });
+      treeCoords.push({ x: x + 5, z: -107.2, palm: Math.abs(x) % 2 === 1, scale: 0.98 });
     }
-    for (let z = -84; z <= 92; z += 22) {
-      if (Math.abs(z - 10) < 12 || Math.abs(z - 54) < 12 || Math.abs(z + 38) < 12) continue;
-      treeCoords.push({ x: 35.8, z, palm: true, scale: 1.06 });
-      treeCoords.push({ x: 88.2, z, palm: false, scale: 0.96 });
+    for (let z = -148; z <= 156; z += 24) {
+      if (Math.abs(z - 10) < 12 || Math.abs(z - 54) < 12 || Math.abs(z + 38) < 12 || Math.abs(z + 102) < 12 || Math.abs(z - 114) < 12) continue;
+      treeCoords.push({ x: 36.2, z, palm: true, scale: 1.08 });
+      treeCoords.push({ x: 87.8, z, palm: true, scale: 1.04 });
       treeCoords.push({ x: -39.5, z, palm: false, scale: 1.0 });
+      treeCoords.push({ x: -102.5, z, palm: false, scale: 1.04 });
+      treeCoords.push({ x: -157.5, z, palm: true, scale: 1.0 });
+      treeCoords.push({ x: 134.5, z, palm: false, scale: 1.02 });
+      treeCoords.push({ x: 167.5, z, palm: true, scale: 1.06 });
     }
     const trunkGeo = this.tg(new THREE.CylinderGeometry(0.14, 0.24, 3.3, 8));
     const canopyGeo = this.tg(new THREE.DodecahedronGeometry(1.75, 1));
@@ -854,6 +925,138 @@ export class OpenWorldCityVisuals {
       cart.add(bed, canopy);
       this.group.add(cart);
       this.colliders.push({ minX: cx - 0.9, maxX: cx + 0.9, minZ: cz - 0.55, maxZ: cz + 0.55 });
+    }
+  }
+
+  /**
+   * Populates the non-colliding outer suburban & city horizon (215..540m) with instanced
+   * multi-story skyline blocks and palm/tree belts in 3 draw calls so there is never an empty void.
+   */
+  private buildOuterHorizonCityAndTrees(): void {
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+
+    const buildingTransforms: { mat: THREE.Matrix4; hex: number }[] = [];
+    const roofTransforms: THREE.Matrix4[] = [];
+    const palette = [0xd8c6b0, 0xcfd7de, 0xe0d2bc, 0xc8ced3, 0xd6dfd7, 0xd9c2a6];
+
+    const isHighwayClear = (x: number, z: number): boolean => {
+      if (x > 34 && x < 90) return false; // Canal corridor
+      if (Math.abs(z - 10) < 12 || Math.abs(z - 54) < 12) return false;
+      if (Math.abs(x + 96) < 12 || Math.abs(x + 46) < 12 || Math.abs(x - 94) < 12 || Math.abs(x - 128) < 12) {
+        return false;
+      }
+      return true;
+    };
+
+    let seed = 17;
+    const nextRand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0xffffffff;
+    };
+
+    for (let gx = -460; gx <= 460; gx += 36) {
+      for (let gz = -440; gz <= 440; gz += 36) {
+        // Skip playable core (already filled with structured CITY_BUILDING_BLOCKS)
+        if (
+          gx >= CITY_WORLD_BOUNDS.minX - 6 &&
+          gx <= CITY_WORLD_BOUNDS.maxX + 6 &&
+          gz >= CITY_WORLD_BOUNDS.minZ - 6 &&
+          gz <= CITY_WORLD_BOUNDS.maxZ + 6
+        ) {
+          continue;
+        }
+        const bx = gx + (nextRand() - 0.5) * 10;
+        const bz = gz + (nextRand() - 0.5) * 10;
+        if (!isHighwayClear(bx, bz)) continue;
+        const distRatio = Math.hypot(bx, bz) / 560;
+        if (distRatio > 0.92 && nextRand() > 0.45) continue;
+
+        const w = 13 + nextRand() * 11;
+        const d = 11 + nextRand() * 10;
+        const floors = Math.floor(2 + nextRand() * (distRatio < 0.65 ? 5 : 3));
+        const h = floors * 3.4;
+
+        dummy.position.set(bx, h * 0.5 - 0.05, bz);
+        dummy.rotation.set(0, Math.floor(nextRand() * 4) * (Math.PI / 2), 0);
+        dummy.scale.set(w, h, d);
+        dummy.updateMatrix();
+        buildingTransforms.push({
+          mat: dummy.matrix.clone(),
+          hex: palette[Math.floor(nextRand() * palette.length)],
+        });
+
+        dummy.position.set(bx, h + 0.15, bz);
+        dummy.scale.set(w + 0.5, 0.35, d + 0.5);
+        dummy.updateMatrix();
+        roofTransforms.push(dummy.matrix.clone());
+      }
+    }
+
+    if (buildingTransforms.length > 0) {
+      const bGeo = this.tg(new THREE.BoxGeometry(1, 1, 1));
+      const bMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }));
+      const bInst = new THREE.InstancedMesh(bGeo, bMat, buildingTransforms.length);
+      buildingTransforms.forEach((b, i) => {
+        bInst.setMatrixAt(i, b.mat);
+        color.setHex(b.hex);
+        bInst.setColorAt(i, color);
+      });
+      bInst.instanceMatrix.needsUpdate = true;
+      if (bInst.instanceColor) bInst.instanceColor.needsUpdate = true;
+
+      const rMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x5c534a, roughness: 0.92 }));
+      const rInst = new THREE.InstancedMesh(bGeo, rMat, roofTransforms.length);
+      roofTransforms.forEach((m, i) => rInst.setMatrixAt(i, m));
+      rInst.instanceMatrix.needsUpdate = true;
+
+      this.group.add(bInst, rInst);
+    }
+
+    // Outer suburban coconut groves & foothills tree belt (215..620m)
+    const treeMatrices: THREE.Matrix4[] = [];
+    const trunkMatrices: THREE.Matrix4[] = [];
+    for (let i = 0; i < 420; i++) {
+      const angle = nextRand() * Math.PI * 2;
+      const rad = 240 + nextRand() * 360;
+      const tx = Math.cos(angle) * rad;
+      const tz = Math.sin(angle) * rad;
+      if (
+        tx >= CITY_WORLD_BOUNDS.minX - 6 &&
+        tx <= CITY_WORLD_BOUNDS.maxX + 6 &&
+        tz >= CITY_WORLD_BOUNDS.minZ - 6 &&
+        tz <= CITY_WORLD_BOUNDS.maxZ + 6
+      ) {
+        continue;
+      }
+      if (!isHighwayClear(tx, tz)) continue;
+      const sc = 1.1 + nextRand() * 0.8;
+      dummy.position.set(tx, 1.8 * sc, tz);
+      dummy.rotation.set(0, nextRand() * Math.PI * 2, 0);
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      trunkMatrices.push(dummy.matrix.clone());
+
+      dummy.position.set(tx, 3.9 * sc, tz);
+      dummy.scale.set(sc * 1.25, sc * 0.82, sc * 1.25);
+      dummy.updateMatrix();
+      treeMatrices.push(dummy.matrix.clone());
+    }
+
+    if (treeMatrices.length > 0) {
+      const trGeo = this.tg(new THREE.CylinderGeometry(0.16, 0.28, 3.6, 6));
+      const trMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x5d4734, roughness: 0.92 }));
+      const trInst = new THREE.InstancedMesh(trGeo, trMat, trunkMatrices.length);
+      trunkMatrices.forEach((m, i) => trInst.setMatrixAt(i, m));
+      trInst.instanceMatrix.needsUpdate = true;
+
+      const lfGeo = this.tg(new THREE.DodecahedronGeometry(2.1, 0));
+      const lfMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x3b7339, roughness: 0.82 }));
+      const lfInst = new THREE.InstancedMesh(lfGeo, lfMat, treeMatrices.length);
+      treeMatrices.forEach((m, i) => lfInst.setMatrixAt(i, m));
+      lfInst.instanceMatrix.needsUpdate = true;
+
+      this.group.add(trInst, lfInst);
     }
   }
 

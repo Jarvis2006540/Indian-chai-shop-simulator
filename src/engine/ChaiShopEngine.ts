@@ -73,8 +73,10 @@ import { applyShadowCasterBudget } from './meshBatcher';
 export interface DrivingHudState {
   active: boolean;
   vehicleLabel: string;
+  plateNumber?: string;
   speedKmh: number;
   firstPersonCamera: boolean;
+  doorsOpen: boolean;
 }
 
 export interface BuildPreviewHudState {
@@ -359,7 +361,7 @@ export class ChaiShopEngine {
 
     // Physically-based Rayleigh/Mie Atmospheric Sky Dome & Night Starfield
     this.sky = new Sky();
-    this.sky.scale.setScalar(850);
+    this.sky.scale.setScalar(1400);
     this.scene.add(this.sky);
 
     const starCount = 360;
@@ -395,7 +397,7 @@ export class ChaiShopEngine {
       62,
       width / height,
       0.08,
-      Math.max(260, this.qualityProfile.viewDistance + 220),
+      Math.max(1200, this.qualityProfile.viewDistance + 850),
     );
     this.camera.rotation.order = 'YXZ';
     this.renderer.setSize(width, height, false);
@@ -679,7 +681,7 @@ export class ChaiShopEngine {
       woodenShelfLoaded: this.assetLibrary.isLoaded('wooden_shelf'),
       metalRackLoaded: this.assetLibrary.isLoaded('metal_rack'),
       teaBoilerLoaded: this.assetLibrary.isLoaded('tea_boiler'),
-      autoRickshawLoaded: this.assetLibrary.isLoaded('autorikshaw'),
+      autoRickshawLoaded: this.assetLibrary.isLoaded('auto_rickshaw'),
       charactersLoaded: [
         'woman_saree',
         'man_kurta',
@@ -698,7 +700,13 @@ export class ChaiShopEngine {
     });
     this.unsubAssetSync = this.assetLibrary.onModelReady((k) => {
       this.syncShelfStockVisuals();
-      if (k === 'wooden_shelf' || k === 'metal_rack' || k === 'autorikshaw') {
+      if (
+        k === 'wooden_shelf' ||
+        k === 'metal_rack' ||
+        k === 'auto_rickshaw' ||
+        k === 'town_bus' ||
+        k === 'ashok_leyland_lorry'
+      ) {
         applyShadowCasterBudget(this.world.root, this.qualityProfile.tier === 'potato');
       }
     });
@@ -862,7 +870,7 @@ export class ChaiShopEngine {
       this.sunLight.shadow.map = null;
     }
 
-    this.camera.far = Math.max(260, this.qualityProfile.viewDistance + 220);
+    this.camera.far = Math.max(1200, this.qualityProfile.viewDistance + 850);
     this.camera.updateProjectionMatrix();
 
     this.assetLibrary.preloadForQuality(this.qualityProfile.tier);
@@ -875,12 +883,24 @@ export class ChaiShopEngine {
   public triggerVehicleHorn(): void {
     const v = this.vehicleSystem.getActiveVehicle();
     if (!v) return;
-    if (v.kind === 'cycle') this.sound.playBrassBell();
-    else this.sound.playDeliveryHorn();
+    this.sound.playDeliveryHorn();
     const horn = this.vehicleSystem.triggerHorn(v.x, v.z);
     if (horn.active) {
       this.ambientPedestrianSystem.triggerFleeAt(horn.x, horn.z, horn.radius);
     }
+  }
+
+  public toggleVehicleDoors(): void {
+    const targetId = this.vehicleSystem.isDriving() ? undefined : this.focusedVehicleId ?? undefined;
+    if (!this.vehicleSystem.isDriving() && !targetId) return;
+    const res = this.vehicleSystem.toggleDoors(targetId);
+    if (!res.ok) return;
+    this.lastDrivingSig = '';
+    this.sound.playDoorSwing(res.doorsOpen);
+    this.gameManager.events.publish('notification', {
+      message: `${res.vehicleLabel}: ${res.doorsOpen ? 'Doors opened' : 'Doors closed'}.`,
+      tone: 'info',
+    });
   }
 
   private syncCustomerVisuals(tSec: number): void {
@@ -1291,6 +1311,17 @@ export class ChaiShopEngine {
     if (e.code === 'KeyX' && !e.repeat && state === 'Playing' && this.vehicleSystem.isDriving()) {
       e.preventDefault();
       this.triggerVehicleHorn();
+      return;
+    }
+
+    if (
+      e.code === 'KeyO' &&
+      !e.repeat &&
+      state === 'Playing' &&
+      (this.vehicleSystem.isDriving() || this.focusedVehicleId)
+    ) {
+      e.preventDefault();
+      this.toggleVehicleDoors();
       return;
     }
 
@@ -2066,11 +2097,13 @@ export class ChaiShopEngine {
 
     const fwdX = Math.sin(v.yaw);
     const fwdZ = Math.cos(v.yaw);
+    const rightX = Math.cos(v.yaw);
+    const rightZ = -Math.sin(v.yaw);
 
     if (this.drivingFirstPerson) {
-      const eyeX = v.x + fwdX * spec.eyeOffset.z;
+      const eyeX = v.x + fwdX * spec.eyeOffset.z + rightX * spec.eyeOffset.x;
       const eyeY = v.y + spec.eyeOffset.y;
-      const eyeZ = v.z + fwdZ * spec.eyeOffset.z;
+      const eyeZ = v.z + fwdZ * spec.eyeOffset.z + rightZ * spec.eyeOffset.x;
       this.playerPos.set(eyeX, eyeY, eyeZ);
       this.camera.position.lerp(this.playerPos, 1 - Math.exp(-24 * dt));
       this.camera.rotation.set(this.playerPitch, this.playerYaw, v.leanAngle * 0.45, 'YXZ');
@@ -2097,14 +2130,16 @@ export class ChaiShopEngine {
     if (this.drivingUiCooldown <= 0) {
       this.drivingUiCooldown = 0.1;
       const speedKmh = Math.round(Math.abs(v.speed) * 3.6);
-      const sig = `${v.id}|${speedKmh}|${this.drivingFirstPerson}`;
+      const sig = `${v.id}|${speedKmh}|${this.drivingFirstPerson}|${v.doorsOpen}`;
       if (sig !== this.lastDrivingSig) {
         this.lastDrivingSig = sig;
         this.callbacks.onDrivingChange?.({
           active: true,
           vehicleLabel: v.label,
+          plateNumber: spec.plateNumber,
           speedKmh,
           firstPersonCamera: this.drivingFirstPerson,
+          doorsOpen: v.doorsOpen,
         });
       }
     }
@@ -2472,13 +2507,14 @@ export class ChaiShopEngine {
     if (hitVehicleId) {
       const veh = this.vehicleSystem.getVehicle(hitVehicleId);
       if (veh) {
+        const spec = VEHICLE_SPECS[veh.kind];
         prompt = {
           targetKey: `vehicle:${veh.id}`,
           title: veh.label,
           subtitle: veh.hasNpcDriver
-            ? 'Hail & Drive · W/S Drive · A/D Steer · E Exit'
-            : 'Drivable Vehicle · W/S Drive · A/D Steer · E Exit',
-          primaryLabel: veh.kind === 'cycle' ? 'Ride Bicycle [E]' : 'Drive Vehicle [E]',
+            ? `${spec.category} · Hail & Drive · O Doors · E Exit`
+            : `${spec.category} · W/S Drive · A/D Steer · O Doors · E Exit`,
+          primaryLabel: veh.kind === 'tvs_xl100' ? 'Ride Moped [E]' : 'Drive Vehicle [E]',
           secondaryLabel: null,
           available: true,
           unavailableReason: null,

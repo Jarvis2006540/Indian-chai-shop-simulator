@@ -772,6 +772,7 @@ export default function App() {
           buildPreview={activeStation || activeOtherShop || showTutorialModal ? null : buildPreview}
           drivingState={activeStation || activeOtherShop || showTutorialModal ? null : drivingState}
           onToggleDrivingCamera={() => engineRef.current?.toggleDrivingCamera()}
+          onToggleVehicleDoors={() => engineRef.current?.toggleVehicleDoors()}
           onTriggerHorn={() => engineRef.current?.triggerVehicleHorn()}
           onExitVehicle={() => engineRef.current?.exitCurrentVehicle()}
           forceTouchControls={forceTouchControls}

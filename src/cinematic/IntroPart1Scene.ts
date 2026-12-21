@@ -22,7 +22,7 @@ export const INTRO_PART1_DURATION = 10.0;
 interface MovingTrafficUnit {
   root: THREE.Group;
   driver: RealCharacterInstance | null;
-  kind: 'auto' | 'scooter';
+  kind: 'auto_rickshaw' | 'tvs_xl100';
   startX: number;
   endX: number;
   z: number;
@@ -797,8 +797,8 @@ export class ChaiEmpireIntroPart1 {
 
   private initAsyncAssets(): void {
     const required: ModelKey[] = [
-      'autorikshaw',
-      'scooter_vespa',
+      'auto_rickshaw',
+      'tvs_xl100',
       'man_kurta',
       'man_kurta_2',
       'man_dhoti',
@@ -840,9 +840,9 @@ export class ChaiEmpireIntroPart1 {
       this.world.root.add(this.shopkeeper.root);
     }
 
-    // 2. Moving Auto-Rickshaw + 2 Scooters cruising through Kovai Nagar morning street
+    // 2. Moving Auto-Rickshaw + 2 TVS XL 100 Mopeds cruising through Kovai Nagar morning street
     const vehicleSpecs: {
-      kind: 'auto' | 'scooter';
+      kind: 'auto_rickshaw' | 'tvs_xl100';
       driverKey: CharacterModelKey;
       startX: number;
       endX: number;
@@ -851,7 +851,7 @@ export class ChaiEmpireIntroPart1 {
       yaw: number;
     }[] = [
       {
-        kind: 'auto',
+        kind: 'auto_rickshaw',
         driverKey: 'man_dhoti',
         startX: -19.5,
         endX: 11.5,
@@ -860,7 +860,7 @@ export class ChaiEmpireIntroPart1 {
         yaw: Math.PI / 2,
       },
       {
-        kind: 'scooter',
+        kind: 'tvs_xl100',
         driverKey: 'man_casual',
         startX: 14.0,
         endX: -18.0,
@@ -869,7 +869,7 @@ export class ChaiEmpireIntroPart1 {
         yaw: -Math.PI / 2,
       },
       {
-        kind: 'scooter',
+        kind: 'tvs_xl100',
         driverKey: 'man_kurta_2',
         startX: -28.0,
         endX: 2.0,
@@ -884,9 +884,9 @@ export class ChaiEmpireIntroPart1 {
       root.position.set(vs.startX, vs.y, vs.z);
       root.rotation.y = vs.yaw;
 
-      const modelKey: ModelKey = vs.kind === 'auto' ? 'autorikshaw' : 'scooter_vespa';
+      const modelKey: ModelKey = vs.kind;
       const vModel = this.assets.instantiateStaticModel(modelKey, {
-        targetHeight: vs.kind === 'auto' ? 1.76 : 1.1,
+        targetHeight: vs.kind === 'auto_rickshaw' ? 1.76 : 1.15,
         rotationY: VEHICLE_MODEL_FORWARD_YAW[modelKey],
         castShadow: true,
         receiveShadow: true,
@@ -894,8 +894,8 @@ export class ChaiEmpireIntroPart1 {
       if (vModel) root.add(vModel);
 
       const seatSpec =
-        vs.kind === 'auto'
-          ? { height: 1.64, y: -0.27, z: 0.14 }
+        vs.kind === 'auto_rickshaw'
+          ? { height: 1.64, y: -0.27, z: 0.24 }
           : { height: 1.66, y: -0.07, z: -0.26 };
       const driver = this.assets.instantiateCharacter(vs.driverKey, seatSpec.height, true);
       if (driver) {
@@ -911,7 +911,11 @@ export class ChaiEmpireIntroPart1 {
         roughness: 0.2,
       });
       const headlightGlow = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), headlightMat);
-      headlightGlow.position.set(0, vs.kind === 'auto' ? 0.72 : 0.88, vs.kind === 'auto' ? 1.28 : 0.72);
+      headlightGlow.position.set(
+        0,
+        vs.kind === 'auto_rickshaw' ? 0.56 : 0.80,
+        vs.kind === 'auto_rickshaw' ? 1.24 : 0.72,
+      );
       root.add(headlightGlow);
 
       this.world.root.add(root);

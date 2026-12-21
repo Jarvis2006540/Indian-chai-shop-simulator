@@ -119,9 +119,12 @@ export class CanalWaterSystem {
     parent.add(this.group);
 
     const canalW = CANAL_BOUNDS.maxX - CANAL_BOUNDS.minX; // 40m
-    const canalL = CANAL_BOUNDS.maxZ - CANAL_BOUNDS.minZ; // 240m
+    // Visually extend the canal & embankments far north/south (±680m) so the river flows seamlessly to the horizon
+    const visualMinZ = -680;
+    const visualMaxZ = 680;
+    const canalL = visualMaxZ - visualMinZ; // 1360m
     const centerX = (CANAL_BOUNDS.minX + CANAL_BOUNDS.maxX) * 0.5; // 62
-    const centerZ = (CANAL_BOUNDS.minZ + CANAL_BOUNDS.maxZ) * 0.5; // 5
+    const centerZ = (visualMinZ + visualMaxZ) * 0.5; // 0
 
     // 1. Riverbed & sloped concrete embankments
     const bedMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x222c2a, roughness: 0.95 }));
@@ -146,12 +149,12 @@ export class CanalWaterSystem {
       }
       blocked.sort((a, b) => a[0] - b[0]);
       const spans: [number, number][] = [];
-      let cursor: number = CANAL_BOUNDS.minZ;
+      let cursor: number = visualMinZ;
       for (const [bStart, bEnd] of blocked) {
         if (bStart > cursor + 0.5) spans.push([cursor, bStart]);
         cursor = Math.max(cursor, bEnd);
       }
-      if (CANAL_BOUNDS.maxZ > cursor + 0.5) spans.push([cursor, CANAL_BOUNDS.maxZ]);
+      if (visualMaxZ > cursor + 0.5) spans.push([cursor, visualMaxZ]);
       return spans;
     };
     for (const side of [-1, 1]) {
@@ -225,7 +228,7 @@ export class CanalWaterSystem {
       }),
     );
 
-    const waterGeo = this.tg(new THREE.PlaneGeometry(canalW + 0.6, canalL, 18, 64));
+    const waterGeo = this.tg(new THREE.PlaneGeometry(canalW + 0.6, canalL, 18, 128));
     this.waterMesh = new THREE.Mesh(waterGeo, this.shaderMat);
     this.waterMesh.userData.noMerge = true;
     this.waterMesh.rotation.x = -Math.PI / 2;
@@ -238,7 +241,7 @@ export class CanalWaterSystem {
     reedGeo.translate(0, 0.55, 0);
     const reedMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x3b6e35, roughness: 0.78 }));
     const reedPlacements: [number, number, number][] = [];
-    for (let z = -98; z <= 112; z += 5.5) {
+    for (let z = -260; z <= 270; z += 6.5) {
       // Skip bridge footprints
       if (
         (z >= BRIDGE_BOUNDS.minZ - 3 && z <= BRIDGE_BOUNDS.maxZ + 3) ||

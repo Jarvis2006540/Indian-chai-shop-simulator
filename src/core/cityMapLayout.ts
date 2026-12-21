@@ -2,17 +2,17 @@ import type { DistrictId } from './cityWorld';
 import type { AabbCollider, WorldWalkBounds } from './playerController';
 
 export const CITY_WORLD_BOUNDS: WorldWalkBounds = {
-  minX: -145,
-  maxX: 145,
-  minZ: -115,
-  maxZ: 125,
+  minX: -210,
+  maxX: 210,
+  minZ: -175,
+  maxZ: 185,
 };
 
 export const CANAL_BOUNDS = {
   minX: 42,
   maxX: 82,
-  minZ: -115,
-  maxZ: 125,
+  minZ: -175,
+  maxZ: 185,
   waterY: -1.35,
   bedY: -2.8,
 } as const;
@@ -44,15 +44,25 @@ export interface CityRoadSegment {
 }
 
 export const CITY_ROADS: readonly CityRoadSegment[] = [
-  { id: 'grand_ave', axis: 'x', centerCoord: 10, start: -140, end: 140, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'north_ring_west', axis: 'x', centerCoord: -38, start: -136, end: 34, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'north_ring_east', axis: 'x', centerCoord: -38, start: 90, end: 136, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'south_college_rd', axis: 'x', centerCoord: 54, start: -140, end: 140, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'west_circle_ave', axis: 'z', centerCoord: -96, start: -95, end: 105, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'rs_puram_west_ave', axis: 'z', centerCoord: -46, start: -95, end: 105, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'canal_promenade_w', axis: 'z', centerCoord: 31, start: -95, end: 105, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'downtown_plaza_ave', axis: 'z', centerCoord: 94, start: -95, end: 105, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'transport_east_ave', axis: 'z', centerCoord: 128, start: -95, end: 105, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'perimeter_north_w', axis: 'x', centerCoord: -156, start: -205, end: 36, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'perimeter_north_e', axis: 'x', centerCoord: -156, start: 88, end: 205, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'outer_north_west', axis: 'x', centerCoord: -102, start: -205, end: 36, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'outer_north_east', axis: 'x', centerCoord: -102, start: 88, end: 205, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'north_ring_west', axis: 'x', centerCoord: -38, start: -205, end: 36, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'north_ring_east', axis: 'x', centerCoord: -38, start: 88, end: 205, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'grand_ave', axis: 'x', centerCoord: 10, start: -205, end: 205, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'south_college_rd', axis: 'x', centerCoord: 54, start: -205, end: 205, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'outer_south_west', axis: 'x', centerCoord: 114, start: -205, end: 36, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'outer_south_east', axis: 'x', centerCoord: 114, start: 88, end: 205, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'perimeter_south_w', axis: 'x', centerCoord: 166, start: -205, end: 36, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'perimeter_south_e', axis: 'x', centerCoord: 166, start: 88, end: 205, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'far_west_ave', axis: 'z', centerCoord: -164, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'west_circle_ave', axis: 'z', centerCoord: -96, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'rs_puram_west_ave', axis: 'z', centerCoord: -46, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'canal_promenade_w', axis: 'z', centerCoord: 31, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'downtown_plaza_ave', axis: 'z', centerCoord: 94, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'transport_east_ave', axis: 'z', centerCoord: 128, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'far_east_ave', axis: 'z', centerCoord: 174, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
 ];
 
 export interface CityIntersectionNode {
@@ -63,21 +73,33 @@ export interface CityIntersectionNode {
 }
 
 export const CITY_INTERSECTIONS: readonly CityIntersectionNode[] = [
+  { id: 'int_farwest_grand', x: -164, z: 10, hasSignal: true },
   { id: 'int_west_grand', x: -96, z: 10, hasSignal: true },
   { id: 'int_rspuram_grand', x: -46, z: 10, hasSignal: true },
   { id: 'int_canal_grand', x: 31, z: 10, hasSignal: true },
   { id: 'int_downtown_grand', x: 94, z: 10, hasSignal: true },
   { id: 'int_east_grand', x: 128, z: 10, hasSignal: false },
+  { id: 'int_fareast_grand', x: 174, z: 10, hasSignal: true },
+  { id: 'int_farwest_north', x: -164, z: -38, hasSignal: false },
   { id: 'int_west_north', x: -96, z: -38, hasSignal: false },
   { id: 'int_rspuram_north', x: -46, z: -38, hasSignal: true },
   { id: 'int_canal_north', x: 31, z: -38, hasSignal: false },
   { id: 'int_downtown_north', x: 94, z: -38, hasSignal: false },
   { id: 'int_east_north', x: 128, z: -38, hasSignal: false },
+  { id: 'int_fareast_north', x: 174, z: -38, hasSignal: false },
+  { id: 'int_farwest_south', x: -164, z: 54, hasSignal: false },
   { id: 'int_west_south', x: -96, z: 54, hasSignal: false },
   { id: 'int_rspuram_south', x: -46, z: 54, hasSignal: true },
   { id: 'int_canal_south', x: 31, z: 54, hasSignal: true },
   { id: 'int_downtown_south', x: 94, z: 54, hasSignal: true },
   { id: 'int_east_south', x: 128, z: 54, hasSignal: false },
+  { id: 'int_fareast_south', x: 174, z: 54, hasSignal: false },
+  { id: 'int_west_outern', x: -96, z: -102, hasSignal: false },
+  { id: 'int_rspuram_outern', x: -46, z: -102, hasSignal: false },
+  { id: 'int_downtown_outern', x: 94, z: -102, hasSignal: false },
+  { id: 'int_west_outers', x: -96, z: 114, hasSignal: false },
+  { id: 'int_rspuram_outers', x: -46, z: 114, hasSignal: false },
+  { id: 'int_downtown_outers', x: 94, z: 114, hasSignal: false },
 ];
 
 export type SignalLightState = 'green' | 'amber' | 'red';
@@ -130,33 +152,74 @@ export const CITY_BUILDING_BLOCKS: readonly CityBuildingBlockSpec[] = [
   { id: 'blk_cm_s2', district: 'central_market', centerX: -8, centerZ: 34, width: 14, depth: 11, floors: 3, floorHeight: 3.3, facingYaw: Math.PI, facadeHex: 0xdfcfb9, trimHex: 0x466d62, style: 'heritage', hasBalconies: true, replacedByGlb: true },
   { id: 'blk_cm_s3', district: 'central_market', centerX: 14, centerZ: 34, width: 13, depth: 11, floors: 2, floorHeight: 3.4, facingYaw: Math.PI, facadeHex: 0xd7c1a3, trimHex: 0xa86432, style: 'heritage', hasAwning: true, replacedByGlb: true },
 
-  // Residential District (North, z < -44 — replaced by authentic Coimbatore houses)
+  // Residential District (North, z < -44 — GLB houses in core + structured blocks across outer rings)
   { id: 'blk_res_1', district: 'residential_district', centerX: -28, centerZ: -58, width: 12, depth: 10, floors: 2, floorHeight: 3.2, facingYaw: 0, facadeHex: 0xe5d8c3, trimHex: 0x678c5a, style: 'residential', hasBalconies: true, replacedByGlb: true },
   { id: 'blk_res_2', district: 'residential_district', centerX: -6, centerZ: -58, width: 13, depth: 10, floors: 3, floorHeight: 3.2, facingYaw: 0, facadeHex: 0xdcd3c1, trimHex: 0x7c5a44, style: 'residential', hasBalconies: true, replacedByGlb: true },
   { id: 'blk_res_3', district: 'residential_district', centerX: 14, centerZ: -58, width: 12, depth: 10, floors: 2, floorHeight: 3.2, facingYaw: 0, facadeHex: 0xe2d4ba, trimHex: 0x4d7362, style: 'residential', hasBalconies: true, replacedByGlb: true },
   { id: 'blk_res_4', district: 'residential_district', centerX: -16, centerZ: -84, width: 18, depth: 12, floors: 4, floorHeight: 3.1, facingYaw: 0, facadeHex: 0xd5c9b8, trimHex: 0x6f5542, style: 'residential', hasBalconies: true, replacedByGlb: true },
   { id: 'blk_res_5', district: 'residential_district', centerX: 12, centerZ: -84, width: 16, depth: 12, floors: 3, floorHeight: 3.2, facingYaw: 0, facadeHex: 0xded2c0, trimHex: 0x587a5e, style: 'residential', hasBalconies: true, replacedByGlb: true },
+  { id: 'blk_res_n1', district: 'residential_district', centerX: -26, centerZ: -129, width: 20, depth: 14, floors: 3, floorHeight: 3.2, facingYaw: 0, facadeHex: 0xe3d6c1, trimHex: 0x5a7f63, style: 'residential', hasBalconies: true },
+  { id: 'blk_res_n2', district: 'residential_district', centerX: -2, centerZ: -129, width: 18, depth: 14, floors: 4, floorHeight: 3.2, facingYaw: 0, facadeHex: 0xdacbb8, trimHex: 0x8c563a, style: 'residential', hasBalconies: true },
+  { id: 'blk_res_n3', district: 'residential_district', centerX: 17, centerZ: -129, width: 12, depth: 14, floors: 3, floorHeight: 3.2, facingYaw: -Math.PI / 2, facadeHex: 0xe6dac5, trimHex: 0x3b6c63, style: 'residential', hasBalconies: true },
+  { id: 'blk_res_w1', district: 'residential_district', centerX: -71, centerZ: -129, width: 24, depth: 14, floors: 3, floorHeight: 3.3, facingYaw: 0, facadeHex: 0xdfd1bd, trimHex: 0x627c5e, style: 'residential', hasBalconies: true },
+  { id: 'blk_res_w2', district: 'residential_district', centerX: -71, centerZ: -86, width: 22, depth: 12, floors: 3, floorHeight: 3.2, facingYaw: 0, facadeHex: 0xe4d7c4, trimHex: 0x8a5b3e, style: 'residential', hasBalconies: true },
 
-  // College District (South, z > 60)
+  // College District (South, z > 60 — full campus & hostel grid across West/Center/South)
   { id: 'blk_col_1', district: 'college_district', centerX: -20, centerZ: 74, width: 22, depth: 14, floors: 3, floorHeight: 3.6, facingYaw: Math.PI, facadeHex: 0xd6dfd8, trimHex: 0x3b7a6b, style: 'campus', hasAwning: true },
   { id: 'blk_col_2', district: 'college_district', centerX: 10, centerZ: 76, width: 16, depth: 12, floors: 3, floorHeight: 3.5, facingYaw: Math.PI, facadeHex: 0xd9dfd2, trimHex: 0x8f5534, style: 'campus' },
   { id: 'blk_col_3', district: 'college_district', centerX: -68, centerZ: 76, width: 18, depth: 14, floors: 4, floorHeight: 3.3, facingYaw: Math.PI, facadeHex: 0xd2d9de, trimHex: 0x436a7a, style: 'campus', hasBalconies: true },
-  { id: 'blk_col_4', district: 'college_district', centerX: -10, centerZ: 102, width: 26, depth: 12, floors: 3, floorHeight: 3.4, facingYaw: Math.PI, facadeHex: 0xdfd4bf, trimHex: 0x467868, style: 'campus' },
+  { id: 'blk_col_4', district: 'college_district', centerX: -10, centerZ: 100, width: 26, depth: 12, floors: 3, floorHeight: 3.4, facingYaw: Math.PI, facadeHex: 0xdfd4bf, trimHex: 0x467868, style: 'campus' },
+  { id: 'blk_col_5', district: 'college_district', centerX: 15, centerZ: 98, width: 14, depth: 12, floors: 3, floorHeight: 3.4, facingYaw: -Math.PI / 2, facadeHex: 0xd7ded6, trimHex: 0x527a66, style: 'campus', hasAwning: true },
+  { id: 'blk_col_6', district: 'college_district', centerX: -72, centerZ: 98, width: 22, depth: 12, floors: 3, floorHeight: 3.3, facingYaw: 0, facadeHex: 0xd9dfd9, trimHex: 0x4b6e7d, style: 'campus' },
+  { id: 'blk_col_s1', district: 'college_district', centerX: -26, centerZ: 138, width: 20, depth: 16, floors: 3, floorHeight: 3.5, facingYaw: Math.PI, facadeHex: 0xd8dfd5, trimHex: 0x3b7a6b, style: 'campus', hasAwning: true },
+  { id: 'blk_col_s2', district: 'college_district', centerX: 6, centerZ: 138, width: 24, depth: 16, floors: 4, floorHeight: 3.4, facingYaw: Math.PI, facadeHex: 0xe0d8c8, trimHex: 0x8f5534, style: 'campus', hasBalconies: true },
+  { id: 'blk_col_s3', district: 'college_district', centerX: -71, centerZ: 138, width: 24, depth: 16, floors: 3, floorHeight: 3.4, facingYaw: Math.PI, facadeHex: 0xd4dce0, trimHex: 0x3f687a, style: 'campus' },
+  { id: 'blk_col_sw1', district: 'college_district', centerX: -130, centerZ: 76, width: 26, depth: 16, floors: 3, floorHeight: 3.4, facingYaw: Math.PI, facadeHex: 0xd7ddd8, trimHex: 0x4f7868, style: 'campus', hasBalconies: true },
+  { id: 'blk_col_sw2', district: 'college_district', centerX: -130, centerZ: 98, width: 24, depth: 12, floors: 3, floorHeight: 3.4, facingYaw: 0, facadeHex: 0xdcd7ca, trimHex: 0x7d5841, style: 'campus' },
+  { id: 'blk_col_sw3', district: 'college_district', centerX: -130, centerZ: 138, width: 26, depth: 16, floors: 4, floorHeight: 3.3, facingYaw: Math.PI, facadeHex: 0xd3dbe0, trimHex: 0x3c6478, style: 'campus', hasBalconies: true },
 
-  // Premium Commercial / IT Plaza (East of canal, x > 100, z: -32..48)
+  // Premium Commercial / IT Plaza (East of canal, x > 100, z < 48)
   { id: 'blk_com_1', district: 'premium_commercial', centerX: 111, centerZ: -12, width: 15, depth: 14, floors: 5, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xd7dfe6, trimHex: 0x2c4b66, style: 'commercial' },
   { id: 'blk_com_2', district: 'premium_commercial', centerX: 111, centerZ: 36, width: 14, depth: 12, floors: 4, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xe3dcd0, trimHex: 0xb6813e, style: 'commercial', hasAwning: true },
   { id: 'blk_com_3', district: 'premium_commercial', centerX: 111, centerZ: -58, width: 16, depth: 14, floors: 5, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xcfd9e3, trimHex: 0x355c72, style: 'commercial' },
+  { id: 'blk_com_4', district: 'premium_commercial', centerX: 111, centerZ: -84, width: 16, depth: 12, floors: 4, floorHeight: 3.5, facingYaw: -Math.PI / 2, facadeHex: 0xdce2e8, trimHex: 0x325a70, style: 'commercial' },
+  { id: 'blk_com_5', district: 'premium_commercial', centerX: 111, centerZ: -129, width: 16, depth: 16, floors: 5, floorHeight: 3.6, facingYaw: 0, facadeHex: 0xd2dce4, trimHex: 0x2a4e6b, style: 'commercial' },
+  { id: 'blk_com_e1', district: 'premium_commercial', centerX: 151, centerZ: -129, width: 22, depth: 16, floors: 5, floorHeight: 3.6, facingYaw: 0, facadeHex: 0xd6e0e8, trimHex: 0x2f5370, style: 'commercial' },
+  { id: 'blk_com_e2', district: 'premium_commercial', centerX: 151, centerZ: -78, width: 22, depth: 14, floors: 4, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xe2dbd0, trimHex: 0x9b6e3c, style: 'commercial', hasBalconies: true },
+  { id: 'blk_com_e3', district: 'premium_commercial', centerX: 151, centerZ: -54, width: 20, depth: 12, floors: 5, floorHeight: 3.6, facingYaw: Math.PI / 2, facadeHex: 0xcfd8e2, trimHex: 0x335a72, style: 'commercial' },
+  { id: 'blk_com_e4', district: 'premium_commercial', centerX: 151, centerZ: -14, width: 22, depth: 16, floors: 6, floorHeight: 3.6, facingYaw: 0, facadeHex: 0xd5dfe6, trimHex: 0x2c4b66, style: 'commercial' },
+  { id: 'blk_com_e5', district: 'premium_commercial', centerX: 151, centerZ: 32, width: 22, depth: 14, floors: 4, floorHeight: 3.6, facingYaw: Math.PI, facadeHex: 0xe4ddd2, trimHex: 0xa8763e, style: 'commercial', hasAwning: true },
+  { id: 'blk_com_fe1', district: 'premium_commercial', centerX: 193, centerZ: -129, width: 20, depth: 18, floors: 5, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xd2dce4, trimHex: 0x2f526b, style: 'commercial' },
+  { id: 'blk_com_fe2', district: 'premium_commercial', centerX: 193, centerZ: -70, width: 20, depth: 20, floors: 6, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xd9e1e8, trimHex: 0x3b5c74, style: 'commercial' },
+  { id: 'blk_com_fe3', district: 'premium_commercial', centerX: 193, centerZ: -14, width: 20, depth: 18, floors: 5, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xe0d9ce, trimHex: 0xa36e3b, style: 'commercial', hasAwning: true },
+  { id: 'blk_com_fe4', district: 'premium_commercial', centerX: 193, centerZ: 32, width: 20, depth: 16, floors: 4, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xd5dee6, trimHex: 0x2e4e68, style: 'commercial' },
 
   // Transport Hub (South-East, x > 100, z > 60)
   { id: 'blk_trn_1', district: 'transport_hub', centerX: 111, centerZ: 74, width: 16, depth: 14, floors: 2, floorHeight: 4.2, facingYaw: Math.PI, facadeHex: 0xd8c6b2, trimHex: 0xc05e3a, style: 'terminus', hasAwning: true },
   { id: 'blk_trn_2', district: 'transport_hub', centerX: 111, centerZ: 98, width: 18, depth: 12, floors: 2, floorHeight: 3.8, facingYaw: Math.PI, facadeHex: 0xcfd5da, trimHex: 0x4b6a7a, style: 'terminus' },
+  { id: 'blk_trn_3', district: 'transport_hub', centerX: 111, centerZ: 138, width: 16, depth: 16, floors: 3, floorHeight: 3.8, facingYaw: Math.PI, facadeHex: 0xd5ccc0, trimHex: 0xb05a38, style: 'terminus', hasAwning: true },
+  { id: 'blk_trn_e1', district: 'transport_hub', centerX: 151, centerZ: 76, width: 22, depth: 16, floors: 2, floorHeight: 4.2, facingYaw: Math.PI, facadeHex: 0xd5c9ba, trimHex: 0xbd5d39, style: 'terminus', hasAwning: true },
+  { id: 'blk_trn_e2', district: 'transport_hub', centerX: 151, centerZ: 98, width: 20, depth: 12, floors: 3, floorHeight: 3.8, facingYaw: 0, facadeHex: 0xcbd2d8, trimHex: 0x436274, style: 'terminus' },
+  { id: 'blk_trn_e3', district: 'transport_hub', centerX: 151, centerZ: 138, width: 22, depth: 18, floors: 2, floorHeight: 4.1, facingYaw: Math.PI, facadeHex: 0xd8cfc2, trimHex: 0x995335, style: 'terminus' },
+  { id: 'blk_trn_fe1', district: 'transport_hub', centerX: 193, centerZ: 84, width: 20, depth: 20, floors: 3, floorHeight: 3.9, facingYaw: -Math.PI / 2, facadeHex: 0xd0d6dc, trimHex: 0x476578, style: 'terminus' },
+  { id: 'blk_trn_fe2', district: 'transport_hub', centerX: 193, centerZ: 138, width: 20, depth: 18, floors: 2, floorHeight: 4.1, facingYaw: -Math.PI / 2, facadeHex: 0xd9cbb8, trimHex: 0xb55c3a, style: 'terminus', hasAwning: true },
 
-  // Industrial District (West, x < -52)
+  // Industrial District (West, x < -52 — complete western & far-western mill/warehouse blocks)
   { id: 'blk_ind_1', district: 'industrial_district', centerX: -72, centerZ: -14, width: 20, depth: 14, floors: 2, floorHeight: 4.3, facingYaw: 0, facadeHex: 0xc8cdd2, trimHex: 0x5c7284, style: 'industrial' },
   { id: 'blk_ind_2', district: 'industrial_district', centerX: -72, centerZ: 32, width: 18, depth: 12, floors: 2, floorHeight: 4.1, facingYaw: Math.PI, facadeHex: 0xc5c9cd, trimHex: 0x8f5634, style: 'industrial' },
   { id: 'blk_ind_3', district: 'industrial_district', centerX: -116, centerZ: -14, width: 18, depth: 14, floors: 2, floorHeight: 4.2, facingYaw: Math.PI / 2, facadeHex: 0xbec5cb, trimHex: 0x4e6478, style: 'industrial' },
   { id: 'blk_ind_4', district: 'industrial_district', centerX: -72, centerZ: -64, width: 20, depth: 14, floors: 2, floorHeight: 4.2, facingYaw: 0, facadeHex: 0xcbd0d4, trimHex: 0x627382, style: 'industrial' },
+  { id: 'blk_ind_w1', district: 'industrial_district', centerX: -130, centerZ: -129, width: 26, depth: 16, floors: 2, floorHeight: 4.2, facingYaw: 0, facadeHex: 0xc9cfd4, trimHex: 0x546a7d, style: 'industrial' },
+  { id: 'blk_ind_w2', district: 'industrial_district', centerX: -130, centerZ: -78, width: 26, depth: 16, floors: 2, floorHeight: 4.3, facingYaw: Math.PI / 2, facadeHex: 0xc2c8ce, trimHex: 0x8c5534, style: 'industrial' },
+  { id: 'blk_ind_w3', district: 'industrial_district', centerX: -130, centerZ: -54, width: 24, depth: 12, floors: 3, floorHeight: 3.6, facingYaw: 0, facadeHex: 0xd1d4d7, trimHex: 0x496175, style: 'industrial' },
+  { id: 'blk_ind_w4', district: 'industrial_district', centerX: -142, centerZ: -14, width: 16, depth: 16, floors: 2, floorHeight: 4.2, facingYaw: Math.PI / 2, facadeHex: 0xc6ccd2, trimHex: 0x5a7082, style: 'industrial' },
+  { id: 'blk_ind_w5', district: 'industrial_district', centerX: -130, centerZ: 32, width: 26, depth: 16, floors: 2, floorHeight: 4.2, facingYaw: Math.PI, facadeHex: 0xc0c6cc, trimHex: 0x875232, style: 'industrial' },
+  { id: 'blk_ind_fw1', district: 'industrial_district', centerX: -187, centerZ: -129, width: 22, depth: 18, floors: 2, floorHeight: 4.3, facingYaw: Math.PI / 2, facadeHex: 0xc5cbd0, trimHex: 0x51687c, style: 'industrial' },
+  { id: 'blk_ind_fw2', district: 'industrial_district', centerX: -187, centerZ: -70, width: 22, depth: 20, floors: 2, floorHeight: 4.4, facingYaw: Math.PI / 2, facadeHex: 0xbfc6cc, trimHex: 0x8a5435, style: 'industrial' },
+  { id: 'blk_ind_fw3', district: 'industrial_district', centerX: -187, centerZ: -14, width: 22, depth: 18, floors: 2, floorHeight: 4.2, facingYaw: Math.PI / 2, facadeHex: 0xc8cdd2, trimHex: 0x4f6478, style: 'industrial' },
+  { id: 'blk_ind_fw4', district: 'industrial_district', centerX: -187, centerZ: 32, width: 22, depth: 16, floors: 2, floorHeight: 4.2, facingYaw: Math.PI / 2, facadeHex: 0xc2c8ce, trimHex: 0x627585, style: 'industrial' },
+  { id: 'blk_ind_fw5', district: 'industrial_district', centerX: -187, centerZ: 84, width: 22, depth: 20, floors: 3, floorHeight: 3.6, facingYaw: Math.PI / 2, facadeHex: 0xd0d6db, trimHex: 0x3e6577, style: 'campus' },
+  { id: 'blk_ind_fw6', district: 'industrial_district', centerX: -187, centerZ: 138, width: 22, depth: 18, floors: 3, floorHeight: 3.6, facingYaw: Math.PI / 2, facadeHex: 0xd7ddd8, trimHex: 0x447566, style: 'campus' },
 ];
 
 export interface EnterableCivicVenueSpec {

@@ -3,6 +3,8 @@ import test from 'node:test';
 import {
   BRIDGE_BOUNDS,
   CANAL_BOUNDS,
+  CITY_BUILDING_BLOCKS,
+  CITY_ROADS,
   CITY_WORLD_BOUNDS,
   CitySpatialIndex,
   getDistrictAtPosition,
@@ -97,4 +99,41 @@ test('Neighbor shop residents walk smoothly through Entering -> Shopping -> Exit
   assert.equal(seenStates.has('Entering'), true, 'Residents should walk into neighborhood shops');
   assert.equal(seenStates.has('Shopping'), true, 'Residents should browse/shop inside neighbor counters');
   assert.equal(seenStates.has('Exiting'), true, 'Residents should walk cleanly out of neighbor shops');
+});
+
+test('Expanded Kovai Nagar map fills all outer quadrants with clear roads and zero road-building overlaps', () => {
+  assert.ok(CITY_WORLD_BOUNDS.minX <= -200 && CITY_WORLD_BOUNDS.maxX >= 200);
+  assert.ok(CITY_WORLD_BOUNDS.minZ <= -170 && CITY_WORLD_BOUNDS.maxZ >= 180);
+
+  const activeBlocks = CITY_BUILDING_BLOCKS.filter((b) => !b.replacedByGlb);
+  assert.ok(activeBlocks.length >= 45, `Expected dense expanded city blocks, got ${activeBlocks.length}`);
+  assert.ok(activeBlocks.some((b) => b.centerX <= -175), 'Far-west blocks should populate outer west strip');
+  assert.ok(activeBlocks.some((b) => b.centerX >= 185), 'Far-east blocks should populate outer east strip');
+  assert.ok(activeBlocks.some((b) => b.centerZ <= -120), 'Far-north blocks should populate outer north strip');
+  assert.ok(activeBlocks.some((b) => b.centerZ >= 130), 'Far-south blocks should populate outer south strip');
+
+  // Verify no building overlaps any road asphalt or canal bank
+  for (const b of activeBlocks) {
+    const bMinX = b.centerX - b.width / 2;
+    const bMaxX = b.centerX + b.width / 2;
+    const bMinZ = b.centerZ - b.depth / 2;
+    const bMaxZ = b.centerZ + b.depth / 2;
+    assert.equal(
+      bMaxX > CANAL_BOUNDS.minX && bMinX < CANAL_BOUNDS.maxX,
+      false,
+      `Building ${b.id} overlaps canal`,
+    );
+    for (const r of CITY_ROADS) {
+      const roadHalf = r.width / 2;
+      if (r.axis === 'x') {
+        const overlapsZ = bMaxZ > r.centerCoord - roadHalf && bMinZ < r.centerCoord + roadHalf;
+        const overlapsX = bMaxX > r.start && bMinX < r.end;
+        assert.equal(overlapsZ && overlapsX, false, `Building ${b.id} overlaps road ${r.id}`);
+      } else {
+        const overlapsX = bMaxX > r.centerCoord - roadHalf && bMinX < r.centerCoord + roadHalf;
+        const overlapsZ = bMaxZ > r.start && bMinZ < r.end;
+        assert.equal(overlapsX && overlapsZ, false, `Building ${b.id} overlaps road ${r.id}`);
+      }
+    }
+  }
 });

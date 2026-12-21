@@ -426,15 +426,28 @@ export function animateArticulatedHuman(
 
 export function poseArticulatedDriver(
   inst: ArticulatedHumanInstance,
-  vehicleType: 'auto' | 'cycle' | 'scooter' | 'autorickshaw' | 'bicycle' | 'mini_truck' | 'city_bus',
+  vehicleType:
+    | 'tvs_xl100'
+    | 'auto_rickshaw'
+    | 'cargo_auto'
+    | 'omni_van'
+    | 'tata_ace'
+    | 'bolero_pikup'
+    | 'ashok_leyland_lorry'
+    | 'town_bus',
   steerAngle = 0,
 ): void {
-  const isTruckOrBus = vehicleType === 'mini_truck' || vehicleType === 'city_bus';
-  const isRickshaw = vehicleType === 'autorickshaw' || vehicleType === 'auto';
+  const isCabFourWheeler =
+    vehicleType === 'omni_van' ||
+    vehicleType === 'tata_ace' ||
+    vehicleType === 'bolero_pikup' ||
+    vehicleType === 'ashok_leyland_lorry' ||
+    vehicleType === 'town_bus';
+  const isThreeWheeler = vehicleType === 'auto_rickshaw' || vehicleType === 'cargo_auto';
 
-  inst.hips.position.y = isTruckOrBus ? 0.54 : 0.48;
+  inst.hips.position.y = isCabFourWheeler ? 0.54 : 0.48;
   inst.hips.rotation.set(0, 0, 0);
-  inst.spine.rotation.set(isTruckOrBus ? 0.05 : 0.16, 0, 0);
+  inst.spine.rotation.set(isCabFourWheeler ? 0.05 : 0.16, 0, 0);
   inst.head.rotation.set(-0.05, steerAngle * 0.35, 0);
 
   inst.leftUpLeg.rotation.set(-1.38, 0, -0.08);
@@ -444,7 +457,7 @@ export function poseArticulatedDriver(
   inst.leftFoot.rotation.set(0.16, 0, 0);
   inst.rightFoot.rotation.set(0.16, 0, 0);
 
-  const reach = isTruckOrBus ? -0.95 : isRickshaw ? -0.82 : -0.9;
+  const reach = isCabFourWheeler ? -0.95 : isThreeWheeler ? -0.82 : -0.9;
   inst.leftArm.rotation.set(reach, 0.12 + steerAngle * 0.2, -0.06);
   inst.rightArm.rotation.set(reach, -0.12 + steerAngle * 0.2, 0.06);
   inst.leftForeArm.rotation.set(-0.45, 0, 0);

@@ -41,10 +41,14 @@ export type EnvironmentModelKey =
   | 'chai_adda_shop';
 
 export type VehicleModelKey =
-  | 'autorikshaw'
-  | 'scooter_vespa'
-  | 'cycle_bike'
-  | 'coimbatore_tea_truck';
+  | 'ashok_leyland_lorry'
+  | 'auto_rickshaw'
+  | 'bolero_pikup'
+  | 'cargo_auto'
+  | 'omni_van'
+  | 'tata_ace'
+  | 'town_bus'
+  | 'tvs_xl100';
 
 export type CharacterModelKey =
   | 'man_kurta'
@@ -59,6 +63,17 @@ export type CharacterModelKey =
   | 'woman_hoodie';
 
 export type ModelKey = PropModelKey | EnvironmentModelKey | VehicleModelKey | CharacterModelKey;
+
+const VEHICLE_KEY_SET = new Set<string>([
+  'ashok_leyland_lorry',
+  'auto_rickshaw',
+  'bolero_pikup',
+  'cargo_auto',
+  'omni_van',
+  'tata_ace',
+  'town_bus',
+  'tvs_xl100',
+]);
 
 const CHARACTER_KEY_SET = new Set<string>([
   'man_kurta',
@@ -125,10 +140,14 @@ const MODEL_PATHS: Record<ModelKey, string> = {
   tea_jar: '/models/props/tea_jar.glb',
   tea_packet: '/models/props/tea_packet.glb',
   wooden_shelf: '/models/props/wooden_shelf.glb',
-  autorikshaw: '/models/coimbatore/vehicles/vehicle-auto-rickshaw.glb',
-  scooter_vespa: '/models/coimbatore/vehicles/vehicle-tvs-xl-moped.glb',
-  cycle_bike: '/models/coimbatore/vehicles/vehicle-delivery-bicycle.glb',
-  coimbatore_tea_truck: '/models/coimbatore/vehicles/vehicle-tata-ace-truck.glb',
+  ashok_leyland_lorry: '/models/vehicles/ashok-leyland-lorry-tn38.glb',
+  auto_rickshaw: '/models/vehicles/auto-rickshaw-tn38.glb',
+  bolero_pikup: '/models/vehicles/bolero-pikup-tn38.glb',
+  cargo_auto: '/models/vehicles/cargo-auto-tn38.glb',
+  omni_van: '/models/vehicles/omni-van-tn38.glb',
+  tata_ace: '/models/vehicles/tata-ace-tn38.glb',
+  town_bus: '/models/vehicles/town-bus-tn38.glb',
+  tvs_xl100: '/models/vehicles/tvs-xl100-tn38.glb',
   man_kurta: '/models/characters/man_kurta.glb',
   man_kurta_2: '/models/characters/man_kurta_2.glb',
   man_dhoti: '/models/characters/man_dhoti.glb',
@@ -147,16 +166,47 @@ const CHARACTER_MODEL_YAW_OFFSET: Partial<Record<CharacterModelKey, number>> = {
 
 /**
  * Raw GLB forward-axis alignment offset so every instantiated vehicle faces local +Z.
- * autorikshaw.glb is authored facing -Z, while scooter_vespa.glb and cycle_bike.glb face +Z.
+ * All 8 structured TN-38 vehicle GLBs are authored facing +Z in real-world meters.
  */
 export const VEHICLE_MODEL_FORWARD_YAW: Record<VehicleModelKey, number> = {
-  autorikshaw: 0,
-  scooter_vespa: 0,
-  cycle_bike: 0,
-  coimbatore_tea_truck: 0,
+  ashok_leyland_lorry: 0,
+  auto_rickshaw: 0,
+  bolero_pikup: 0,
+  cargo_auto: 0,
+  omni_van: 0,
+  tata_ace: 0,
+  town_bus: 0,
+  tvs_xl100: 0,
 };
 
-export type SeatedVehicleKind = 'auto' | 'scooter' | 'cycle' | 'mini_truck' | 'city_bus';
+export type SeatedVehicleKind =
+  | 'tvs_xl100'
+  | 'auto_rickshaw'
+  | 'cargo_auto'
+  | 'omni_van'
+  | 'tata_ace'
+  | 'bolero_pikup'
+  | 'ashok_leyland_lorry'
+  | 'town_bus';
+
+export interface VehicleWheelBinding {
+  id: string;
+  radius: number;
+  steerable: boolean;
+  pivot: THREE.Object3D | null;
+  spin: THREE.Object3D | null;
+}
+
+export interface InstantiatedVehicleRig {
+  root: THREE.Group;
+  mixer: THREE.AnimationMixer;
+  doorClip: THREE.AnimationClip | null;
+  doorAction: THREE.AnimationAction | null;
+  wheelBindings: VehicleWheelBinding[];
+  maxSteerRad: number;
+  setDoorsOpen: (open: boolean) => void;
+  update: (dt: number, speedMetersPerSec: number, steerRad: number) => void;
+}
 
 export interface PropFitOptions {
   targetHeight?: number;
@@ -299,6 +349,27 @@ export class RealAssetLibrary {
               im.computeBoundingSphere();
             }
           });
+          if (VEHICLE_KEY_SET.has(key)) {
+            // Preserve WheelPivot_*, Wheel_*, and animated DoorsOpenClose target nodes unmerged
+            // while still batching static ChassisBody geometry into minimal draw calls.
+            const animTargets = new Set<string>();
+            for (const clip of gltf.animations) {
+              for (const track of clip.tracks) {
+                const nodeName = track.name.split('.')[0];
+                if (nodeName) animTargets.add(nodeName);
+              }
+            }
+            gltf.scene.traverse((obj) => {
+              if (
+                obj.name &&
+                (obj.name.startsWith('WheelPivot_') ||
+                  obj.name.startsWith('Wheel_') ||
+                  animTargets.has(obj.name))
+              ) {
+                obj.userData.noMerge = true;
+              }
+            });
+          }
           const keepBrandTexture =
             key === 'coimbatore_full_map' ||
             key === 'chai_adda_shop' ||
@@ -322,9 +393,7 @@ export class RealAssetLibrary {
             key === 'parle_g_pack' ||
             key === 'tea_packet' ||
             key === 'sugar_packet' ||
-            key === 'autorikshaw' ||
-            key === 'cycle_bike' ||
-            key === 'scooter_vespa';
+            VEHICLE_KEY_SET.has(key);
           const skipOpt = key === 'coimbatore_full_map' || key === 'wafers' || key === 'chai_adda_shop';
           const batchRes = normalizeGlbMaterialsAndBatch(gltf.scene, {
             batchStatic: !skipOpt,
@@ -414,10 +483,14 @@ export class RealAssetLibrary {
       'cinnamon_sticks',
       'cloves_pile',
       'black_pepper',
-      'autorikshaw',
-      'scooter_vespa',
-      'cycle_bike',
-      'coimbatore_tea_truck',
+      'tvs_xl100',
+      'auto_rickshaw',
+      'cargo_auto',
+      'omni_van',
+      'tata_ace',
+      'bolero_pikup',
+      'ashok_leyland_lorry',
+      'town_bus',
       'coimbatore_clock_tower',
       'coimbatore_tea_warehouse',
       'coimbatore_temple_gopuram',
@@ -540,6 +613,135 @@ export class RealAssetLibrary {
 
     wrapper.add(cloned);
     return wrapper;
+  }
+
+  /**
+   * Instantiates one of the 8 fully structured TN-38 vehicles with its own
+   * AnimationMixer (`DoorsOpenClose`) and `WheelPivot_*` / `Wheel_*` bindings.
+   */
+  public instantiateVehicleRig(
+    key: VehicleModelKey,
+    wheelMeta: readonly { id: string; radius: number; steerable: boolean }[],
+    maxSteerRad: number,
+    opts: PropFitOptions = {},
+  ): InstantiatedVehicleRig | null {
+    const gltf = this.readyModels.get(key);
+    if (!gltf) return null;
+
+    const wrapper = new THREE.Group();
+    const cloned = gltf.scene.clone(true);
+    cloned.traverse((obj) => {
+      if ((obj as THREE.InstancedMesh).isInstancedMesh) {
+        const im = obj as THREE.InstancedMesh;
+        im.computeBoundingBox();
+        im.computeBoundingSphere();
+      }
+    });
+    if (opts.rotationY) {
+      cloned.rotation.y = opts.rotationY;
+    }
+    cloned.updateMatrixWorld(true);
+
+    _box.setFromObject(cloned);
+    _box.getSize(_size);
+    let scale = 1;
+    if (opts.targetHeight && _size.y > 0.0001) {
+      scale = opts.targetHeight / _size.y;
+    } else if (opts.targetMaxDim) {
+      const maxD = Math.max(_size.x, _size.y, _size.z);
+      if (maxD > 0.0001) scale = opts.targetMaxDim / maxD;
+    }
+    if (scale !== 1) {
+      cloned.scale.multiplyScalar(scale);
+      cloned.updateMatrixWorld(true);
+      _box.setFromObject(cloned);
+    }
+
+    _box.getCenter(_center);
+    if (opts.centerXZ !== false) {
+      cloned.position.x -= _center.x;
+      cloned.position.z -= _center.z;
+    }
+    cloned.position.y -= _box.min.y;
+
+    const cast = opts.castShadow ?? true;
+    const receive = opts.receiveShadow ?? true;
+    cloned.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) {
+        const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        const isGlass = Boolean(mat && mat.transparent && mat.opacity < 0.85);
+        mesh.castShadow = cast && !isGlass;
+        mesh.receiveShadow = receive;
+      }
+    });
+
+    wrapper.add(cloned);
+
+    const mixer = new THREE.AnimationMixer(cloned);
+    const doorClip =
+      THREE.AnimationClip.findByName(gltf.animations, 'DoorsOpenClose') ||
+      gltf.animations[0] ||
+      null;
+    const doorAction = doorClip ? mixer.clipAction(doorClip) : null;
+    if (doorAction) {
+      doorAction.setLoop(THREE.LoopOnce, 1);
+      doorAction.clampWhenFinished = true;
+    }
+
+    const wheelBindings: VehicleWheelBinding[] = wheelMeta.map((w) => ({
+      id: w.id,
+      radius: w.radius,
+      steerable: w.steerable,
+      pivot: cloned.getObjectByName(`WheelPivot_${w.id}`) || null,
+      spin: cloned.getObjectByName(`Wheel_${w.id}`) || null,
+    }));
+
+    let doorsOpen = false;
+    let wheelSpinAngle = 0;
+
+    function setDoorsOpen(open: boolean): void {
+      const next = Boolean(open);
+      if (next === doorsOpen) return;
+      doorsOpen = next;
+      if (!doorAction) return;
+      doorAction.paused = false;
+      doorAction.enabled = true;
+      doorAction.timeScale = doorsOpen ? 1 : -1;
+      if (doorsOpen && doorAction.time === 0) {
+        doorAction.reset();
+      } else if (!doorsOpen && doorAction.time === 0 && doorClip) {
+        doorAction.time = doorClip.duration;
+      }
+      doorAction.play();
+    }
+
+    function update(dt: number, speedMetersPerSec: number, steerRad: number): void {
+      if (doorAction && doorAction.isRunning()) {
+        mixer.update(dt);
+      }
+      const clampedSteer = THREE.MathUtils.clamp(steerRad, -maxSteerRad, maxSteerRad);
+      for (const w of wheelBindings) {
+        if (w.steerable && w.pivot) {
+          w.pivot.rotation.y = clampedSteer;
+        }
+        if (w.spin) {
+          wheelSpinAngle += (speedMetersPerSec / Math.max(0.15, w.radius)) * dt;
+          w.spin.rotation.x = wheelSpinAngle;
+        }
+      }
+    }
+
+    return {
+      root: wrapper,
+      mixer,
+      doorClip,
+      doorAction,
+      wheelBindings,
+      maxSteerRad,
+      setDoorsOpen,
+      update,
+    };
   }
 
   /**
@@ -891,29 +1093,17 @@ export function animateRealCharacter(
 }
 
 /**
- * Poses a real 3D Mixamo character rig seated cleanly inside an auto-rickshaw,
- * astride a Vespa scooter, or pedaling a bicycle (with hands on the handlebars and feet on floor/pedals).
+ * Poses a real 3D Mixamo character rig seated cleanly inside any of the 8 TN-38 vehicles
+ * (auto-rickshaw, cargo auto, TVS XL 100 moped, Omni van, Tata Ace, Bolero Pik-Up, lorry, or town bus).
  */
 export function poseSeatedDriverCharacter(
   inst: RealCharacterInstance,
   vehicleKind: SeatedVehicleKind,
-  opts?: { pedalPhase?: number; tSec?: number; seed?: number },
+  opts?: { tSec?: number; seed?: number },
 ): void {
   const { bones } = inst;
 
-  if (vehicleKind === 'auto' || vehicleKind === 'mini_truck' || vehicleKind === 'city_bus') {
-    aimBoneInRootSpace(inst, bones.spine, bones.head, 0, 0.99, 0.12);
-    aimBoneInRootSpace(inst, bones.leftUpLeg, bones.leftLeg, 0.06, 0.02, 0.99);
-    aimBoneInRootSpace(inst, bones.rightUpLeg, bones.rightLeg, -0.06, 0.02, 0.99);
-    aimBoneInRootSpace(inst, bones.leftLeg, bones.leftFoot, 0.02, -0.97, 0.22);
-    aimBoneInRootSpace(inst, bones.rightLeg, bones.rightFoot, -0.02, -0.97, 0.22);
-
-    const steerZ = vehicleKind === 'auto' ? 0.89 : 0.84;
-    aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.14, -0.44, steerZ);
-    aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, -0.06, 0.1, 0.99);
-    aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14, -0.44, steerZ);
-    aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, 0.06, 0.1, 0.99);
-  } else if (vehicleKind === 'scooter') {
+  if (vehicleKind === 'tvs_xl100') {
     aimBoneInRootSpace(inst, bones.spine, bones.head, 0, 0.98, 0.2);
     aimBoneInRootSpace(inst, bones.leftUpLeg, bones.leftLeg, 0.28, -0.42, 0.86);
     aimBoneInRootSpace(inst, bones.rightUpLeg, bones.rightLeg, -0.28, -0.42, 0.86);
@@ -925,33 +1115,18 @@ export function poseSeatedDriverCharacter(
     aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.18, -0.46, 0.87);
     aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, -0.05, -0.18, 0.98);
   } else {
-    const phase = opts?.pedalPhase ?? 0;
-    const lSwing = Math.sin(phase);
-    const rSwing = -lSwing;
-    aimBoneInRootSpace(inst, bones.spine, bones.head, 0, 0.94, 0.34);
-    aimBoneInRootSpace(
-      inst,
-      bones.leftUpLeg,
-      bones.leftLeg,
-      0.16,
-      -0.56 + lSwing * 0.26,
-      0.79 - lSwing * 0.14,
-    );
-    aimBoneInRootSpace(
-      inst,
-      bones.rightUpLeg,
-      bones.rightLeg,
-      -0.16,
-      -0.56 + rSwing * 0.26,
-      0.79 - rSwing * 0.14,
-    );
-    aimBoneInRootSpace(inst, bones.leftLeg, bones.leftFoot, -0.04, -0.96, 0.22 - lSwing * 0.22);
-    aimBoneInRootSpace(inst, bones.rightLeg, bones.rightFoot, 0.04, -0.96, 0.22 - rSwing * 0.22);
+    const isThreeWheeler = vehicleKind === 'auto_rickshaw' || vehicleKind === 'cargo_auto';
+    aimBoneInRootSpace(inst, bones.spine, bones.head, 0, 0.99, 0.12);
+    aimBoneInRootSpace(inst, bones.leftUpLeg, bones.leftLeg, 0.06, 0.02, 0.99);
+    aimBoneInRootSpace(inst, bones.rightUpLeg, bones.rightLeg, -0.06, 0.02, 0.99);
+    aimBoneInRootSpace(inst, bones.leftLeg, bones.leftFoot, 0.02, -0.97, 0.22);
+    aimBoneInRootSpace(inst, bones.rightLeg, bones.rightFoot, -0.02, -0.97, 0.22);
 
-    aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.16, -0.56, 0.81);
-    aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, 0.04, -0.28, 0.96);
-    aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.16, -0.56, 0.81);
-    aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, -0.04, -0.28, 0.96);
+    const steerZ = isThreeWheeler ? 0.89 : 0.84;
+    aimBoneInRootSpace(inst, bones.leftArm, bones.leftForeArm, 0.14, -0.44, steerZ);
+    aimBoneInRootSpace(inst, bones.leftForeArm, bones.leftHand, -0.06, 0.1, 0.99);
+    aimBoneInRootSpace(inst, bones.rightArm, bones.rightForeArm, -0.14, -0.44, steerZ);
+    aimBoneInRootSpace(inst, bones.rightForeArm, bones.rightHand, 0.06, 0.1, 0.99);
   }
 
   if (bones.head) {

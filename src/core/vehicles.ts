@@ -9,17 +9,35 @@ import {
   type WorldWalkBounds,
 } from './playerController';
 
-export type VehicleKind = 'auto' | 'scooter' | 'cycle' | 'mini_truck' | 'city_bus';
+export type VehicleKind =
+  | 'tvs_xl100'
+  | 'auto_rickshaw'
+  | 'cargo_auto'
+  | 'omni_van'
+  | 'tata_ace'
+  | 'bolero_pikup'
+  | 'ashok_leyland_lorry'
+  | 'town_bus';
+
+export interface VehicleWheelSpec {
+  id: string;
+  radius: number;
+  steerable: boolean;
+}
 
 export interface VehiclePhysicsSpec {
   kind: VehicleKind;
   displayName: string;
+  category: string;
+  plateNumber: string;
   maxForwardSpeed: number; // m/s
   maxReverseSpeed: number; // m/s
   accel: number; // m/s^2
   brakeDecel: number; // m/s^2
   coastDrag: number; // 1/s
   turnRate: number; // rad/s
+  maxSteerRad: number; // rad
+  wheels: readonly VehicleWheelSpec[];
   collisionRadius: number; // meters
   eyeOffset: { x: number; y: number; z: number };
   chaseDistance: number;
@@ -27,11 +45,14 @@ export interface VehiclePhysicsSpec {
 }
 
 export const VEHICLE_HALF_EXTENTS: Record<VehicleKind, { hw: number; hl: number }> = {
-  auto: { hw: 0.72, hl: 1.24 },
-  scooter: { hw: 0.44, hl: 0.88 },
-  cycle: { hw: 0.32, hl: 0.92 },
-  mini_truck: { hw: 0.98, hl: 2.15 },
-  city_bus: { hw: 1.22, hl: 4.15 },
+  tvs_xl100: { hw: 0.40, hl: 0.94 },
+  auto_rickshaw: { hw: 0.68, hl: 1.32 },
+  cargo_auto: { hw: 0.76, hl: 1.56 },
+  omni_van: { hw: 0.84, hl: 1.75 },
+  tata_ace: { hw: 0.88, hl: 1.90 },
+  bolero_pikup: { hw: 0.98, hl: 2.38 },
+  ashok_leyland_lorry: { hw: 1.24, hl: 3.45 },
+  town_bus: { hw: 1.28, hl: 4.20 },
 };
 
 /**
@@ -71,75 +92,185 @@ export function resolveCircleVsVehicleObb(
 }
 
 export const VEHICLE_SPECS: Record<VehicleKind, VehiclePhysicsSpec> = {
-  auto: {
-    kind: 'auto',
-    displayName: 'Kovai Auto-Rickshaw',
+  tvs_xl100: {
+    kind: 'tvs_xl100',
+    displayName: 'TVS XL 100',
+    category: 'Moped',
+    plateNumber: 'TN 38 CC 8634',
+    maxForwardSpeed: 16.5,
+    maxReverseSpeed: 3.5,
+    accel: 12.0,
+    brakeDecel: 20.0,
+    coastDrag: 2.8,
+    turnRate: 2.65,
+    maxSteerRad: 0.60,
+    wheels: [
+      { id: 'front', radius: 0.28, steerable: true },
+      { id: 'rear', radius: 0.28, steerable: false },
+    ],
+    collisionRadius: 0.60,
+    eyeOffset: { x: 0, y: 1.28, z: -0.18 },
+    chaseDistance: 3.9,
+    chaseHeight: 1.95,
+  },
+  auto_rickshaw: {
+    kind: 'auto_rickshaw',
+    displayName: 'Auto Rickshaw',
+    category: 'Passenger 3-Wheeler',
+    plateNumber: 'TN 38 AZ 5192',
     maxForwardSpeed: 16.5,
     maxReverseSpeed: 5.5,
     accel: 11.0,
     brakeDecel: 20.0,
     coastDrag: 2.6,
     turnRate: 2.2,
+    maxSteerRad: 0.66,
+    wheels: [
+      { id: 'front', radius: 0.23, steerable: true },
+      { id: 'rl', radius: 0.24, steerable: false },
+      { id: 'rr', radius: 0.24, steerable: false },
+    ],
     collisionRadius: 0.92,
-    eyeOffset: { x: 0, y: 1.28, z: 0.18 },
+    eyeOffset: { x: 0, y: 1.28, z: 0.30 },
     chaseDistance: 5.1,
     chaseHeight: 2.45,
   },
-  scooter: {
-    kind: 'scooter',
-    displayName: 'Vespa Scooter',
-    maxForwardSpeed: 19.0,
-    maxReverseSpeed: 3.8,
-    accel: 13.5,
-    brakeDecel: 22.0,
-    coastDrag: 2.9,
-    turnRate: 2.65,
-    collisionRadius: 0.62,
-    eyeOffset: { x: 0, y: 1.28, z: -0.16 },
-    chaseDistance: 4.1,
-    chaseHeight: 2.05,
-  },
-  cycle: {
-    kind: 'cycle',
-    displayName: 'Roadster Bicycle',
-    maxForwardSpeed: 9.8,
-    maxReverseSpeed: 2.6,
-    accel: 7.8,
-    brakeDecel: 15.0,
-    coastDrag: 2.1,
-    turnRate: 2.85,
-    collisionRadius: 0.54,
-    eyeOffset: { x: 0, y: 1.32, z: -0.18 },
-    chaseDistance: 3.7,
-    chaseHeight: 1.9,
-  },
-  mini_truck: {
-    kind: 'mini_truck',
-    displayName: 'Kovai Ace Mini-Truck',
-    maxForwardSpeed: 15.2,
+  cargo_auto: {
+    kind: 'cargo_auto',
+    displayName: 'Goods 3-Wheeler',
+    category: 'Cargo Auto',
+    plateNumber: 'TN 38 BL 7412',
+    maxForwardSpeed: 15.0,
     maxReverseSpeed: 5.0,
-    accel: 9.2,
-    brakeDecel: 18.0,
+    accel: 9.8,
+    brakeDecel: 18.5,
+    coastDrag: 2.5,
+    turnRate: 2.05,
+    maxSteerRad: 0.62,
+    wheels: [
+      { id: 'front', radius: 0.24, steerable: true },
+      { id: 'rl', radius: 0.25, steerable: false },
+      { id: 'rr', radius: 0.25, steerable: false },
+    ],
+    collisionRadius: 1.04,
+    eyeOffset: { x: 0, y: 1.30, z: 0.60 },
+    chaseDistance: 5.5,
+    chaseHeight: 2.6,
+  },
+  omni_van: {
+    kind: 'omni_van',
+    displayName: 'Maruti Omni Van',
+    category: 'Multi-Purpose Utility',
+    plateNumber: 'TN 38 AK 2105',
+    maxForwardSpeed: 18.5,
+    maxReverseSpeed: 5.8,
+    accel: 11.5,
+    brakeDecel: 21.0,
+    coastDrag: 2.4,
+    turnRate: 2.0,
+    maxSteerRad: 0.56,
+    wheels: [
+      { id: 'fl', radius: 0.26, steerable: true },
+      { id: 'fr', radius: 0.26, steerable: true },
+      { id: 'rl', radius: 0.26, steerable: false },
+      { id: 'rr', radius: 0.26, steerable: false },
+    ],
+    collisionRadius: 1.20,
+    eyeOffset: { x: 0.32, y: 1.34, z: 0.90 },
+    chaseDistance: 5.8,
+    chaseHeight: 2.7,
+  },
+  tata_ace: {
+    kind: 'tata_ace',
+    displayName: 'Tata Ace',
+    category: 'Mini Truck',
+    plateNumber: 'TN 38 BM 1845',
+    maxForwardSpeed: 15.8,
+    maxReverseSpeed: 5.0,
+    accel: 9.5,
+    brakeDecel: 18.5,
     coastDrag: 2.3,
     turnRate: 1.85,
-    collisionRadius: 1.38,
-    eyeOffset: { x: -0.42, y: 1.58, z: 0.96 },
-    chaseDistance: 6.4,
-    chaseHeight: 3.1,
+    maxSteerRad: 0.56,
+    wheels: [
+      { id: 'fl', radius: 0.27, steerable: true },
+      { id: 'fr', radius: 0.27, steerable: true },
+      { id: 'rl', radius: 0.28, steerable: false },
+      { id: 'rr', radius: 0.28, steerable: false },
+    ],
+    collisionRadius: 1.32,
+    eyeOffset: { x: 0.32, y: 1.42, z: 0.92 },
+    chaseDistance: 6.2,
+    chaseHeight: 2.9,
   },
-  city_bus: {
-    kind: 'city_bus',
-    displayName: 'Kovai Town Bus',
+  bolero_pikup: {
+    kind: 'bolero_pikup',
+    displayName: 'Mahindra Bolero Pik-Up',
+    category: 'Pickup Truck',
+    plateNumber: 'TN 38 CF 6720',
+    maxForwardSpeed: 17.5,
+    maxReverseSpeed: 5.4,
+    accel: 10.2,
+    brakeDecel: 19.0,
+    coastDrag: 2.2,
+    turnRate: 1.72,
+    maxSteerRad: 0.50,
+    wheels: [
+      { id: 'fl', radius: 0.36, steerable: true },
+      { id: 'fr', radius: 0.36, steerable: true },
+      { id: 'rl', radius: 0.36, steerable: false },
+      { id: 'rr', radius: 0.36, steerable: false },
+    ],
+    collisionRadius: 1.56,
+    eyeOffset: { x: 0.36, y: 1.48, z: 0.52 },
+    chaseDistance: 7.0,
+    chaseHeight: 3.15,
+  },
+  ashok_leyland_lorry: {
+    kind: 'ashok_leyland_lorry',
+    displayName: 'Ashok Leyland Lorry',
+    category: 'TN Goods Carrier',
+    plateNumber: 'TN 38',
+    maxForwardSpeed: 13.8,
+    maxReverseSpeed: 4.2,
+    accel: 6.6,
+    brakeDecel: 15.5,
+    coastDrag: 2.0,
+    turnRate: 1.40,
+    maxSteerRad: 0.44,
+    wheels: [
+      { id: 'fl', radius: 0.49, steerable: true },
+      { id: 'fr', radius: 0.49, steerable: true },
+      { id: 'rl', radius: 0.49, steerable: false },
+      { id: 'rr', radius: 0.49, steerable: false },
+    ],
+    collisionRadius: 2.05,
+    eyeOffset: { x: 0.52, y: 2.08, z: 2.15 },
+    chaseDistance: 8.8,
+    chaseHeight: 3.9,
+  },
+  town_bus: {
+    kind: 'town_bus',
+    displayName: 'Coimbatore Town Bus',
+    category: 'TN-38 City Transit',
+    plateNumber: 'TN 38 AB 4022',
     maxForwardSpeed: 13.6,
     maxReverseSpeed: 4.2,
     accel: 6.8,
     brakeDecel: 16.0,
     coastDrag: 2.0,
     turnRate: 1.35,
-    collisionRadius: 2.15,
-    eyeOffset: { x: -0.68, y: 2.05, z: 2.15 },
-    chaseDistance: 9.2,
-    chaseHeight: 4.1,
+    maxSteerRad: 0.43,
+    wheels: [
+      { id: 'fl', radius: 0.48, steerable: true },
+      { id: 'fr', radius: 0.48, steerable: true },
+      { id: 'rl', radius: 0.48, steerable: false },
+      { id: 'rr', radius: 0.48, steerable: false },
+    ],
+    collisionRadius: 2.25,
+    eyeOffset: { x: 0.62, y: 2.14, z: 3.18 },
+    chaseDistance: 9.6,
+    chaseHeight: 4.2,
   },
 };
 
@@ -164,6 +295,20 @@ const TRAFFIC_LOOPS: readonly (readonly TrafficPoint[])[] = [
     { x: 95.55, z: 52.45 },
     { x: 95.55, z: 11.45 },
   ],
+  // Loop 2 (West Industrial Loop: Far West Ave x=-162.45 -> South College Rd z=55.55 -> RS Puram Ave x=-47.55 -> Outer North West z=-100.45)
+  [
+    { x: -162.45, z: -100.45 },
+    { x: -162.45, z: 55.55 },
+    { x: -47.55, z: 55.55 },
+    { x: -47.55, z: -100.45 },
+  ],
+  // Loop 3 (East IT & Transport Loop: Downtown Ave x=95.55 -> Outer South East z=112.45 -> Far East Ave x=175.55 -> Outer North East z=-100.45)
+  [
+    { x: 95.55, z: -100.45 },
+    { x: 95.55, z: 112.45 },
+    { x: 175.55, z: 112.45 },
+    { x: 175.55, z: -100.45 },
+  ],
 ];
 
 export interface DrivableVehicleState {
@@ -179,6 +324,7 @@ export interface DrivableVehicleState {
   leanAngle: number; // roll for 2-wheelers
   wheelSpin: number;
   pedalPhase: number;
+  doorsOpen: boolean;
   brakeLightOn: boolean;
   occupiedByPlayer: boolean;
   hasNpcDriver: boolean;
@@ -231,7 +377,7 @@ export class DrivableVehicleSystem {
     this.activeVehicleId = null;
     this.simTimeSec = 0;
 
-    // 1. Parked Player & Neighborhood Vehicles around the Chai Shop & Open World
+    // 1. Parked Player & Neighborhood Vehicles around the Chai Shop & Coimbatore Open World
     const parkedConfigs: Array<{
       id: string;
       label: string;
@@ -242,99 +388,90 @@ export class DrivableVehicleSystem {
       colorHex: number;
     }> = [
       {
+        id: 'veh_shop_tvs_xl100',
+        label: 'TVS XL 100 (TN 38 CC 8634)',
+        kind: 'tvs_xl100',
+        x: -12.6,
+        z: 6.05,
+        yaw: Math.PI / 2,
+        colorHex: 0x2a668a,
+      },
+      {
         id: 'veh_shop_auto',
-        label: 'Chai Shop Auto-Rickshaw',
-        kind: 'auto',
-        x: -12.4,
-        z: 6.15,
+        label: 'Auto Rickshaw (TN 38 AZ 5192)',
+        kind: 'auto_rickshaw',
+        x: -18.2,
+        z: 6.1,
         yaw: Math.PI / 2,
         colorHex: 0xefb422,
       },
       {
-        id: 'veh_shop_scooter',
-        label: 'Kovai Vespa Scooter',
-        kind: 'scooter',
-        x: -14.8,
-        z: 5.55,
-        yaw: -Math.PI / 2,
-        colorHex: 0x2a668a,
-      },
-      {
-        id: 'veh_shop_cycle',
-        label: 'Shop Roadster Bicycle',
-        kind: 'cycle',
-        x: 10.8,
-        z: 5.45,
-        yaw: -0.52,
-        colorHex: 0x265c42,
-      },
-      {
-        id: 'veh_kirana_auto',
-        label: 'Kovai Mandi Cargo Auto',
-        kind: 'auto',
-        x: -18.8,
-        z: 6.15,
+        id: 'veh_mandi_cargo_auto',
+        label: 'Goods 3-Wheeler (TN 38 BL 7412)',
+        kind: 'cargo_auto',
+        x: -24.8,
+        z: 6.1,
         yaw: Math.PI / 2,
         colorHex: 0xdca11d,
       },
       {
-        id: 'veh_dairy_scooter',
-        label: 'Nilgiri Dairy Vespa',
-        kind: 'scooter',
-        x: 18.2,
-        z: 5.65,
+        id: 'veh_dairy_omni_van',
+        label: 'Maruti Omni Van (TN 38 AK 2105)',
+        kind: 'omni_van',
+        x: 12.6,
+        z: 6.05,
         yaw: -Math.PI / 2,
-        colorHex: 0xb3432b,
+        colorHex: 0xdbe2e8,
       },
       {
-        id: 'veh_bridge_cycle',
-        label: 'Canal Avenue Bicycle',
-        kind: 'cycle',
-        x: 38.5,
-        z: 6.4,
-        yaw: Math.PI / 2,
-        colorHex: 0x3b6c8c,
-      },
-      {
-        id: 'veh_depot_truck',
-        label: 'Wholesale Supply Mini-Truck',
-        kind: 'mini_truck',
-        x: 103.5,
-        z: 13.6,
+        id: 'veh_canal_bolero_pikup',
+        label: 'Mahindra Bolero Pik-Up (TN 38 CF 6720)',
+        kind: 'bolero_pikup',
+        x: 24.5,
+        z: 6.05,
         yaw: -Math.PI / 2,
-        colorHex: 0x396b88,
+        colorHex: 0xc9d2da,
       },
       {
-        id: 'veh_warehouse_truck',
-        label: 'Coimbatore Tea Warehouse Truck',
-        kind: 'mini_truck',
-        x: -66.0,
-        z: 6.15,
+        id: 'veh_warehouse_lorry',
+        label: 'Ashok Leyland Lorry (TN 38)',
+        kind: 'ashok_leyland_lorry',
+        x: -82.5,
+        z: 6.0,
         yaw: Math.PI / 2,
         colorHex: 0xd17e2a,
       },
       {
         id: 'veh_bus_bay',
-        label: 'Coimbatore Express Town Bus',
-        kind: 'city_bus',
-        x: -57.5,
-        z: 13.5,
+        label: 'Coimbatore Town Bus (TN 38 AB 4022)',
+        kind: 'town_bus',
+        x: -58.5,
+        z: 14.0,
         yaw: Math.PI / 2,
         colorHex: 0x25725a,
       },
       {
+        id: 'veh_depot_tata_ace',
+        label: 'Tata Ace (TN 38 BM 1845)',
+        kind: 'tata_ace',
+        x: 103.5,
+        z: 13.8,
+        yaw: -Math.PI / 2,
+        colorHex: 0x396b88,
+      },
+      {
         id: 'veh_downtown_auto',
-        label: 'Downtown Plaza Auto-Rickshaw',
-        kind: 'auto',
+        label: 'Downtown Auto Rickshaw (TN 38 AZ 5192)',
+        kind: 'auto_rickshaw',
         x: 99.5,
         z: 6.15,
         yaw: -Math.PI / 2,
         colorHex: 0xefb422,
       },
       {
-        id: 'veh_downtown_scooter',
-        label: 'City Center Vespa',
-        kind: 'scooter',
+        id: 'veh_downtown_tvs',
+        label: 'City Center TVS XL 100 (TN 38 CC 8634)',
+        kind: 'tvs_xl100',
         x: 107.2,
         z: 13.8,
         yaw: Math.PI,
@@ -356,6 +493,7 @@ export class DrivableVehicleSystem {
         leanAngle: 0,
         wheelSpin: 0,
         pedalPhase: 0,
+        doorsOpen: false,
         brakeLightOn: false,
         occupiedByPlayer: false,
         hasNpcDriver: false,
@@ -371,7 +509,7 @@ export class DrivableVehicleSystem {
       });
     }
 
-    // 2. Connected-Route City Traffic (Autos, Scooters, Bicycles, Mini-Trucks, Town Bus)
+    // 2. Connected-Route City Traffic (all 8 TN-38 vehicle models)
     const trafficConfigs: Array<{
       id: string;
       label: string;
@@ -386,8 +524,8 @@ export class DrivableVehicleSystem {
     }> = [
       {
         id: 'traffic_auto_1',
-        label: 'Street Auto-Rickshaw #1',
-        kind: 'auto',
+        label: 'Auto Rickshaw (TN 38 AZ 5192)',
+        kind: 'auto_rickshaw',
         routeIdx: 0,
         targetWp: 1,
         x: -22,
@@ -397,21 +535,21 @@ export class DrivableVehicleSystem {
         colorHex: 0xefb422,
       },
       {
-        id: 'traffic_scooter_1',
-        label: 'Street Vespa Scooter #1',
-        kind: 'scooter',
+        id: 'traffic_tvs_1',
+        label: 'TVS XL 100 (TN 38 CC 8634)',
+        kind: 'tvs_xl100',
         routeIdx: 0,
         targetWp: 1,
         x: 12,
         z: 8.45,
-        speed: 6.2,
+        speed: 5.8,
         driver: 'man_sunglasses',
         colorHex: 0x2d698f,
       },
       {
-        id: 'traffic_truck_1',
-        label: 'Market Cargo Mini-Truck',
-        kind: 'mini_truck',
+        id: 'traffic_tata_ace_1',
+        label: 'Tata Ace (TN 38 BM 1845)',
+        kind: 'tata_ace',
         routeIdx: 0,
         targetWp: 1,
         x: -36,
@@ -421,9 +559,21 @@ export class DrivableVehicleSystem {
         colorHex: 0xd17e2a,
       },
       {
+        id: 'traffic_cargo_auto_1',
+        label: 'Goods 3-Wheeler (TN 38 BL 7412)',
+        kind: 'cargo_auto',
+        routeIdx: 0,
+        targetWp: 1,
+        x: -4,
+        z: 8.45,
+        speed: 4.6,
+        driver: 'teenager',
+        colorHex: 0x2f6b4e,
+      },
+      {
         id: 'traffic_bus_1',
-        label: 'Kovai Town Bus #42',
-        kind: 'city_bus',
+        label: 'Coimbatore Town Bus (TN 38 AB 4022)',
+        kind: 'town_bus',
         routeIdx: 1,
         targetWp: 0,
         x: 56,
@@ -434,8 +584,8 @@ export class DrivableVehicleSystem {
       },
       {
         id: 'traffic_auto_2',
-        label: 'Street Auto-Rickshaw #2',
-        kind: 'auto',
+        label: 'Auto Rickshaw #2 (TN 38 AZ 5192)',
+        kind: 'auto_rickshaw',
         routeIdx: 1,
         targetWp: 0,
         x: 20,
@@ -445,28 +595,88 @@ export class DrivableVehicleSystem {
         colorHex: 0xefb422,
       },
       {
-        id: 'traffic_scooter_2',
-        label: 'Street Vespa Scooter #2',
-        kind: 'scooter',
+        id: 'traffic_omni_van_1',
+        label: 'Maruti Omni Van (TN 38 AK 2105)',
+        kind: 'omni_van',
         routeIdx: 1,
         targetWp: 2,
         x: 10,
         z: 52.45,
-        speed: 6.4,
+        speed: 6.2,
         driver: 'office_woman',
-        colorHex: 0x7b3f61,
+        colorHex: 0xdbe2e8,
       },
       {
-        id: 'traffic_cycle_1',
-        label: 'Street Roadster Bicycle',
-        kind: 'cycle',
+        id: 'traffic_bolero_1',
+        label: 'Mahindra Bolero Pik-Up (TN 38 CF 6720)',
+        kind: 'bolero_pikup',
         routeIdx: 0,
+        targetWp: 2,
+        x: 129.55,
+        z: 28,
+        speed: 5.6,
+        driver: 'man_dhoti',
+        colorHex: 0xc9d2da,
+      },
+      {
+        id: 'traffic_lorry_1',
+        label: 'Ashok Leyland Lorry (TN 38)',
+        kind: 'ashok_leyland_lorry',
+        routeIdx: 1,
         targetWp: 1,
-        x: -4,
-        z: 8.45,
-        speed: 3.1,
-        driver: 'teenager',
-        colorHex: 0x2f6b4e,
+        x: -47.55,
+        z: 32,
+        speed: 4.5,
+        driver: 'man_kurta',
+        colorHex: 0xd17e2a,
+      },
+      {
+        id: 'traffic_bolero_west',
+        label: 'Mahindra Bolero Pik-Up West (TN 38 CF 6720)',
+        kind: 'bolero_pikup',
+        routeIdx: 2,
+        targetWp: 1,
+        x: -162.45,
+        z: -24,
+        speed: 5.4,
+        driver: 'man_shaven',
+        colorHex: 0xc9d2da,
+      },
+      {
+        id: 'traffic_lorry_west',
+        label: 'Ashok Leyland Lorry West (TN 38)',
+        kind: 'ashok_leyland_lorry',
+        routeIdx: 2,
+        targetWp: 3,
+        x: -47.55,
+        z: -62,
+        speed: 4.6,
+        driver: 'man_dhoti',
+        colorHex: 0xd17e2a,
+      },
+      {
+        id: 'traffic_omni_east',
+        label: 'Maruti Omni Van East (TN 38 AK 2105)',
+        kind: 'omni_van',
+        routeIdx: 3,
+        targetWp: 2,
+        x: 136,
+        z: 112.45,
+        speed: 6.0,
+        driver: 'office_woman',
+        colorHex: 0xdbe2e8,
+      },
+      {
+        id: 'traffic_bus_east',
+        label: 'Coimbatore Town Bus East (TN 38 AB 4022)',
+        kind: 'town_bus',
+        routeIdx: 3,
+        targetWp: 0,
+        x: 175.55,
+        z: -20,
+        speed: 4.8,
+        driver: 'man_kurta_2',
+        colorHex: 0x1e6b54,
       },
     ];
 
@@ -487,6 +697,7 @@ export class DrivableVehicleSystem {
         leanAngle: 0,
         wheelSpin: 0,
         pedalPhase: Math.abs(t.x) * 0.6,
+        doorsOpen: false,
         brakeLightOn: false,
         occupiedByPlayer: false,
         hasNpcDriver: true,
@@ -529,6 +740,7 @@ export class DrivableVehicleSystem {
       leanAngle: 0,
       wheelSpin: 0,
       pedalPhase: 0,
+      doorsOpen: false,
       brakeLightOn: false,
       occupiedByPlayer: false,
       hasNpcDriver: true,
@@ -591,7 +803,20 @@ export class DrivableVehicleSystem {
     return {
       ok: true,
       vehicle: v,
-      message: `Driving ${v.label} — W/S Drive · A/D Steer · Space Brake · X Horn · Z Camera · E Exit`,
+      message: `Driving ${v.label} — W/S Drive · A/D Steer · Space Brake · O Doors · X Horn · Z Camera · E Exit`,
+    };
+  }
+
+  public toggleDoors(vehicleId?: string): { ok: boolean; doorsOpen: boolean; vehicleLabel: string } {
+    const v = vehicleId ? this.vehicles.get(vehicleId) : this.getActiveVehicle();
+    if (!v) {
+      return { ok: false, doorsOpen: false, vehicleLabel: '' };
+    }
+    v.doorsOpen = !v.doorsOpen;
+    return {
+      ok: true,
+      doorsOpen: v.doorsOpen,
+      vehicleLabel: v.label,
     };
   }
 
@@ -611,8 +836,8 @@ export class DrivableVehicleSystem {
     const fwdZ = Math.cos(v.yaw);
 
     const candidates: [number, number][] = [
-      [v.x - rightX * sideDist, v.z - rightZ * sideDist],
       [v.x + rightX * sideDist, v.z + rightZ * sideDist],
+      [v.x - rightX * sideDist, v.z - rightZ * sideDist],
       [v.x - fwdX * (sideDist + 0.4), v.z - fwdZ * (sideDist + 0.4)],
       [v.x + fwdX * (sideDist + 0.4), v.z + fwdZ * (sideDist + 0.4)],
     ];
@@ -782,9 +1007,9 @@ export class DrivableVehicleSystem {
         v.yaw -= v.steerInput * spec.turnRate * speedNorm * turnSign * stepDt;
 
         const targetLean =
-          v.kind === 'auto' || v.kind === 'mini_truck' || v.kind === 'city_bus'
-            ? -v.steerInput * speedNorm * 0.04
-            : -v.steerInput * speedNorm * 0.18;
+          v.kind === 'tvs_xl100'
+            ? -v.steerInput * speedNorm * 0.18
+            : -v.steerInput * speedNorm * 0.035;
         v.leanAngle += (targetLean - v.leanAngle) * Math.min(1, 9 * stepDt);
 
         const moveDist = v.speed * stepDt;
@@ -836,9 +1061,6 @@ export class DrivableVehicleSystem {
         v.x = nx;
         v.z = nz;
         v.wheelSpin += moveDist / 0.24;
-        if (v.kind === 'cycle') {
-          v.pedalPhase += Math.abs(moveDist) * 2.4;
-        }
         if (collision.sampleGroundY) {
           const gy = collision.sampleGroundY(v.x, v.z);
           v.y += (gy - v.y) * Math.min(1, 14 * stepDt);
@@ -883,9 +1105,6 @@ export class DrivableVehicleSystem {
         v.x += fwdX * stepDist;
         v.z += fwdZ * stepDist;
         v.wheelSpin += stepDist / 0.24;
-        if (v.kind === 'cycle') {
-          v.pedalPhase += stepDist * 2.6;
-        }
         if (collision.sampleGroundY) {
           v.y = collision.sampleGroundY(v.x, v.z);
         }

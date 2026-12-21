@@ -69,28 +69,53 @@ test('Open world elevation covers single-story Chai Adda main shop, neighbor sho
   assert.equal(getOpenWorldElevationAt(106, -24, () => 0.12), 0.12);
 });
 
-test('Multi-type vehicles include drivable mini_truck and city_bus in open-world fleet', () => {
-  assert.ok(VEHICLE_SPECS.mini_truck, 'VEHICLE_SPECS should include mini_truck');
-  assert.ok(VEHICLE_SPECS.city_bus, 'VEHICLE_SPECS should include city_bus');
+test('Multi-type vehicles include all 8 structured TN-38 vehicles and remove old vehicle kinds', () => {
+  const expectedKinds = [
+    'tvs_xl100',
+    'auto_rickshaw',
+    'cargo_auto',
+    'omni_van',
+    'tata_ace',
+    'bolero_pikup',
+    'ashok_leyland_lorry',
+    'town_bus',
+  ] as const;
+
+  for (const k of expectedKinds) {
+    assert.ok(VEHICLE_SPECS[k], `VEHICLE_SPECS should include ${k}`);
+    assert.ok(VEHICLE_SPECS[k].wheels.length >= 2, `${k} should define wheel rig bindings`);
+  }
+
+  const legacyKinds = ['auto', 'scooter', 'cycle', 'mini_truck', 'city_bus'];
+  for (const legacy of legacyKinds) {
+    assert.equal(legacy in VEHICLE_SPECS, false, `Legacy vehicle kind ${legacy} should be removed`);
+  }
 
   const sys = new DrivableVehicleSystem();
   const kinds = new Set(sys.getAllVehicles().map((v) => v.kind));
-  assert.equal(kinds.has('mini_truck'), true, 'Should spawn at least one drivable mini_truck');
-  assert.equal(kinds.has('city_bus'), true, 'Should spawn at least one drivable city_bus');
+  for (const k of expectedKinds) {
+    assert.equal(kinds.has(k), true, `Should spawn at least one drivable ${k}`);
+  }
 
   const hornRes = sys.triggerHorn(0, 0);
   assert.equal(hornRes.active, false, 'Horn only triggers while player drives a vehicle');
 
-  const bus = sys.getAllVehicles().find((v) => v.kind === 'city_bus')!;
+  const bus = sys.getAllVehicles().find((v) => v.kind === 'town_bus')!;
   sys.enterVehicle(bus.id);
   const activeHorn = sys.triggerHorn();
   assert.equal(activeHorn.active, true);
   assert.ok(activeHorn.radius >= 14);
+
+  const doorOpen = sys.toggleDoors();
+  assert.equal(doorOpen.ok, true);
+  assert.equal(doorOpen.doorsOpen, true);
+  const doorClose = sys.toggleDoors();
+  assert.equal(doorClose.doorsOpen, false);
 });
 
 test('Traffic AI brakes on red intersection signals, yields for pedestrians, and navigates city turns', () => {
   const sys = new DrivableVehicleSystem();
-  const probe = sys.spawnTrafficAtRoutePoint('grand_loop_probe', 18, 8.45, 0, 'city_bus', 6.0);
+  const probe = sys.spawnTrafficAtRoutePoint('grand_loop_probe', 18, 8.45, 0, 'town_bus', 6.0);
 
   // Advance with ew='red' (tSec = 14 -> ew is red) right before intersection x=31
   for (let i = 0; i < 30; i++) {
@@ -140,7 +165,7 @@ test('Traffic AI brakes on red intersection signals, yields for pedestrians, and
 
 test('Vehicles block walking on foot and collide solidly with other vehicles instead of ghosting', () => {
   const sys = new DrivableVehicleSystem();
-  const bus = sys.getAllVehicles().find((v) => v.kind === 'city_bus')!;
+  const bus = sys.getAllVehicles().find((v) => v.kind === 'town_bus')!;
   assert.ok(bus);
 
   // Walking straight into the side/front of the parked town bus must push the player out
@@ -149,9 +174,9 @@ test('Vehicles block walking on foot and collide solidly with other vehicles ins
   assert.ok(Math.hypot(push.x - bus.x, push.z - bus.z) >= 1.2);
 
   // Driving one vehicle straight into another parked vehicle must stop/deflect instead of passing through
-  const kiranaAuto = sys.getAllVehicles().find((v) => v.id === 'veh_kirana_auto')!;
+  const cargoAuto = sys.getAllVehicles().find((v) => v.id === 'veh_mandi_cargo_auto')!;
   const shopAuto = sys.getAllVehicles().find((v) => v.id === 'veh_shop_auto')!;
-  sys.enterVehicle(kiranaAuto.id);
+  sys.enterVehicle(cargoAuto.id);
   for (let i = 0; i < 40; i++) {
     sys.update(
       0.05,
@@ -159,7 +184,7 @@ test('Vehicles block walking on foot and collide solidly with other vehicles ins
       { bounds: OPEN_WORLD_BOUNDS, colliders: [] },
     );
   }
-  const overlap = resolveCircleVsVehicleObb(kiranaAuto.x, kiranaAuto.z, kiranaAuto.radius * 0.5, shopAuto);
+  const overlap = resolveCircleVsVehicleObb(cargoAuto.x, cargoAuto.z, cargoAuto.radius * 0.5, shopAuto);
   assert.equal(overlap.collided, false, 'Driven vehicle must not pass inside another vehicle');
-  assert.ok(kiranaAuto.x < shopAuto.x, 'Driven vehicle must stop before passing through vehicle ahead');
+  assert.ok(cargoAuto.x < shopAuto.x, 'Driven vehicle must stop before passing through vehicle ahead');
 });

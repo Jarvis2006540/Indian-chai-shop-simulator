@@ -250,11 +250,11 @@ export class WorldExpansionVisuals {
         }),
       );
       const mesh = new THREE.Mesh(this.trackGeo(geo), mat);
-      mesh.position.set(100, 0, -100);
+      mesh.position.set(0, 0, 0);
       this.cityGroup.add(mesh);
     };
-    buildMountainRing(540, 28, 42, 0.8, 0x5c736d);
-    buildMountainRing(620, 42, 65, 2.3, 0x738a94);
+    buildMountainRing(740, 38, 58, 0.8, 0x5c736d, 128);
+    buildMountainRing(860, 56, 84, 2.3, 0x738a94, 128);
 
     // Soft Sunlit Drifting Tropical Sky Clouds high above the city skyline
     const cloudMat = this.trackMat(
@@ -374,11 +374,9 @@ export class WorldExpansionVisuals {
     vehicleGroup.add(driverMount);
 
     const seatSpec =
-      kind === 'auto'
-        ? { height: 1.64, y: -0.27, z: 0.14 }
-        : kind === 'cycle'
-          ? { height: 1.64, y: 0.08, z: -0.35 }
-          : { height: 1.66, y: -0.07, z: -0.26 };
+      kind === 'auto_rickshaw' || kind === 'cargo_auto'
+        ? { height: 1.64, y: -0.27, z: kind === 'cargo_auto' ? 0.56 : 0.24 }
+        : { height: 1.66, y: -0.07, z: -0.26 };
 
     const artDriver = createArticulatedHuman({
       targetHeight: seatSpec.height,
@@ -412,21 +410,21 @@ export class WorldExpansionVisuals {
     const pantMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.85 }));
 
     const seatPos =
-      kind === 'auto' ? [0.54, 0.2] : kind === 'cycle' ? [0.94, -0.35] : [0.8, -0.26];
+      kind === 'auto_rickshaw' || kind === 'cargo_auto' ? [0.54, 0.2] : [0.8, -0.26];
     const [sy, sz] = seatPos;
 
     const torso = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.32, 0.44, 0.2)), shirtMat);
     torso.position.set(0, sy + 0.28, sz);
-    torso.rotation.x = kind === 'cycle' ? 0.24 : 0.08;
+    torso.rotation.x = 0.08;
 
     const head = new THREE.Mesh(this.trackGeo(new THREE.SphereGeometry(0.11, 10, 10)), skinMat);
-    head.position.set(0, sy + 0.62, sz + (kind === 'cycle' ? 0.08 : 0.03));
+    head.position.set(0, sy + 0.62, sz + 0.03);
 
     const thighGeo = this.trackGeo(new THREE.BoxGeometry(0.11, 0.11, 0.34));
     for (const sx of [-0.12, 0.12]) {
       const thigh = new THREE.Mesh(thighGeo, pantMat);
       thigh.position.set(sx, sy - 0.04, sz + 0.18);
-      thigh.rotation.x = kind === 'auto' ? 0.05 : 0.42;
+      thigh.rotation.x = kind === 'auto_rickshaw' || kind === 'cargo_auto' ? 0.05 : 0.42;
       g.add(thigh);
     }
 
@@ -773,10 +771,10 @@ export class WorldExpansionVisuals {
         mesh = this.createScooterMesh(0xd96626, true);
         this.riderMeshes.set(r.id, mesh);
         this.riderGroup.add(mesh);
-        this.whenModelReady('scooter_vespa', () => {
-          const realScooter = this.assets!.instantiateStaticModel('scooter_vespa', {
-            targetHeight: 1.08,
-            rotationY: VEHICLE_MODEL_FORWARD_YAW.scooter_vespa,
+        this.whenModelReady('tvs_xl100', () => {
+          const realScooter = this.assets!.instantiateStaticModel('tvs_xl100', {
+            targetHeight: 1.15,
+            rotationY: VEHICLE_MODEL_FORWARD_YAW.tvs_xl100,
           });
           if (realScooter) {
             const fallbackBody = mesh!.getObjectByName('scooterFallbackBody');
@@ -786,7 +784,7 @@ export class WorldExpansionVisuals {
         });
         this.mountSeatedDriver(
           mesh,
-          'scooter',
+          'tvs_xl100',
           EMPLOYEE_CHARACTER_MODELS.DeliveryRider,
           0x1e4c44,
         );
