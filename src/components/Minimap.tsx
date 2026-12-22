@@ -12,6 +12,7 @@ import {
   SOUTH_BRIDGE_BOUNDS,
 } from '../core/cityMapLayout';
 import type { DistrictId } from '../core/cityWorld';
+import type { RadarBlipSnapshot } from '../core/policeAndMedical';
 import { INDIAN_HOSPITALS, INDIAN_POLICE_STATION } from '../core/civicFacilities';
 import { LIVING_HOUSES } from '../core/livingHouses';
 
@@ -30,6 +31,8 @@ interface MinimapProps {
   onSetWaypoint: (wp: MinimapWaypoint) => void;
   onClearWaypoint: () => void;
   isTouchControlsActive: boolean;
+  radarBlips?: readonly RadarBlipSnapshot[];
+  dutyCallout?: { x: number; z: number; label: string; kind: 'ambulance' | 'police' } | null;
 }
 
 function resolveNearestLabel(wx: number, wz: number): string {
@@ -64,6 +67,8 @@ export const Minimap: React.FC<MinimapProps> = ({
   onSetWaypoint,
   onClearWaypoint,
   isTouchControlsActive,
+  radarBlips = [],
+  dutyCallout = null,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -273,6 +278,90 @@ export const Minimap: React.FC<MinimapProps> = ({
       ctx.fill();
     }
 
+    // 8c. Kovai Petrol Bunk (F) and Bank ATMs (₹)
+    {
+      const fPt = toCanvas(-111.0, 19.5);
+      ctx.fillStyle = '#ea580c';
+      ctx.beginPath();
+      ctx.arc(fPt.cx, fPt.cy, expanded ? 4.8 : 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      if (expanded) {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 7px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('F', fPt.cx, fPt.cy + 0.5);
+      }
+      for (const atm of [
+        { x: -50.5, z: 3.8 },
+        { x: 100.5, z: 16.5 },
+      ]) {
+        const aPt = toCanvas(atm.x, atm.z);
+        ctx.fillStyle = '#15803d';
+        ctx.fillRect(aPt.cx - 2.5, aPt.cy - 2.5, 5, 5);
+      }
+      // TN-38 RTO Office (R) & Shanthi Cinemas Theatre (T)
+      const rtoPt = toCanvas(-72.0, -26.0);
+      ctx.fillStyle = '#1d4ed8';
+      ctx.fillRect(rtoPt.cx - 3.5, rtoPt.cy - 3.5, 7, 7);
+      const thPt = toCanvas(-72.0, 30.5);
+      ctx.fillStyle = '#991b1b';
+      ctx.fillRect(thPt.cx - 3.5, thPt.cy - 3.5, 7, 7);
+      if (expanded) {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 6.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('R', rtoPt.cx, rtoPt.cy + 0.4);
+        ctx.fillText('T', thPt.cx, thPt.cy + 0.4);
+      }
+    }
+
+    // 8d. Live Police, 108 Ambulance & Combatant Radar Blips
+    for (const blip of radarBlips) {
+      const bPt = toCanvas(blip.x, blip.z);
+      ctx.save();
+      if (blip.kind === 'police') {
+        ctx.fillStyle = blip.alert ? '#ff3b3b' : '#38bdf8';
+        ctx.strokeStyle = '#0c1b33';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(bPt.cx, bPt.cy, expanded ? 3.5 : 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (blip.kind === 'ambulance') {
+        ctx.fillStyle = blip.alert ? '#ffffff' : '#f87171';
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(bPt.cx, bPt.cy, expanded ? 3.8 : 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = blip.kind === 'rowdy' ? '#f97316' : '#facc15';
+        ctx.beginPath();
+        ctx.arc(bPt.cx, bPt.cy, expanded ? 4.0 : 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 8e. Active 108 Ambulance / Police Duty Callout Beacon
+    if (dutyCallout) {
+      const dPt = toCanvas(dutyCallout.x, dutyCallout.z);
+      ctx.save();
+      ctx.strokeStyle = dutyCallout.kind === 'ambulance' ? '#ff3b3b' : '#3b82f6';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(dPt.cx, dPt.cy, expanded ? 8 : 5.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = dutyCallout.kind === 'ambulance' ? '#ff6b6b' : '#60a5fa';
+      ctx.beginPath();
+      ctx.arc(dPt.cx, dPt.cy, expanded ? 3.5 : 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     // 9. Player Arrow (forward direction in Three.js is (-sin(yaw), -cos(yaw)))
     const fx = -Math.sin(playerYaw);
     const fz = -Math.cos(playerYaw);
@@ -292,7 +381,7 @@ export const Minimap: React.FC<MinimapProps> = ({
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-  }, [playerX, playerZ, playerYaw, unlockedDistrictIds, waypoint, expanded, widthPx, heightPx, worldSpanX, worldSpanZ, toCanvas]);
+  }, [playerX, playerZ, playerYaw, unlockedDistrictIds, waypoint, expanded, widthPx, heightPx, worldSpanX, worldSpanZ, toCanvas, radarBlips, dutyCallout]);
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;

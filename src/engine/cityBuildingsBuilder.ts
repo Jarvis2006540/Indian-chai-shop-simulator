@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeStaticMeshesWithVertexColors } from './meshBatcher';
+import { CampusInteriorsManager } from './campusInteriorsBuilder';
 import {
   CAMPUS_AND_OFFICE_LANDMARKS,
   CITY_BUILDING_BLOCKS,
@@ -81,8 +82,12 @@ export class CityBuildingsVisuals {
   public readonly colliders: AabbCollider[] = [];
   public readonly doorProxies: THREE.Mesh[] = [];
   public readonly branchInteractProxies: THREE.Mesh[] = [];
+  public readonly busStopProxies: THREE.Mesh[] = [];
   public readonly landmarkDoorProxies: THREE.Mesh[] = [];
+  public readonly liftProxies: THREE.Mesh[] = [];
   public readonly landmarkDoors = new Map<string, LandmarkDoorHandle>();
+
+  private readonly campusInteriors: CampusInteriorsManager;
 
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
   private readonly disposableMats: THREE.Material[] = [];
@@ -109,6 +114,7 @@ export class CityBuildingsVisuals {
 
   constructor(parent: THREE.Group, textures: ProceduralTextureSet, isLowPower = false) {
     this.isLowPower = isLowPower;
+    this.campusInteriors = new CampusInteriorsManager(isLowPower);
     this.group.name = 'KovaiNagarCityBuildings';
     parent.add(this.group);
 
@@ -367,16 +373,6 @@ export class CityBuildingsVisuals {
   }
 
   private buildCampusAndOfficeLandmarks(textures: ProceduralTextureSet): void {
-    const stoneMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x645c53, roughness: 0.88 }));
-    const glassCurtainMat = this.tm(
-      new THREE.MeshStandardMaterial({
-        color: 0x3b6e92,
-        emissive: 0x163854,
-        emissiveIntensity: 0.22,
-        roughness: 0.18,
-        metalness: 0.65,
-      }),
-    );
     const lobbyGlassMat = this.tm(
       new THREE.MeshStandardMaterial({
         color: 0xaad4eb,
@@ -389,7 +385,6 @@ export class CityBuildingsVisuals {
         depthWrite: false,
       }),
     );
-    const whitePillarMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xf4eee2, roughness: 0.72 }));
     const tileLobbyMat = this.tm(
       new THREE.MeshStandardMaterial({ color: 0xdfd4c2, map: textures.floorColor, roughness: 0.62 }),
     );
@@ -402,17 +397,6 @@ export class CityBuildingsVisuals {
     const steelFrameMat = this.tm(
       new THREE.MeshStandardMaterial({ color: 0x3c464f, roughness: 0.4, metalness: 0.72 }),
     );
-    const monitorScreenMat = this.tm(
-      new THREE.MeshStandardMaterial({
-        color: 0x89d6ff,
-        emissive: 0x2f9ce6,
-        emissiveIntensity: 0.85,
-        roughness: 0.2,
-      }),
-    );
-    const boardMat = this.tm(
-      new THREE.MeshStandardMaterial({ color: 0x1c4a35, roughness: 0.82 }),
-    );
     const chairMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x252b34, roughness: 0.65 }));
     const ceilingLightMat = this.tm(
       new THREE.MeshStandardMaterial({
@@ -423,6 +407,7 @@ export class CityBuildingsVisuals {
       }),
     );
     const proxyMat = this.tm(new THREE.MeshBasicMaterial({ visible: false }));
+    const stoneMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x645c53, roughness: 0.88 }));
 
     for (const lm of CAMPUS_AND_OFFICE_LANDMARKS) {
       const lg = new THREE.Group();
@@ -455,10 +440,104 @@ export class CityBuildingsVisuals {
         }),
       );
 
+      // Build Full Multi-Floor Interiors for 4-Floor Colleges & 5-Floor IT Offices
+      if (lm.kind === 'college' || lm.kind === 'it_office') {
+        const whiteWallMat = this.tm(
+          new THREE.MeshStandardMaterial({
+            color: lm.kind === 'it_office' ? 0xeaf0f5 : 0xf2ece0,
+            roughness: 0.78,
+          }),
+        );
+        this.campusInteriors.buildMultiFloorLandmark(
+          lm,
+          lg,
+          facadeMat,
+          accentMat,
+          whiteWallMat,
+          lobbyGlassMat,
+          lm.kind === 'it_office' ? itFloorMat : tileLobbyMat,
+          teakWoodMat,
+          chairMat,
+          steelFrameMat,
+          doorHalf,
+          wallT,
+        );
+
+        // Hinged Entrance Doors + Banner on Front Street Facade
+        const leftPivot = new THREE.Group();
+        leftPivot.position.set(-doorHalf, 0.08, hd - wallT * 0.5);
+        leftPivot.userData.noMerge = true;
+        const leftDoor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf - 0.04, 2.72, 0.08)), lobbyGlassMat);
+        leftDoor.position.set(doorHalf * 0.5, 1.36, 0);
+        const leftFrame = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf, 2.76, 0.05)), steelFrameMat);
+        leftFrame.position.set(doorHalf * 0.5, 1.38, 0);
+        leftPivot.add(leftFrame, leftDoor);
+
+        const rightPivot = new THREE.Group();
+        rightPivot.position.set(doorHalf, 0.08, hd - wallT * 0.5);
+        rightPivot.userData.noMerge = true;
+        const rightDoor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf - 0.04, 2.72, 0.08)), lobbyGlassMat);
+        rightDoor.position.set(-doorHalf * 0.5, 1.36, 0);
+        const rightFrame = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf, 2.76, 0.05)), steelFrameMat);
+        rightFrame.position.set(-doorHalf * 0.5, 1.38, 0);
+        rightPivot.add(rightFrame, rightDoor);
+
+        const doorKey = `landmarkdoor:${lm.id}`;
+        const doorProxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf * 2 + 0.3, 2.8, 0.7)), proxyMat);
+        doorProxy.position.set(0, 1.48, hd - wallT * 0.5);
+        doorProxy.userData.interactKey = doorKey;
+        doorProxy.userData.noMerge = true;
+        lg.add(leftPivot, rightPivot, doorProxy);
+        this.landmarkDoorProxies.push(doorProxy);
+
+        const cosY = Math.cos(lm.facingYaw);
+        const sinY = Math.sin(lm.facingYaw);
+        const dWx = lm.centerX + (hd - wallT * 0.5) * sinY;
+        const dWz = lm.centerZ + (hd - wallT * 0.5) * cosY;
+        const dHalfW = 1.6 * Math.abs(cosY) + 0.25 * Math.abs(sinY);
+        const dHalfD = 1.6 * Math.abs(sinY) + 0.25 * Math.abs(cosY);
+        this.landmarkDoors.set(doorKey, {
+          doorKey,
+          landmarkId: lm.id,
+          title: lm.title,
+          leftPivot,
+          rightPivot,
+          isOpen: false,
+          currentAngle: 0,
+          collider: {
+            minX: dWx - dHalfW,
+            maxX: dWx + dHalfW,
+            minZ: dWz - dHalfD,
+            maxZ: dWz + dHalfD,
+          },
+          proxyMesh: doorProxy,
+        });
+
+        const signTex = this.paintSign(lm.title, lm.subtitle, lm.accentHex);
+        const signMesh = new THREE.Mesh(
+          this.tg(new THREE.PlaneGeometry(Math.min(18.5, lm.width * 0.86), 2.5)),
+          this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
+        );
+        signMesh.position.set(0, lm.kind === 'it_office' ? totalH - 1.4 : totalH + 1.45, hd + 0.36);
+        signMesh.userData.noMerge = true;
+        lg.add(signMesh);
+
+        const ref = lg;
+        this.streamer.register({
+          x: lm.centerX,
+          z: lm.centerZ,
+          radiusBias: 42,
+          setVisible: (vis) => {
+            ref.visible = vis;
+          },
+        });
+        continue;
+      }
+
       // 1. Clean Ground Lobby Floor Slab (top at y = 0.08m, matching sampleCityGroundElevation)
       const lobbyFloor = new THREE.Mesh(
         this.tg(new THREE.BoxGeometry(lm.width, 0.12, lm.depth)),
-        lm.kind === 'it_office' ? itFloorMat : tileLobbyMat,
+        tileLobbyMat,
       );
       lobbyFloor.position.set(0, 0.02, 0);
       lobbyFloor.receiveShadow = true;
@@ -505,70 +584,14 @@ export class CityBuildingsVisuals {
         lg.add(panel);
       }
 
-      // 3. Real Walkable Interior Furniture (College Classroom/Hall vs IT Office Cubicles vs Mall Showcases)
-      if (lm.kind === 'college') {
-        // Green Blackboard & Raised Teaching Dais on Back Wall
-        const podium = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.2, 0.26, 1.3)), stoneMat);
-        podium.position.set(0, 0.21, -hd + 1.5);
-        const lectern = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.8, 1.05, 0.6)), teakWoodMat);
-        lectern.position.set(0, 0.85, -hd + 1.65);
-        const blackboard = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.8, 1.65, 0.08)), boardMat);
-        blackboard.position.set(0, 1.9, -hd + 0.36);
-        const boardFrame = new THREE.Mesh(this.tg(new THREE.BoxGeometry(5.0, 1.78, 0.06)), teakWoodMat);
-        boardFrame.position.set(0, 1.9, -hd + 0.33);
-        lg.add(podium, lectern, blackboard, boardFrame);
-
-        // Two Wing Columns of Student Desks & Benches leaving center aisle (-2.2..+2.2) completely walkable
-        for (const sideX of [-1, 1]) {
-          const deskCenterX = sideX * Math.max(4.4, hw * 0.52);
-          for (const rz of [-1.2, 0.2, 1.6]) {
-            const desk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.2, 0.76, 0.55)), teakWoodMat);
-            desk.position.set(deskCenterX, 0.46, rz);
-            const bench = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.1, 0.44, 0.34)), chairMat);
-            bench.position.set(deskCenterX, 0.3, rz + 0.54);
-            lg.add(desk, bench);
-          }
-        }
-      } else if (lm.kind === 'it_office') {
-        // Lobby Security & Badge Reception Desk (left-front inside door)
-        const recDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.6, 1.02, 0.85)), accentMat);
-        recDesk.position.set(-hw + 3.2, 0.59, hd - 2.9);
-        const recScreen = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.55, 0.34, 0.04)), monitorScreenMat);
-        recScreen.position.set(-hw + 3.2, 1.28, hd - 2.9);
-        lg.add(recDesk, recScreen);
-
-        // IT Engineer Cubicle Pods with Dual Glowing Monitors (flanking central aisle)
-        for (const sideX of [-1, 1]) {
-          const bayX = sideX * Math.max(4.6, hw * 0.52);
-          for (const pz of [-2.1, -0.7, 0.65]) {
-            const podDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.6, 0.76, 0.8)), teakWoodMat);
-            podDesk.position.set(bayX, 0.46, pz);
-            const divider = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.65, 0.46, 0.06)), steelFrameMat);
-            divider.position.set(bayX, 1.06, pz);
-            for (const mx of [-0.95, 0.0, 0.95]) {
-              const mon = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.52, 0.34, 0.04)), monitorScreenMat);
-              mon.position.set(bayX + mx, 1.04, pz - 0.16);
-              const chair = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.45, 0.78, 0.45)), chairMat);
-              chair.position.set(bayX + mx, 0.47, pz + 0.54);
-              lg.add(mon, chair);
-            }
-            lg.add(podDesk, divider);
-          }
-        }
-        // Back wall company logo glass accent
-        const backAccent = new THREE.Mesh(this.tg(new THREE.BoxGeometry(6.5, 2.1, 0.08)), glassCurtainMat);
-        backAccent.position.set(0, 1.85, -hd + 0.36);
-        lg.add(backAccent);
-      } else {
-        // Retail Shopping Mall & Showroom interior counters
-        for (const sideX of [-1, 1]) {
-          const cX = sideX * Math.max(4.6, hw * 0.54);
-          const showcase = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.6, 1.05, 4.4)), teakWoodMat);
-          showcase.position.set(cX, 0.6, 0);
-          const glassTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.5, 0.38, 4.2)), lobbyGlassMat);
-          glassTop.position.set(cX, 1.32, 0);
-          lg.add(showcase, glassTop);
-        }
+      // 3. Real Walkable Interior Furniture (Retail Shopping Mall Showcases)
+      for (const sideX of [-1, 1]) {
+        const cX = sideX * Math.max(4.6, hw * 0.54);
+        const showcase = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.6, 1.05, 4.4)), teakWoodMat);
+        showcase.position.set(cX, 0.6, 0);
+        const glassTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.5, 0.38, 4.2)), lobbyGlassMat);
+        glassTop.position.set(cX, 1.32, 0);
+        lg.add(showcase, glassTop);
       }
 
       // 4. Hinged Interactive Double Entrance Doors (`landmarkdoor:<id>`)
@@ -621,88 +644,15 @@ export class CityBuildingsVisuals {
         proxyMesh: doorProxy,
       });
 
-      // 5. Upper Stories Architecture (elevated cleanly above lobbyCeiling y = lobbyH + 0.25m)
-      if (lm.kind === 'it_office') {
-        if (lm.id === 'office_tcs') {
-          for (const tx of [-hw * 0.52, hw * 0.52]) {
-            const tower = new THREE.Mesh(
-              this.tg(new THREE.BoxGeometry(lm.width * 0.44, upperH, lm.depth * 0.9)),
-              glassCurtainMat,
-            );
-            tower.position.set(tx, lobbyH + 0.25 + upperH * 0.5, 0);
-            const crown = new THREE.Mesh(
-              this.tg(new THREE.BoxGeometry(lm.width * 0.46, 0.55, lm.depth * 0.92)),
-              accentMat,
-            );
-            crown.position.set(tx, totalH + 0.55, 0);
-            lg.add(tower, crown);
-          }
-          const skybridge = new THREE.Mesh(
-            this.tg(new THREE.BoxGeometry(lm.width * 0.32, 3.1, lm.depth * 0.45)),
-            facadeMat,
-          );
-          skybridge.position.set(0, lobbyH + upperH * 0.58, 0);
-          lg.add(skybridge);
-        } else {
-          const core = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width, upperH, lm.depth)), facadeMat);
-          core.position.y = lobbyH + 0.25 + upperH * 0.5;
-          const glassBand = new THREE.Mesh(
-            this.tg(new THREE.BoxGeometry(lm.width * 0.92, upperH * 0.84, lm.depth + 0.08)),
-            glassCurtainMat,
-          );
-          glassBand.position.y = lobbyH + 0.25 + upperH * 0.5;
-          const crown = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width + 0.4, 0.65, lm.depth + 0.4)), accentMat);
-          crown.position.y = totalH + 0.58;
-          lg.add(core, glassBand, crown);
-
-          if (lm.id === 'office_google') {
-            const gColors = [0x4285f4, 0xea4335, 0xfbbc05, 0x34a853];
-            for (let g = 0; g < 4; g++) {
-              const bar = new THREE.Mesh(
-                this.tg(new THREE.BoxGeometry(lm.width * 0.2, 0.36, lm.depth + 0.2)),
-                this.tm(new THREE.MeshBasicMaterial({ color: gColors[g] })),
-              );
-              bar.position.set(-lm.width * 0.33 + g * (lm.width * 0.22), totalH + 0.12, 0);
-              lg.add(bar);
-            }
-          }
-        }
-      } else if (lm.kind === 'college') {
-        const upperBlock = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width, upperH, lm.depth * 0.86)), facadeMat);
-        upperBlock.position.set(0, lobbyH + 0.25 + upperH * 0.5, -hd * 0.05);
-        const pedimentTower = new THREE.Mesh(
-          this.tg(new THREE.BoxGeometry(lm.width * 0.3, upperH + 3.4, lm.depth * 0.32)),
-          facadeMat,
-        );
-        pedimentTower.position.set(0, lobbyH + 0.25 + (upperH + 3.4) * 0.5, hd * 0.15);
-        const clockDial = new THREE.Mesh(
-          this.tg(new THREE.CylinderGeometry(0.85, 0.85, 0.12, 16)),
-          this.tm(new THREE.MeshBasicMaterial({ color: 0xfff6dc })),
-        );
-        clockDial.rotation.x = Math.PI / 2;
-        clockDial.position.set(0, totalH + 1.85, hd * 0.32 + 0.08);
-        const roofBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width + 0.5, 0.48, lm.depth * 0.9)), accentMat);
-        roofBand.position.set(0, totalH + 0.56, -hd * 0.05);
-
-        const pillarGeo = this.tg(new THREE.CylinderGeometry(0.24, 0.28, 3.8, 10));
-        for (const px of [-3.6, -2.2, 2.2, 3.6]) {
-          const pil = new THREE.Mesh(pillarGeo, whitePillarMat);
-          pil.position.set(px, 1.98, hd + 0.65);
-          lg.add(pil);
-        }
-        const porchRoof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(8.6, 0.38, 1.8)), accentMat);
-        porchRoof.position.set(0, 3.92, hd + 0.68);
-        lg.add(upperBlock, pedimentTower, clockDial, roofBand, porchRoof);
-      } else {
-        const upperHall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width, upperH, lm.depth)), facadeMat);
-        upperHall.position.y = lobbyH + 0.25 + upperH * 0.5;
-        const marqueeAwning = new THREE.Mesh(
-          this.tg(new THREE.BoxGeometry(lm.width * 0.92, 0.32, 1.4)),
-          accentMat,
-        );
-        marqueeAwning.position.set(0, lobbyH + 0.3, hd + 0.68);
-        lg.add(upperHall, marqueeAwning);
-      }
+      // 5. Upper Stories Architecture for Shopping Mall
+      const upperHall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width, upperH, lm.depth)), facadeMat);
+      upperHall.position.y = lobbyH + 0.25 + upperH * 0.5;
+      const marqueeAwning = new THREE.Mesh(
+        this.tg(new THREE.BoxGeometry(lm.width * 0.92, 0.32, 1.4)),
+        accentMat,
+      );
+      marqueeAwning.position.set(0, lobbyH + 0.3, hd + 0.68);
+      lg.add(upperHall, marqueeAwning);
 
       // Large High-Contrast Illuminated Banner facing street
       const signTex = this.paintSign(lm.title, lm.subtitle, lm.accentHex);
@@ -710,7 +660,7 @@ export class CityBuildingsVisuals {
         this.tg(new THREE.PlaneGeometry(Math.min(18.5, lm.width * 0.86), 2.5)),
         this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
       );
-      signMesh.position.set(0, lm.kind === 'it_office' ? totalH - 1.4 : totalH + 1.45, hd + 0.36);
+      signMesh.position.set(0, totalH + 1.45, hd + 0.36);
       signMesh.userData.noMerge = true;
       lg.add(signMesh);
 
@@ -727,6 +677,7 @@ export class CityBuildingsVisuals {
         },
       });
     }
+    this.liftProxies.push(...this.campusInteriors.liftProxies);
   }
 
   private buildDistrictBusShelters(): void {
@@ -764,6 +715,16 @@ export class CityBuildingsVisuals {
       g.add(roof, bench, badge, sign);
       const batch = mergeStaticMeshesWithVertexColors(g, this.disposableMats, 0, this.isLowPower);
       this.disposableGeos.push(...batch.createdGeos);
+
+      const busProxy = new THREE.Mesh(
+        this.tg(new THREE.BoxGeometry(3.6, 2.4, 1.8)),
+        this.tm(new THREE.MeshBasicMaterial({ visible: false })),
+      );
+      busProxy.position.set(0, 1.2, 0.25);
+      busProxy.userData.interactKey = `bus_stop:${bs.id}`;
+      busProxy.userData.busStopId = bs.id;
+      g.add(busProxy);
+      this.busStopProxies.push(busProxy);
 
       const ref = g;
       this.streamer.register({
@@ -1408,6 +1369,7 @@ export class CityBuildingsVisuals {
     const isNight = sunElevation < 0.22;
     this.nightWindowMat.emissiveIntensity = isNight ? 0.52 : 0.06;
     this.streamer.update(playerX, playerZ, qualityTier);
+    this.campusInteriors.update(playerX, playerZ, minuteOfDay, tSec, qualityTier);
 
     // Animate hinged double glass doors on Colleges, IT Offices & Shopping Malls
     const lAlpha = 1 - Math.exp(-9.0 * dt);
@@ -1561,6 +1523,7 @@ export class CityBuildingsVisuals {
   public dispose(): void {
     this.disposed = true;
     this.streamer.clear();
+    this.campusInteriors.dispose();
     for (const v of this.venues) v.coimbatoreClerk?.dispose();
     for (const g of this.disposableGeos) g.dispose();
     for (const m of this.disposableMats) m.dispose();

@@ -39,7 +39,20 @@ import { HospitalModal } from './components/HospitalModal';
 import { OtherShopModal } from './components/OtherShopModal';
 import { PoliceEncounterModal } from './components/PoliceEncounterModal';
 import { StationModal } from './components/StationModal';
-import type { JailStatusSnapshot, PoliceEncounterSnapshot } from './core/policeAndMedical';
+import { AtmModal } from './components/AtmModal';
+import { BusTravelModal } from './components/BusTravelModal';
+import { BuildingLiftModal } from './components/BuildingLiftModal';
+import { RtoModal } from './components/RtoModal';
+import { TheatreModal } from './components/TheatreModal';
+import type { EmergencyMissionHudState } from './core/emergencyMissions';
+import type { RtoSnapshot } from './core/rtoLicensing';
+import type { TheatreSnapshot } from './core/theatreSystem';
+import { ATM_KIOSKS } from './core/civicFacilities';
+import type {
+  JailStatusSnapshot,
+  PoliceEncounterSnapshot,
+  RadarBlipSnapshot,
+} from './core/policeAndMedical';
 import { LoadingOverlay } from './components/LoadingOverlay';
 import { IntroOverlay } from './components/IntroOverlay';
 import { TitleOverlay } from './components/TitleOverlay';
@@ -306,6 +319,16 @@ export default function App() {
   const [policeEncounter, setPoliceEncounter] = useState<PoliceEncounterSnapshot | null>(null);
   const [jailStatus, setJailStatus] = useState<JailStatusSnapshot | null>(null);
   const [activeHospitalId, setActiveHospitalId] = useState<string | null>(null);
+  const [activeAtmId, setActiveAtmId] = useState<string | null>(null);
+  const [activeBusStopId, setActiveBusStopId] = useState<string | null>(null);
+  const [activeLiftInfo, setActiveLiftInfo] = useState<{ landmarkId: string; floor: number } | null>(null);
+  const [showRtoModal, setShowRtoModal] = useState<boolean>(false);
+  const [rtoSnapshot, setRtoSnapshot] = useState<RtoSnapshot | null>(null);
+  const [showTheatreModal, setShowTheatreModal] = useState<boolean>(false);
+  const [theatreSnapshot, setTheatreSnapshot] = useState<TheatreSnapshot | null>(null);
+  const [radarBlips, setRadarBlips] = useState<RadarBlipSnapshot[]>([]);
+  const [emergencyDuty, setEmergencyDuty] = useState<EmergencyMissionHudState | null>(null);
+  const [festivalBanner, setFestivalBanner] = useState<{ isFestival: boolean; name: string } | null>(null);
   const [playerHp, setPlayerHp] = useState<number>(100);
   const [playerDamageFlash, setPlayerDamageFlash] = useState<boolean>(false);
   const damageFlashTimerRef = useRef<number | null>(null);
@@ -385,6 +408,11 @@ export default function App() {
       activeOtherShop !== null ||
       policeEncounter !== null ||
       activeHospitalId !== null ||
+      activeAtmId !== null ||
+      activeBusStopId !== null ||
+      activeLiftInfo !== null ||
+      showRtoModal ||
+      showTheatreModal ||
       showTutorialModal ||
       showMainMenuSettings ||
       gameState !== 'Playing';
@@ -395,6 +423,11 @@ export default function App() {
     activeOtherShop,
     policeEncounter,
     activeHospitalId,
+    activeAtmId,
+    activeBusStopId,
+    activeLiftInfo,
+    showRtoModal,
+    showTheatreModal,
     showTutorialModal,
     showMainMenuSettings,
     gameState,
@@ -413,6 +446,12 @@ export default function App() {
     setActiveOtherShop(null);
     setPoliceEncounter(null);
     setActiveHospitalId(null);
+    setActiveAtmId(null);
+    setActiveBusStopId(null);
+    setActiveLiftInfo(null);
+    setShowRtoModal(false);
+    setShowTheatreModal(false);
+    setEmergencyDuty(null);
     setJailStatus(null);
     setPlayerHp(100);
     setShowMainMenuSettings(false);
@@ -664,6 +703,22 @@ export default function App() {
           onPoliceEncounter: (enc) => setPoliceEncounter(enc),
           onJailStatusChange: (jail) => setJailStatus(jail.isJailed ? jail : null),
           onOpenHospitalModal: (hospId) => setActiveHospitalId(hospId),
+          onOpenAtmModal: (atmId) => setActiveAtmId(atmId),
+          onOpenBusModal: (stopId) => setActiveBusStopId(stopId),
+          onOpenLiftModal: (info) => setActiveLiftInfo(info),
+          onOpenRtoModal: (snap) => {
+            setRtoSnapshot(snap);
+            setShowRtoModal(true);
+          },
+          onRtoStateChange: (snap) => setRtoSnapshot(snap),
+          onOpenTheatreModal: (snap) => {
+            setTheatreSnapshot(snap);
+            setShowTheatreModal(true);
+          },
+          onTheatreStateChange: (snap) => setTheatreSnapshot(snap),
+          onRadarUpdate: (blips) => setRadarBlips(blips),
+          onEmergencyDutyChange: (hud) => setEmergencyDuty(hud),
+          onFestivalChange: (fest) => setFestivalBanner(fest),
           onPlayerHealthChange: (hp, damaged) => {
             setPlayerHp(hp);
             if (damaged) {
@@ -936,6 +991,12 @@ export default function App() {
           onServeJailSentence={() => engineRef.current?.serveJailSentenceNow()}
           onJump={() => engineRef.current?.triggerJump()}
           onPunch={() => engineRef.current?.triggerPunchAttack()}
+          radarBlips={radarBlips}
+          emergencyDuty={emergencyDuty}
+          festivalBanner={festivalBanner}
+          rtoSnapshot={rtoSnapshot}
+          onToggleEmergencyDuty={() => engineRef.current?.toggleEmergencyDuty()}
+          onDial100={() => engineRef.current?.callPolice100()}
         />
       )}
 
@@ -988,6 +1049,114 @@ export default function App() {
             }
           }}
           onClose={() => setActiveHospitalId(null)}
+        />
+      )}
+
+      {/* 24x7 Kovai Co-op Bank ATM Modal */}
+      {gameState === 'Playing' && activeAtmId && (
+        <AtmModal
+          open
+          bankLabel={ATM_KIOSKS.find((a) => a.id === activeAtmId)?.label ?? 'Kovai Co-op Bank ATM'}
+          cashBalance={cash}
+          bankBalance={gm.economy.getBankBalance()}
+          onDeposit={(amt) => {
+            const c = gm.time.getSnapshot();
+            const res = gm.economy.depositToBank(amt, c.day, c.formattedTime);
+            handleActionFeedback(res.ok ? 'coin' : 'tap');
+            gm.events.publish('notification', { message: res.message, tone: res.ok ? 'success' : 'warning' });
+            setCash(gm.economy.getBalance());
+          }}
+          onWithdraw={(amt) => {
+            const c = gm.time.getSnapshot();
+            const res = gm.economy.withdrawFromBank(amt, c.day, c.formattedTime);
+            handleActionFeedback(res.ok ? 'coin' : 'tap');
+            gm.events.publish('notification', { message: res.message, tone: res.ok ? 'success' : 'warning' });
+            setCash(gm.economy.getBalance());
+          }}
+          onClose={() => setActiveAtmId(null)}
+        />
+      )}
+
+      {/* Kovai Town Bus Transit Selector Modal */}
+      {gameState === 'Playing' && activeBusStopId && (
+        <BusTravelModal
+          open
+          currentStopId={activeBusStopId}
+          playerX={playerNav.x}
+          playerZ={playerNav.z}
+          cashBalance={cash}
+          ticketFare={15}
+          onSelectDestination={(stopId) => {
+            const res = engineRef.current?.travelByBus(stopId);
+            if (res?.ok) {
+              setCash(gm.economy.getBalance());
+              setActiveBusStopId(null);
+            } else if (res) {
+              gm.events.publish('notification', { message: res.message, tone: 'warning' });
+            }
+          }}
+          onClose={() => setActiveBusStopId(null)}
+        />
+      )}
+
+      {/* Multi-Floor College (4F) & IT Office (5F) Elevator & Floor Directory Modal */}
+      {gameState === 'Playing' && activeLiftInfo && (
+        <BuildingLiftModal
+          open
+          landmarkId={activeLiftInfo.landmarkId}
+          currentFloor={activeLiftInfo.floor}
+          minuteOfDay={timeSnap.minuteOfDay}
+          onSelectFloor={(fl) => {
+            engineRef.current?.rideLandmarkLift(activeLiftInfo.landmarkId, fl);
+            setActiveLiftInfo(null);
+          }}
+          onClose={() => setActiveLiftInfo(null)}
+        />
+      )}
+
+      {/* TN-38 Coimbatore South RTO Office (LLR Quiz, Track Test & PUC) Modal */}
+      {gameState === 'Playing' && showRtoModal && rtoSnapshot && (
+        <RtoModal
+          open
+          snapshot={rtoSnapshot}
+          cashBalance={cash}
+          onSubmitQuiz={(ans) => {
+            engineRef.current?.submitRtoQuiz(ans);
+            setCash(gm.economy.getBalance());
+          }}
+          onStartTrackTest={(cat) => {
+            const res = engineRef.current?.startRtoTrackTest(cat);
+            setCash(gm.economy.getBalance());
+            if (res?.ok) setShowRtoModal(false);
+          }}
+          onRenewPuc={() => {
+            engineRef.current?.renewRtoPuc();
+            setCash(gm.economy.getBalance());
+          }}
+          onClose={() => setShowRtoModal(false)}
+        />
+      )}
+
+      {/* Shanthi Cinemas 70mm Box Office Ticket & Movie Showtimes Modal */}
+      {gameState === 'Playing' && showTheatreModal && theatreSnapshot && (
+        <TheatreModal
+          open
+          snapshot={theatreSnapshot}
+          cashBalance={cash}
+          onBuyTicket={(tier) => {
+            const next = engineRef.current?.buyTheatreTicket(tier);
+            if (next) setTheatreSnapshot(next);
+            setCash(gm.economy.getBalance());
+          }}
+          onSwitchMovie={(idx) => {
+            const next = engineRef.current?.switchTheatreMovie(idx);
+            if (next) setTheatreSnapshot(next);
+          }}
+          onToggleHousefull={(full) => {
+            const next = engineRef.current?.setTheatreHousefull(full);
+            if (next) setTheatreSnapshot(next);
+          }}
+          onClose={() => setShowTheatreModal(false)}
         />
       )}
 

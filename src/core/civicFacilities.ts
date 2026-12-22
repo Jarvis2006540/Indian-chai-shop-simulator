@@ -101,9 +101,9 @@ export function localToWorldBox(
   };
 }
 
-const PS_CX = -29.0;
-const PS_CZ = 22.8;
-const PS_YAW = Math.PI;
+const PS_CX = -33.0;
+const PS_CZ = -20.5;
+const PS_YAW = -Math.PI / 2;
 
 export const INDIAN_POLICE_STATION: PoliceStationSpec = {
   id: 'police_station_b2',
@@ -118,20 +118,20 @@ export const INDIAN_POLICE_STATION: PoliceStationSpec = {
   facingYaw: PS_YAW,
   jailCellPos: {
     ...localToWorldPoint(PS_CX, PS_CZ, PS_YAW, 2.9, -3.1),
-    yaw: 0,
+    yaw: PS_YAW,
   },
   releasePos: {
     ...localToWorldPoint(PS_CX, PS_CZ, PS_YAW, 0.0, 1.4),
-    yaw: Math.PI,
+    yaw: PS_YAW,
   },
   dutyDeskPos: {
     ...localToWorldPoint(PS_CX, PS_CZ, PS_YAW, -3.6, -0.5),
-    yaw: Math.PI,
+    yaw: PS_YAW,
   },
   jeepSpot: {
-    x: -36.5,
-    z: 14.9,
-    yaw: Math.PI / 2,
+    x: -41.4,
+    z: -20.5,
+    yaw: Math.PI,
   },
 };
 
@@ -293,13 +293,99 @@ export function getHospitalColliders(h: IndianHospitalSpec): AabbCollider[] {
 
 export function isInsideCivicFacility(x: number, z: number): 'police' | string | null {
   const ps = INDIAN_POLICE_STATION;
-  if (Math.abs(x - ps.centerX) <= ps.width * 0.5 && Math.abs(z - ps.centerZ) <= ps.depth * 0.5) {
+  const cosP = Math.cos(ps.facingYaw);
+  const sinP = Math.sin(ps.facingYaw);
+  const dxP = x - ps.centerX;
+  const dzP = z - ps.centerZ;
+  if (
+    Math.abs(dxP * cosP - dzP * sinP) <= ps.width * 0.5 &&
+    Math.abs(dxP * sinP + dzP * cosP) <= ps.depth * 0.5
+  ) {
     return ps.id;
   }
   for (const h of INDIAN_HOSPITALS) {
-    if (Math.abs(x - h.centerX) <= h.width * 0.5 && Math.abs(z - h.centerZ) <= h.depth * 0.5) {
+    const cosH = Math.cos(h.facingYaw);
+    const sinH = Math.sin(h.facingYaw);
+    const dxH = x - h.centerX;
+    const dzH = z - h.centerZ;
+    if (
+      Math.abs(dxH * cosH - dzH * sinH) <= h.width * 0.5 &&
+      Math.abs(dxH * sinH + dzH * cosH) <= h.depth * 0.5
+    ) {
       return h.id;
     }
   }
   return null;
+}
+
+export interface PetrolBunkSpec {
+  id: string;
+  name: string;
+  tamilTitle: string;
+  centerX: number;
+  centerZ: number;
+  width: number;
+  depth: number;
+  facingYaw: number;
+  petrolPrice: number;
+  dieselPrice: number;
+}
+
+export const INDIAN_PETROL_BUNK: PetrolBunkSpec = {
+  id: 'petrol_kovai_fuels',
+  name: 'Kovai Fuels & Auto Care',
+  tamilTitle: 'கோவை பெட்ரோல் பங்க் · Kovai Fuels',
+  centerX: -111.0,
+  centerZ: 19.5,
+  width: 10.0,
+  depth: 6.4,
+  facingYaw: Math.PI,
+  petrolPrice: 102.6,
+  dieselPrice: 94.2,
+};
+
+export interface AtmKioskSpec {
+  id: string;
+  bankName: string;
+  label: string;
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+export const ATM_KIOSKS: readonly AtmKioskSpec[] = [
+  {
+    id: 'atm_central_market',
+    bankName: 'Kovai Co-op Bank ATM',
+    label: 'Town Hall Clock Arch ATM',
+    x: -50.5,
+    z: 3.8,
+    yaw: 0,
+  },
+  {
+    id: 'atm_it_corridor',
+    bankName: 'Kovai Co-op Bank ATM',
+    label: 'Downtown IT Plaza ATM',
+    x: 100.5,
+    z: 16.5,
+    yaw: Math.PI,
+  },
+];
+
+export function getPetrolBunkColliders(): AabbCollider[] {
+  const b = INDIAN_PETROL_BUNK;
+  return [
+    localToWorldBox(b.centerX, b.centerZ, b.facingYaw, -2.5, -1.7, -0.55, 0.55),
+    localToWorldBox(b.centerX, b.centerZ, b.facingYaw, 1.7, 2.5, -0.55, 0.55),
+    localToWorldBox(b.centerX, b.centerZ, b.facingYaw, -1.5, 1.5, -b.depth * 0.5 + 0.1, -b.depth * 0.5 + 1.4),
+  ];
+}
+
+export function getAtmBoothColliders(): AabbCollider[] {
+  return ATM_KIOSKS.map((a) => ({
+    minX: a.x - 0.65,
+    maxX: a.x + 0.65,
+    minZ: a.z - 0.65,
+    maxZ: a.z + 0.65,
+  }));
 }

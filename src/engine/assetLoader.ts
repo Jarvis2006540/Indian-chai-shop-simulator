@@ -48,7 +48,9 @@ export type VehicleModelKey =
   | 'omni_van'
   | 'tata_ace'
   | 'town_bus'
-  | 'tvs_xl100';
+  | 'tvs_xl100'
+  | 'ambulance'
+  | 'police_jeep';
 
 export type CharacterModelKey =
   | 'man_kurta'
@@ -73,6 +75,8 @@ const VEHICLE_KEY_SET = new Set<string>([
   'tata_ace',
   'town_bus',
   'tvs_xl100',
+  'ambulance',
+  'police_jeep',
 ]);
 
 const CHARACTER_KEY_SET = new Set<string>([
@@ -148,6 +152,8 @@ const MODEL_PATHS: Record<ModelKey, string> = {
   tata_ace: '/models/vehicles/tata-ace-tn38.glb',
   town_bus: '/models/vehicles/town-bus-tn38.glb',
   tvs_xl100: '/models/vehicles/tvs-xl100-tn38.glb',
+  ambulance: '/models/vehicles/ambulance-tn38.glb',
+  police_jeep: '/models/vehicles/police-jeep-tn38.glb',
   man_kurta: '/models/characters/man_kurta.glb',
   man_kurta_2: '/models/characters/man_kurta_2.glb',
   man_dhoti: '/models/characters/man_dhoti.glb',
@@ -177,17 +183,11 @@ export const VEHICLE_MODEL_FORWARD_YAW: Record<VehicleModelKey, number> = {
   tata_ace: 0,
   town_bus: 0,
   tvs_xl100: 0,
+  ambulance: 0,
+  police_jeep: 0,
 };
 
-export type SeatedVehicleKind =
-  | 'tvs_xl100'
-  | 'auto_rickshaw'
-  | 'cargo_auto'
-  | 'omni_van'
-  | 'tata_ace'
-  | 'bolero_pikup'
-  | 'ashok_leyland_lorry'
-  | 'town_bus';
+export type SeatedVehicleKind = VehicleModelKey;
 
 export interface VehicleWheelBinding {
   id: string;
@@ -476,6 +476,8 @@ export class RealAssetLibrary {
       'bolero_pikup',
       'ashok_leyland_lorry',
       'town_bus',
+      'ambulance',
+      'police_jeep',
       'coimbatore_clock_tower',
       'coimbatore_tea_warehouse',
       'coimbatore_temple_gopuram',

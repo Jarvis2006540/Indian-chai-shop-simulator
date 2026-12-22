@@ -55,8 +55,8 @@ export const VEHICLE_HALF_EXTENTS: Record<VehicleKind, { hw: number; hl: number 
   bolero_pikup: { hw: 0.98, hl: 2.38 },
   ashok_leyland_lorry: { hw: 1.24, hl: 3.45 },
   town_bus: { hw: 1.28, hl: 4.20 },
-  ambulance: { hw: 0.92, hl: 2.15 },
-  police_jeep: { hw: 0.95, hl: 2.25 },
+  ambulance: { hw: 0.98, hl: 2.71 },
+  police_jeep: { hw: 0.88, hl: 1.68 },
 };
 
 /**
@@ -278,49 +278,49 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehiclePhysicsSpec> = {
   },
   ambulance: {
     kind: 'ambulance',
-    displayName: '108 Indian Ambulance',
-    category: 'Emergency Medical Van',
-    plateNumber: 'TN 38 G 1080',
+    displayName: '108 Emergency Ambulance',
+    category: '108 Medical Rescue',
+    plateNumber: 'TN 38 G 0108',
     maxForwardSpeed: 20.5,
     maxReverseSpeed: 6.2,
     accel: 12.8,
     brakeDecel: 22.0,
     coastDrag: 2.2,
     turnRate: 1.95,
-    maxSteerRad: 0.56,
+    maxSteerRad: 0.47,
     wheels: [
-      { id: 'fl', radius: 0.30, steerable: true },
-      { id: 'fr', radius: 0.30, steerable: true },
-      { id: 'rl', radius: 0.30, steerable: false },
-      { id: 'rr', radius: 0.30, steerable: false },
+      { id: 'fl', radius: 0.37, steerable: true },
+      { id: 'fr', radius: 0.37, steerable: true },
+      { id: 'rl', radius: 0.37, steerable: false },
+      { id: 'rr', radius: 0.37, steerable: false },
     ],
-    collisionRadius: 1.42,
-    eyeOffset: { x: 0.34, y: 1.46, z: 0.95 },
-    chaseDistance: 6.4,
-    chaseHeight: 2.95,
+    collisionRadius: 1.56,
+    eyeOffset: { x: 0.36, y: 1.72, z: 1.25 },
+    chaseDistance: 7.4,
+    chaseHeight: 3.4,
   },
   police_jeep: {
     kind: 'police_jeep',
-    displayName: 'TN Police Patrol Jeep',
-    category: 'Kovai Law Enforcement',
+    displayName: 'Police Patrol Jeep',
+    category: 'TN-38 Police 4x4',
     plateNumber: 'TN 38 G 0100',
     maxForwardSpeed: 21.0,
     maxReverseSpeed: 6.5,
     accel: 13.0,
     brakeDecel: 22.5,
     coastDrag: 2.2,
-    turnRate: 1.92,
-    maxSteerRad: 0.54,
+    turnRate: 2.05,
+    maxSteerRad: 0.5,
     wheels: [
-      { id: 'fl', radius: 0.35, steerable: true },
-      { id: 'fr', radius: 0.35, steerable: true },
-      { id: 'rl', radius: 0.35, steerable: false },
-      { id: 'rr', radius: 0.35, steerable: false },
+      { id: 'fl', radius: 0.37, steerable: true },
+      { id: 'fr', radius: 0.37, steerable: true },
+      { id: 'rl', radius: 0.37, steerable: false },
+      { id: 'rr', radius: 0.37, steerable: false },
     ],
-    collisionRadius: 1.48,
-    eyeOffset: { x: 0.36, y: 1.50, z: 0.55 },
-    chaseDistance: 6.8,
-    chaseHeight: 3.1,
+    collisionRadius: 1.28,
+    eyeOffset: { x: 0.34, y: 1.44, z: 0.42 },
+    chaseDistance: 5.8,
+    chaseHeight: 2.8,
   },
 };
 
@@ -376,6 +376,8 @@ export interface DrivableVehicleState {
   pedalPhase: number;
   doorsOpen: boolean;
   brakeLightOn: boolean;
+  fuel: number;
+  condition: number;
   occupiedByPlayer: boolean;
   hasNpcDriver: boolean;
   npcDriverModel: string;
@@ -561,16 +563,16 @@ export class DrivableVehicleSystem {
       },
       {
         id: 'veh_police_jeep_b2',
-        label: 'TN Police Patrol Jeep (TN 38 G 0100)',
+        label: 'Police Patrol Jeep (TN 38 G 0100)',
         kind: 'police_jeep',
-        x: -36.5,
-        z: 14.9,
-        yaw: Math.PI / 2,
+        x: -41.4,
+        z: -20.5,
+        yaw: Math.PI,
         colorHex: 0xf4f4f6,
       },
       {
         id: 'veh_hosp_amb_1',
-        label: '108 Emergency Ambulance (TN 38 G 1080)',
+        label: '108 Emergency Ambulance (TN 38 G 0108)',
         kind: 'ambulance',
         x: 103.5,
         z: 4.5,
@@ -579,7 +581,7 @@ export class DrivableVehicleSystem {
       },
       {
         id: 'veh_hosp_amb_2',
-        label: '108 Trauma Ambulance (TN 38 G 1081)',
+        label: '108 Emergency Ambulance (TN 38 G 0108)',
         kind: 'ambulance',
         x: -60.5,
         z: 64.0,
@@ -604,6 +606,8 @@ export class DrivableVehicleSystem {
         pedalPhase: 0,
         doorsOpen: false,
         brakeLightOn: false,
+        fuel: 100,
+        condition: 100,
         occupiedByPlayer: false,
         hasNpcDriver: false,
         npcDriverModel: 'man_casual',
@@ -789,7 +793,7 @@ export class DrivableVehicleSystem {
       },
       {
         id: 'traffic_ambulance_1',
-        label: '108 Indian Ambulance (TN 38 G 1082)',
+        label: '108 Emergency Ambulance (TN 38 G 0108)',
         kind: 'ambulance',
         routeIdx: 0,
         targetWp: 1,
@@ -820,6 +824,8 @@ export class DrivableVehicleSystem {
         pedalPhase: Math.abs(t.x) * 0.6,
         doorsOpen: false,
         brakeLightOn: false,
+        fuel: 100,
+        condition: 100,
         occupiedByPlayer: false,
         hasNpcDriver: true,
         npcDriverModel: t.driver,
@@ -863,6 +869,8 @@ export class DrivableVehicleSystem {
       pedalPhase: 0,
       doorsOpen: false,
       brakeLightOn: false,
+      fuel: 100,
+      condition: 100,
       occupiedByPlayer: false,
       hasNpcDriver: true,
       npcDriverModel: 'man_kurta',
@@ -901,6 +909,48 @@ export class DrivableVehicleSystem {
   public getActiveVehicle(): DrivableVehicleState | null {
     if (!this.activeVehicleId) return null;
     return this.vehicles.get(this.activeVehicleId) ?? null;
+  }
+
+  public refuelAndRepairNearest(
+    x: number,
+    z: number,
+    maxDist = 14,
+  ): { ok: boolean; label: string; fuelAdded: number; damageFixed: number; totalCost: number } {
+    const active = this.getActiveVehicle();
+    let target: DrivableVehicleState | null = active;
+    if (!target || Math.hypot(target.x - x, target.z - z) > maxDist) {
+      let bestDist = maxDist;
+      target = null;
+      for (const v of this.vehicles.values()) {
+        if (v.isTraffic) continue;
+        const d = Math.hypot(v.x - x, v.z - z);
+        if (d < bestDist) {
+          bestDist = d;
+          target = v;
+        }
+      }
+    }
+    if (!target) {
+      return {
+        ok: false,
+        label: '',
+        fuelAdded: 0,
+        damageFixed: 0,
+        totalCost: 0,
+      };
+    }
+    const fuelAdded = Math.max(0, Math.round(100 - target.fuel));
+    const damageFixed = Math.max(0, Math.round(100 - target.condition));
+    const totalCost = Math.max(20, Math.round(fuelAdded * 1.4 + damageFixed * 2.2));
+    target.fuel = 100;
+    target.condition = 100;
+    return {
+      ok: true,
+      label: target.label,
+      fuelAdded,
+      damageFixed,
+      totalCost,
+    };
   }
 
   public isDriving(): boolean {
@@ -1178,6 +1228,12 @@ export class DrivableVehicleSystem {
           v.steerInput = 0;
         }
 
+        const fuelCap = v.fuel <= 0.5 ? 2.8 : topSpeed;
+        const condScale = 0.78 + 0.22 * (Math.max(0, Math.min(100, v.condition)) / 100);
+        const effTopSpeed = fuelCap * condScale;
+        const drainRate = Math.abs(throttle) > 0.05 ? 0.55 : 0.06;
+        v.fuel = Math.max(0, v.fuel - drainRate * stepDt);
+
         if (playerInput.brake) {
           const decel = spec.brakeDecel * stepDt;
           if (Math.abs(v.speed) <= decel) v.speed = 0;
@@ -1187,7 +1243,7 @@ export class DrivableVehicleSystem {
           v.brakeLightOn = throttle < 0;
           if (throttle > 0) {
             if (v.speed < 0) v.speed += spec.brakeDecel * stepDt;
-            else v.speed = Math.min(topSpeed, v.speed + throttle * spec.accel * stepDt);
+            else v.speed = Math.min(effTopSpeed, v.speed + throttle * spec.accel * stepDt);
           } else {
             if (v.speed > 0.4) v.speed -= spec.brakeDecel * stepDt;
             else v.speed = Math.max(-spec.maxReverseSpeed, v.speed + throttle * spec.accel * 0.72 * stepDt);
@@ -1290,6 +1346,9 @@ export class DrivableVehicleSystem {
         }
 
         if (hitWall) {
+          if (impactSpeed > 4.2) {
+            v.condition = Math.max(15, v.condition - Math.min(12, impactSpeed * 0.65));
+          }
           v.speed *= 0.55;
         }
 

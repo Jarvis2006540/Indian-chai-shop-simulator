@@ -4,7 +4,9 @@ import {
   INDIAN_HOSPITALS,
   INDIAN_POLICE_STATION,
 } from './civicFacilities';
-import { CitySpatialIndex, sampleCityGroundElevation } from './cityMapLayout';
+import { CITY_ROADS, CitySpatialIndex, ENTERABLE_CIVIC_VENUES, sampleCityGroundElevation } from './cityMapLayout';
+import { LIVING_HOUSES } from './livingHouses';
+import { OTHER_SHOP_DEFINITIONS } from './otherShops';
 import {
   resolveGlobalNpcSeparation,
   resolvePlayerVsNpcs,
@@ -21,6 +23,28 @@ test('Indian Police Station and Indian Hospitals have walkable interiors, lockup
   assert.equal(sampleCityGroundElevation(INDIAN_POLICE_STATION.centerX, INDIAN_POLICE_STATION.centerZ), 0.08);
   assert.equal(index.isBlockedCircle(INDIAN_POLICE_STATION.releasePos.x, INDIAN_POLICE_STATION.releasePos.z, 0.32), false);
   assert.equal(index.isBlockedCircle(INDIAN_POLICE_STATION.jailCellPos.x, INDIAN_POLICE_STATION.jailCellPos.z, 0.32), false);
+
+  // Verify Police Station is placed on a completely empty lot clear of roads, houses, shops & Grand Ave plaza
+  const psHalfX = INDIAN_POLICE_STATION.depth * 0.5;
+  const psHalfZ = INDIAN_POLICE_STATION.width * 0.5;
+  const psMinX = INDIAN_POLICE_STATION.centerX - psHalfX;
+  const psMaxX = INDIAN_POLICE_STATION.centerX + psHalfX;
+  const psMinZ = INDIAN_POLICE_STATION.centerZ - psHalfZ;
+  const psMaxZ = INDIAN_POLICE_STATION.centerZ + psHalfZ;
+  for (const r of CITY_ROADS) {
+    const hw = r.width * 0.5;
+    if (r.axis === 'x') {
+      assert.equal(psMaxZ > r.centerCoord - hw && psMinZ < r.centerCoord + hw && psMaxX > r.start && psMinX < r.end, false);
+    } else {
+      assert.equal(psMaxX > r.centerCoord - hw && psMinX < r.centerCoord + hw && psMaxZ > r.start && psMinZ < r.end, false);
+    }
+  }
+  for (const h of LIVING_HOUSES) {
+    assert.equal(psMaxX > h.x - h.width * 0.5 && psMinX < h.x + h.width * 0.5 && psMaxZ > h.z - h.depth * 0.5 && psMinZ < h.z + h.depth * 0.5, false);
+  }
+  for (const s of [...OTHER_SHOP_DEFINITIONS, ...ENTERABLE_CIVIC_VENUES]) {
+    assert.equal(psMaxX > s.centerX - s.width * 0.5 && psMinX < s.centerX + s.width * 0.5 && psMaxZ > s.centerZ - s.depth * 0.5 && psMinZ < s.centerZ + s.depth * 0.5, false);
+  }
 
   // Both Indian Hospitals have walkable reception lobbies and 4 beds each
   assert.equal(INDIAN_HOSPITALS.length, 2);

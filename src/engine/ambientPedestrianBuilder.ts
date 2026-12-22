@@ -29,6 +29,10 @@ interface AmbientPedestrianVisual {
   coimbatoreChar: CoimbatoreRigInstance | null;
   shadowMesh: THREE.Mesh;
   proxyMesh: THREE.Mesh;
+  hpSprite: THREE.Sprite | null;
+  hpCanvas: HTMLCanvasElement | null;
+  hpTex: THREE.CanvasTexture | null;
+  lastHpSig: string;
 }
 
 export class AmbientPedestrianVisuals {
@@ -160,7 +164,57 @@ export class AmbientPedestrianVisuals {
       coimbatoreChar: null,
       shadowMesh: shadow,
       proxyMesh,
+      hpSprite: null,
+      hpCanvas: null,
+      hpTex: null,
+      lastHpSig: '',
     };
+  }
+
+  private drawHpBar(
+    visual: AmbientPedestrianVisual,
+    hp: number,
+    maxHp: number,
+    label: string,
+  ): void {
+    if (!visual.hpSprite || !visual.hpCanvas || !visual.hpTex) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 192;
+      canvas.height = 48;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+      this.sharedMats.push(mat);
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(1.05, 0.27, 1);
+      sprite.position.set(0, 2.08, 0);
+      visual.root.add(sprite);
+      visual.hpSprite = sprite;
+      visual.hpCanvas = canvas;
+      visual.hpTex = tex;
+    }
+
+    const sig = `${Math.round(hp)}|${maxHp}|${label}`;
+    if (sig === visual.lastHpSig) return;
+    visual.lastHpSig = sig;
+
+    const ctx = visual.hpCanvas.getContext('2d')!;
+    ctx.clearRect(0, 0, 192, 48);
+    ctx.fillStyle = 'rgba(18, 12, 10, 0.86)';
+    ctx.fillRect(6, 4, 180, 40);
+    ctx.strokeStyle = '#ff6b4a';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(6, 4, 180, 40);
+    ctx.fillStyle = '#fff5e4';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label.slice(0, 20), 96, 20);
+    ctx.fillStyle = '#331c1a';
+    ctx.fillRect(14, 26, 164, 11);
+    const ratio = Math.max(0, Math.min(1, hp / Math.max(1, maxHp)));
+    ctx.fillStyle = ratio > 0.45 ? '#e67e22' : '#e74c3c';
+    ctx.fillRect(14, 26, Math.round(164 * ratio), 11);
+    visual.hpTex.needsUpdate = true;
   }
 
   private updateVisual(
@@ -244,10 +298,22 @@ export class AmbientPedestrianVisuals {
     visual.shadowMesh.scale.setScalar(lodScale);
     visual.shadowMesh.visible = p.lodLevel < 2;
     visual.proxyMesh.visible = p.lodLevel === 0 && combat?.state !== 'injured';
+
+    const showHp =
+      p.lodLevel === 0 &&
+      combat !== undefined &&
+      (combat.state === 'fighting' || combat.state === 'hit_react');
+    if (showHp && combat) {
+      this.drawHpBar(visual, combat.hp, combat.maxHp, combat.name);
+      if (visual.hpSprite) visual.hpSprite.visible = true;
+    } else if (visual.hpSprite) {
+      visual.hpSprite.visible = false;
+    }
   }
 
   private disposeVisual(visual: AmbientPedestrianVisual): void {
     visual.coimbatoreChar?.dispose();
+    visual.hpTex?.dispose();
   }
 
   public dispose(): void {

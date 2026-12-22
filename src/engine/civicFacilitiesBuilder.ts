@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import {
+  ATM_KIOSKS,
   getPoliceCellGateCollider,
   INDIAN_HOSPITALS,
+  INDIAN_PETROL_BUNK,
   INDIAN_POLICE_STATION,
+  type AtmKioskSpec,
   type IndianHospitalSpec,
 } from '../core/civicFacilities';
+import { INDIAN_RTO_OFFICE } from '../core/rtoLicensing';
 import { sampleCityGroundElevation } from '../core/cityMapLayout';
 import type { AabbCollider } from '../core/playerController';
 import type { ResolvedQualityTier } from '../core/qualitySettings';
@@ -40,6 +44,8 @@ export class CivicFacilitiesVisuals {
   private cellGateOpenProgress = 1;
   private readonly cellGateCollider: AabbCollider;
   private readonly interiorGroups: { group: THREE.Group; x: number; z: number }[] = [];
+  private rtoCheckpointRing: THREE.Mesh | null = null;
+  private rtoCheckpointBeam: THREE.Mesh | null = null;
 
   constructor(parent: THREE.Group, textures: ProceduralTextureSet, isLowPower = false) {
     this.isLowPower = isLowPower;
@@ -71,6 +77,11 @@ export class CivicFacilitiesVisuals {
     for (const hosp of INDIAN_HOSPITALS) {
       this.buildHospital(hosp, textures);
     }
+    this.buildPetrolBunk();
+    for (const atm of ATM_KIOSKS) {
+      this.buildAtmBooth(atm);
+    }
+    this.buildRtoOfficeAndTestTrack(textures);
   }
 
   private tg<T extends THREE.BufferGeometry>(g: T): T {
@@ -769,6 +780,356 @@ export class CivicFacilitiesVisuals {
     }
     this.addCeilingFan(interior, -4.0, h - 0.4, 2.0);
     this.addCeilingFan(interior, 4.5, h - 0.4, 0.0);
+  }
+
+  private buildPetrolBunk(): void {
+    const spec = INDIAN_PETROL_BUNK;
+    const root = new THREE.Group();
+    root.position.set(spec.centerX, sampleCityGroundElevation(spec.centerX, spec.centerZ), spec.centerZ);
+    root.rotation.y = spec.facingYaw;
+    this.group.add(root);
+
+    const concreteMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x4b5159, roughness: 0.9 }));
+    const orangeMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xe85d1a, roughness: 0.42 }));
+    const navyMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x16325b, roughness: 0.48 }));
+    const whiteMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.45 }));
+    const chromeMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xb7c2cc, roughness: 0.25, metalness: 0.72 }));
+
+    // Forecourt apron & canopy roof
+    const apron = new THREE.Mesh(this.tg(new THREE.BoxGeometry(spec.width, 0.08, spec.depth)), concreteMat);
+    apron.position.y = 0.02;
+    const canopyTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(spec.width, 0.36, spec.depth)), whiteMat);
+    canopyTop.position.set(0, 4.35, 0);
+    const fascia = new THREE.Mesh(this.tg(new THREE.BoxGeometry(spec.width + 0.16, 0.46, spec.depth + 0.16)), orangeMat);
+    fascia.position.set(0, 4.68, 0);
+    const stripe = new THREE.Mesh(this.tg(new THREE.BoxGeometry(spec.width + 0.2, 0.14, spec.depth + 0.2)), navyMat);
+    stripe.position.set(0, 4.44, 0);
+    root.add(apron, canopyTop, fascia, stripe);
+
+    // 4 Canopy columns
+    for (const px of [-4.2, 4.2]) {
+      for (const pz of [-2.4, 2.4]) {
+        const col = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.16, 0.18, 4.25, 10)), navyMat);
+        col.position.set(px, 2.12, pz);
+        root.add(col);
+      }
+    }
+
+    // Back attendant office cabin
+    const booth = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.8, 2.6, 1.2)), whiteMat);
+    booth.position.set(0, 1.32, -spec.depth * 0.5 + 0.75);
+    const boothRoof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.0, 0.16, 1.4)), navyMat);
+    boothRoof.position.set(0, 2.68, -spec.depth * 0.5 + 0.75);
+    root.add(booth, boothRoof);
+
+    // Two Indian fuel dispenser islands
+    const screenMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0x0f2418, emissive: 0x20e070, emissiveIntensity: 0.7 }),
+    );
+    for (const dx of [-2.1, 2.1]) {
+      const curb = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.95, 0.16, 1.3)), concreteMat);
+      curb.position.set(dx, 0.08, 0);
+      const pump = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.56, 1.52, 0.42)), orangeMat);
+      pump.position.set(dx, 0.92, 0);
+      const pumpTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.6, 0.24, 0.46)), navyMat);
+      pumpTop.position.set(dx, 1.76, 0);
+      const screen = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.38, 0.28, 0.44)), screenMat);
+      screen.position.set(dx, 1.32, 0);
+      const nozzle = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.08, 0.36, 0.08)), chromeMat);
+      nozzle.position.set(dx + 0.32, 1.15, 0);
+      root.add(curb, pump, pumpTop, screen, nozzle);
+    }
+
+    // Main Kovai Fuels signage + Price Totem
+    const signTex = this.paintBoard(
+      'KOVAI FUELS · PETROL BUNK',
+      'கோவை பெட்ரோல் பங்க்',
+      `Petrol ₹${spec.petrolPrice}/L · Diesel ₹${spec.dieselPrice}/L · Service`,
+      '#16325b',
+      '#e85d1a',
+      '#ffffff',
+      '#ffd166',
+    );
+    const signMesh = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(7.2, 0.95)),
+      this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
+    );
+    signMesh.position.set(0, 4.72, spec.depth * 0.5 + 0.12);
+    const signBack = signMesh.clone();
+    signBack.position.z = -spec.depth * 0.5 - 0.12;
+    signBack.rotation.y = Math.PI;
+    root.add(signMesh, signBack);
+
+    const proxy = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(spec.width + 1.2, 2.4, spec.depth + 1.2)),
+      this.tm(new THREE.MeshBasicMaterial({ visible: false })),
+    );
+    proxy.position.set(0, 1.2, 0);
+    proxy.userData.interactKey = 'petrol_pump:kovai_fuels';
+    root.add(proxy);
+    this.interactProxies.push(proxy);
+  }
+
+  private buildAtmBooth(spec: AtmKioskSpec): void {
+    const root = new THREE.Group();
+    root.position.set(spec.x, sampleCityGroundElevation(spec.x, spec.z), spec.z);
+    root.rotation.y = spec.yaw;
+    this.group.add(root);
+
+    const boothMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xf4f7f5, roughness: 0.45 }));
+    const emeraldMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x0b6b43, roughness: 0.42 }));
+    const darkMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x1a2229, roughness: 0.35, metalness: 0.4 }));
+    const screenMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0x143a4d, emissive: 0x38bdf8, emissiveIntensity: 0.9 }),
+    );
+
+    const base = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.24, 2.28, 1.2)), boothMat);
+    base.position.y = 1.14;
+    const crown = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.32, 0.38, 1.28)), emeraldMat);
+    crown.position.y = 2.38;
+    const machine = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.72, 1.4, 0.24)), darkMat);
+    machine.position.set(0, 1.0, 0.56);
+    const screen = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(0.46, 0.34)), screenMat);
+    screen.position.set(0, 1.32, 0.69);
+
+    const signTex = this.paintBoard(
+      '24x7 ATM · BANK',
+      spec.bankName,
+      spec.label,
+      '#0b6b43',
+      '#f5c451',
+      '#ffffff',
+      '#d1fae5',
+    );
+    const sign = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(1.2, 0.32)),
+      this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
+    );
+    sign.position.set(0, 2.38, 0.66);
+
+    const proxy = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(1.5, 2.2, 1.5)),
+      this.tm(new THREE.MeshBasicMaterial({ visible: false })),
+    );
+    proxy.position.set(0, 1.1, 0.25);
+    proxy.userData.interactKey = `atm_booth:${spec.id}`;
+    root.add(base, crown, machine, screen, sign, proxy);
+    this.interactProxies.push(proxy);
+  }
+
+  private buildRtoOfficeAndTestTrack(textures: ProceduralTextureSet): void {
+    const rto = INDIAN_RTO_OFFICE;
+    const hw = rto.width * 0.5;
+    const hd = rto.depth * 0.5;
+    const h = 4.1;
+    const doorHalf = 1.65;
+
+    const root = new THREE.Group();
+    root.position.set(rto.centerX, sampleCityGroundElevation(rto.centerX, rto.centerZ), rto.centerZ);
+    root.rotation.y = rto.facingYaw;
+    this.group.add(root);
+
+    const wallMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xf4eee3, roughness: 0.85 }));
+    const govtBlueMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x16426e, roughness: 0.55 }));
+    const saffronMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.6 }));
+    const floorMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xdad5cc, map: textures.floorColor, roughness: 0.8 }));
+    const teakMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x6f4324, map: textures.teakColor, roughness: 0.68 }));
+    const glassMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xaad4eb, transparent: true, opacity: 0.4, depthWrite: false }));
+    const darkMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x202630, roughness: 0.55 }));
+    const screenMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0ea5e9, emissiveIntensity: 0.85 }));
+
+    const floor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(rto.width, 0.12, rto.depth)), floorMat);
+    floor.position.y = -0.04;
+    const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(rto.width + 0.4, 0.28, rto.depth + 0.4)), wallMat);
+    roof.position.y = h + 0.14;
+    const roofBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(rto.width + 0.5, 0.36, rto.depth + 0.5)), govtBlueMat);
+    roofBand.position.y = h - 0.1;
+
+    const backWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(rto.width, h, 0.28)), wallMat);
+    backWall.position.set(0, h * 0.5, -hd + 0.14);
+    const leftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.28, h, rto.depth)), wallMat);
+    leftWall.position.set(-hw + 0.14, h * 0.5, 0);
+    const rightWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.28, h, rto.depth)), wallMat);
+    rightWall.position.set(hw - 0.14, h * 0.5, 0);
+
+    const sideW = hw - doorHalf;
+    for (const s of [-1, 1]) {
+      const fx = s * (doorHalf + sideW * 0.5);
+      const low = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideW, 1.0, 0.28)), wallMat);
+      low.position.set(fx, 0.5, hd - 0.14);
+      const win = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideW - 0.4, 2.2, 0.08)), glassMat);
+      win.position.set(fx, 2.1, hd - 0.14);
+      const top = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideW, 0.9, 0.28)), wallMat);
+      top.position.set(fx, 3.65, hd - 0.14);
+      root.add(low, win, top);
+    }
+    const transom = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf * 2, 1.4, 0.28)), govtBlueMat);
+    transom.position.set(0, h - 0.7, hd - 0.14);
+
+    const signTex = this.paintBoard(
+      rto.name,
+      rto.tamilTitle,
+      rto.subtitle,
+      '#16426e',
+      '#f59e0b',
+      '#ffffff',
+      '#fde68a',
+    );
+    const signMesh = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(10.8, 1.45)),
+      this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
+    );
+    signMesh.position.set(0, 3.9, hd + 0.08);
+    root.add(floor, roof, roofBand, backWall, leftWall, rightWall, transom, signMesh);
+
+    this.addDoubleDoors(
+      root,
+      'rto_front',
+      'TN-38 RTO Office Entrance',
+      rto.centerX,
+      rto.centerZ,
+      rto.facingYaw,
+      hd,
+      doorHalf,
+      govtBlueMat,
+      glassMat,
+      true,
+    );
+
+    // Interior: Parivahan LLR Computer Kiosk + Biometric Camera + RTO Inspector Desk + Road Sign Poster
+    const llrCounter = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.8, 1.02, 0.85)), teakMat);
+    llrCounter.position.set(-3.2, 0.51, -hd + 1.6);
+    const kioskPc = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.65, 0.42, 0.05)), screenMat);
+    kioskPc.position.set(-3.2, 1.25, -hd + 1.55);
+    const inspDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.8, 0.8, 0.9)), govtBlueMat);
+    inspDesk.position.set(3.6, 0.4, -hd + 1.6);
+    const signWallTex = this.paintBoard(
+      'INDIAN ROAD SIGNS & MV ACT',
+      'STOP · NO ENTRY · L-BOARD · 108 YIELD',
+      'LLR Quiz (4/5) -> Practical 8-Track -> Smart Card DL',
+      '#1e293b',
+      '#38bdf8',
+      '#facc15',
+      '#e2e8f0',
+    );
+    const signChart = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(4.4, 1.35)),
+      this.tm(new THREE.MeshBasicMaterial({ map: signWallTex })),
+    );
+    signChart.position.set(-2.5, 2.2, -hd + 0.34);
+
+    const rtoProxy = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(5.6, 1.8, 2.2)),
+      this.tm(new THREE.MeshBasicMaterial({ visible: false })),
+    );
+    rtoProxy.position.set(-2.2, 1.0, -hd + 1.8);
+    rtoProxy.userData.interactKey = 'rto_counter:tn38';
+    root.add(llrCounter, kioskPc, inspDesk, signChart, rtoProxy);
+    this.interactProxies.push(rtoProxy);
+    this.addCeilingFan(root, 0, h - 0.35, 0);
+
+    // Outdoor TN-38 Practical Driving Test Track (Figure-8 & H-Bay at center -72.0, -8.5)
+    const tt = rto.testTrack;
+    const trackGroup = new THREE.Group();
+    trackGroup.position.set(tt.centerX, 0.02, tt.centerZ);
+    this.group.add(trackGroup);
+
+    const asphaltMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x262b33, roughness: 0.9 }));
+    const yellowLineMat = this.tm(new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+    const whiteLineMat = this.tm(new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
+    const pad = new THREE.Mesh(this.tg(new THREE.BoxGeometry(tt.width, 0.05, tt.depth)), asphaltMat);
+    pad.position.y = -0.02;
+    trackGroup.add(pad);
+
+    // Twin Figure-8 Test Loops (center offsets x = -6 & +6)
+    const ringGeo = this.tg(new THREE.RingGeometry(2.8, 3.15, 28));
+    for (const rx of [-6.0, 6.0]) {
+      const ring = new THREE.Mesh(ringGeo, yellowLineMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(rx, 0.02, 0);
+      trackGroup.add(ring);
+    }
+    // H-Track Parking & Start/Stop Markings
+    const startBar = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(3.8, 0.28)), whiteLineMat);
+    startBar.rotation.x = -Math.PI / 2;
+    startBar.position.set(0, 0.02, 5.7);
+    const revBox = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(4.4, 0.22)), yellowLineMat);
+    revBox.rotation.x = -Math.PI / 2;
+    revBox.position.set(0, 0.02, -4.7);
+    trackGroup.add(startBar, revBox);
+
+    // 11 Orange Traffic Cones along Figure-8 & H-Bay
+    const coneMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45 }));
+    const coneGeo = this.tg(new THREE.ConeGeometry(0.18, 0.52, 8));
+    for (const cPos of [
+      [-9.5, 0],
+      [-6.0, -3.5],
+      [-6.0, 3.5],
+      [0, 0],
+      [6.0, -3.5],
+      [6.0, 3.5],
+      [9.5, 0],
+      [-3.0, -6.0],
+      [3.0, -6.0],
+      [-3.0, 6.3],
+      [3.0, 6.3],
+    ]) {
+      const cone = new THREE.Mesh(coneGeo, coneMat);
+      cone.position.set(cPos[0], 0.26, cPos[1]);
+      const base = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.38, 0.04, 0.38)), darkMat);
+      base.position.set(cPos[0], 0.02, cPos[1]);
+      const band = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.09, 0.12, 0.12, 8)), whiteLineMat);
+      band.position.set(cPos[0], 0.32, cPos[1]);
+      trackGroup.add(cone, base, band);
+    }
+
+    // Active Test Checkpoint Glowing Ring + Beacon
+    const cpMat = this.tm(
+      new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
+    );
+    this.rtoCheckpointRing = new THREE.Mesh(this.tg(new THREE.RingGeometry(2.3, 2.8, 28)), cpMat);
+    this.rtoCheckpointRing.rotation.x = -Math.PI / 2;
+    this.rtoCheckpointRing.visible = false;
+    this.rtoCheckpointBeam = new THREE.Mesh(
+      this.tg(new THREE.CylinderGeometry(0.45, 1.1, 14, 14, 1, true)),
+      this.tm(new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false })),
+    );
+    this.rtoCheckpointBeam.position.y = 7;
+    this.rtoCheckpointBeam.visible = false;
+    this.group.add(this.rtoCheckpointRing, this.rtoCheckpointBeam);
+
+    // Trackside Signpost (allows starting test right by the track too)
+    const trackSignTex = this.paintBoard(
+      'TN-38 DRIVING TEST TRACK',
+      'Figure-8 (MCWG) · H-Bay (LMV)',
+      'Visit RTO Counter inside Building to Start Test',
+      '#1e293b',
+      '#f97316',
+      '#ffffff',
+      '#fed7aa',
+    );
+    const trackSign = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(4.4, 1.1)),
+      this.tm(new THREE.MeshBasicMaterial({ map: trackSignTex })),
+    );
+    trackSign.position.set(-8.8, 2.0, -7.8);
+    trackGroup.add(trackSign);
+    const postL = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.06, 0.06, 2.5, 8)), saffronMat);
+    postL.position.set(-10.8, 1.25, -7.8);
+    const postR = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.06, 0.06, 2.5, 8)), saffronMat);
+    postR.position.set(-6.8, 1.25, -7.8);
+    trackGroup.add(postL, postR);
+  }
+
+  public updateRtoTrackMarker(active: boolean, targetX = 0, targetZ = 0, tSec = 0): void {
+    if (!this.rtoCheckpointRing || !this.rtoCheckpointBeam) return;
+    this.rtoCheckpointRing.visible = active;
+    this.rtoCheckpointBeam.visible = active;
+    if (active) {
+      this.rtoCheckpointRing.position.set(targetX, 0.07, targetZ);
+      this.rtoCheckpointRing.rotation.z = tSec * 1.8;
+      this.rtoCheckpointBeam.position.set(targetX, 7.0, targetZ);
+    }
   }
 
   public toggleDoor(doorKey: string): { isOpen: boolean; title: string } | null {

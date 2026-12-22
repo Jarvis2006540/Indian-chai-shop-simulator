@@ -222,9 +222,12 @@ function buildCityPedestrianGraph(): Waypoint[] {
   connect(grandSouth[1], busStop);
   connect(grandSouth[2], busStop);
 
-  const theatrePlaza = addNode(-83.5, 15.2, 'plaza', undefined, 'shop', 'Shanthi Theatre');
+  const theatrePlaza = addNode(-72.0, 16.0, 'plaza', undefined, 'shop', 'Shanthi Cinemas 70mm');
   connect(grandSouth[0], theatrePlaza);
   connect(grandSouth[1], theatrePlaza);
+
+  const rtoPlaza = addNode(-72.0, -32.2, 'plaza', undefined, 'office', 'TN-38 Coimbatore RTO');
+  connect(northWest[0], rtoPlaza);
 
   // Connect living houses along South College Rd & North Ring Ave so citizens visit their homes
   for (const house of LIVING_HOUSES) {
@@ -313,10 +316,10 @@ function buildCityPedestrianGraph(): Waypoint[] {
   const downtownPlaza = addNode(104, 17.0, 'plaza', undefined, 'office', 'Race Course Plaza');
   connect(grandSouth[16], downtownPlaza);
 
-  // Kovai City Police Station (B-2 RS Puram) & Indian Hospitals plazas
-  const policeFront = addNode(-29.0, 16.5, 'plaza', undefined, 'office', 'Kovai City Police Station');
-  connect(grandSouth[3], policeFront);
-  connect(grandSouth[4], policeFront);
+  // Kovai City Police Station (B-2 RS Puram West Ave) & Indian Hospitals plazas
+  const policeFront = addNode(-39.5, -20.5, 'plaza', undefined, 'office', 'Kovai City Police Station');
+  connect(northWest[0], policeFront);
+  connect(nsRsMidNorth, policeFront);
 
   const generalHospitalFront = addNode(111.0, 3.8, 'plaza', undefined, 'office', 'Kovai General Hospital');
   connect(grandNorth[16], generalHospitalFront);
@@ -668,17 +671,21 @@ export class AmbientPedestrianSystem {
     const valid = wp.connections.filter((c) => c !== previous);
     const pool = valid.length > 0 ? valid : wp.connections;
     if (routineRole && pool.length > 1) {
-      // Bias selection slightly toward matching routine destination (college, office, bus_stop, shop)
-      const desiredTag =
-        routineRole === 'college_student'
-          ? 'college'
-          : routineRole === 'office_worker'
-            ? 'office'
-            : routineRole === 'bus_commuter'
-              ? 'bus_stop'
-              : 'shop';
+      const m = this.gm.time.getSnapshot().minuteOfDay;
+      let desiredTag: Waypoint['destinationTag'];
+      if (routineRole === 'college_student') {
+        // Colleges run 9:00 AM - 4:00 PM (arriving 8:30 AM onward)
+        desiredTag = m >= 8 * 60 + 30 && m < 16 * 60 ? 'college' : 'bus_stop';
+      } else if (routineRole === 'office_worker') {
+        // IT Offices run IN 9:00 AM - OUT 6:00 PM
+        desiredTag = m >= 8 * 60 + 30 && m < 18 * 60 ? 'office' : 'bus_stop';
+      } else if (routineRole === 'bus_commuter') {
+        desiredTag = 'bus_stop';
+      } else {
+        desiredTag = 'shop';
+      }
       const preferred = pool.filter((idx) => CITY_PEDESTRIAN_WAYPOINTS[idx]?.destinationTag === desiredTag);
-      if (preferred.length > 0 && Math.random() < 0.75) {
+      if (preferred.length > 0 && Math.random() < 0.78) {
         return preferred[Math.floor(Math.random() * preferred.length)];
       }
     }

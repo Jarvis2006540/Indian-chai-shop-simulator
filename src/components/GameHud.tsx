@@ -9,7 +9,9 @@ import type {
 import type { PlayerNeedsSnapshot, ProgressionSnapshot, TimeSnapshot } from '../core/types';
 import type { DistrictId } from '../core/cityWorld';
 import type { BuildPreviewHudState, DrivingHudState } from '../engine/ChaiShopEngine';
-import type { JailStatusSnapshot } from '../core/policeAndMedical';
+import type { EmergencyMissionHudState } from '../core/emergencyMissions';
+import type { JailStatusSnapshot, RadarBlipSnapshot } from '../core/policeAndMedical';
+import type { RtoSnapshot } from '../core/rtoLicensing';
 import { Minimap, type MinimapWaypoint } from './Minimap';
 import { MobileTouchControls } from './MobileTouchControls';
 
@@ -73,6 +75,12 @@ interface GameHudProps {
   onServeJailSentence?: () => void;
   onJump?: () => void;
   onPunch?: () => void;
+  radarBlips?: readonly RadarBlipSnapshot[];
+  emergencyDuty?: EmergencyMissionHudState | null;
+  festivalBanner?: { isFestival: boolean; name: string } | null;
+  rtoSnapshot?: RtoSnapshot | null;
+  onToggleEmergencyDuty?: () => void;
+  onDial100?: () => void;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -135,6 +143,12 @@ export const GameHud: React.FC<GameHudProps> = ({
   onServeJailSentence,
   onJump,
   onPunch,
+  radarBlips = [],
+  emergencyDuty = null,
+  festivalBanner = null,
+  rtoSnapshot = null,
+  onToggleEmergencyDuty,
+  onDial100,
 }) => {
   return (
     <div className="fixed inset-0 z-10 pointer-events-none select-none">
@@ -323,6 +337,12 @@ export const GameHud: React.FC<GameHudProps> = ({
             {(playerNeeds.hunger < 30 || playerNeeds.hydration < 30) && (
               <span className="hidden md:inline text-[10px] font-semibold text-[#ffbf7f] animate-pulse">
                 Tiffin Shop!
+              </span>
+            )}
+
+            {festivalBanner?.isFestival && (
+              <span className="hidden lg:inline px-2 py-0.5 rounded bg-[#f59e0b]/25 border border-[#fbbf24]/50 text-[10px] font-bold text-[#fde68a]">
+                {festivalBanner.name} (1.35x Crowd +₹5 Tip)
               </span>
             )}
           </div>
@@ -630,6 +650,65 @@ export const GameHud: React.FC<GameHudProps> = ({
             </span>
           </div>
         ) : null}
+
+        {radarBlips.some((b) => b.kind === 'rowdy') && onDial100 && (
+          <div
+            className="inline-flex flex-wrap items-center gap-2.5 px-3.5 py-2 rounded-lg border border-[#f97316]/70 text-xs shadow-lg shadow-black/60 pointer-events-auto"
+            style={{ backgroundColor: 'rgba(42, 20, 8, 0.94)' }}
+          >
+            <span className="h-2 w-2 rounded-full bg-[#f97316] animate-pulse shrink-0" />
+            <span className="font-semibold text-[#ffedd5]">
+              Rowdy Troublemaker outside Chai Adda! Fight [Click/F, Right-Click Block] or Dial 100
+            </span>
+            <button
+              type="button"
+              onClick={onDial100}
+              className="px-2.5 py-1 rounded bg-[#2563eb] hover:bg-[#3b82f6] text-white font-bold text-[11px] cursor-pointer"
+            >
+              Dial 100 [K]
+            </button>
+          </div>
+        )}
+
+        {emergencyDuty?.dutyActive && (
+          <div
+            className="inline-flex flex-wrap items-center gap-2.5 px-3.5 py-2 rounded-lg border text-xs shadow-lg shadow-black/60 pointer-events-auto"
+            style={{
+              backgroundColor:
+                emergencyDuty.dutyKind === 'ambulance' ? 'rgba(45, 14, 16, 0.94)' : 'rgba(14, 24, 48, 0.94)',
+              borderColor:
+                emergencyDuty.dutyKind === 'ambulance' ? 'rgba(248, 113, 113, 0.7)' : 'rgba(96, 165, 250, 0.7)',
+            }}
+          >
+            <span
+              className="h-2 w-2 rounded-full animate-pulse shrink-0"
+              style={{ backgroundColor: emergencyDuty.dutyKind === 'ambulance' ? '#f87171' : '#60a5fa' }}
+            />
+            <span className="font-bold text-white">{emergencyDuty.title}</span>
+            <span className="text-[#e2e8f0]">{emergencyDuty.subtitle}</span>
+            {emergencyDuty.rewardRs > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-600/35 text-emerald-200 font-semibold">
+                +₹{emergencyDuty.rewardRs}
+              </span>
+            )}
+          </div>
+        )}
+
+        {rtoSnapshot?.activeTrackTest?.active && (
+          <div
+            className="inline-flex flex-wrap items-center gap-2.5 px-3.5 py-2 rounded-lg border border-[#22c55e]/70 text-xs shadow-lg shadow-black/60 pointer-events-auto"
+            style={{ backgroundColor: 'rgba(10, 32, 22, 0.94)' }}
+          >
+            <span className="h-2 w-2 rounded-full bg-[#4ade80] animate-pulse shrink-0" />
+            <span className="font-bold text-[#dcfce7]">
+              TN-38 RTO Test ({rtoSnapshot.activeTrackTest.category}) · Checkpoint{' '}
+              {rtoSnapshot.activeTrackTest.checkpointIdx + 1}/{rtoSnapshot.activeTrackTest.totalCheckpoints}
+            </span>
+            <span className="text-[#86efac]">
+              Next: {rtoSnapshot.activeTrackTest.checkpointLabel} · Cones Hit: {rtoSnapshot.activeTrackTest.coneHits}/3
+            </span>
+          </div>
+        )}
 
         {jailStatus?.isJailed && (
           <div
@@ -991,11 +1070,27 @@ export const GameHud: React.FC<GameHudProps> = ({
             <div className="leading-tight">
               <div className="text-xs font-semibold text-[#f8ecd9]">{drivingState.vehicleLabel}</div>
               <div className="text-[10px] text-[#cbb394]">
+                {typeof drivingState.fuelPct === 'number'
+                  ? `Fuel ${drivingState.fuelPct}% · Body ${drivingState.conditionPct ?? 100}% · `
+                  : ''}
                 W/S Drive · A/D Steer · Space Brake · O Doors · X Horn
               </div>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
+            {drivingState.canToggleDuty && onToggleEmergencyDuty && (
+              <button
+                type="button"
+                onClick={onToggleEmergencyDuty}
+                className={`px-2.5 py-1.5 rounded border text-xs font-bold cursor-pointer ${
+                  drivingState.dutyActive
+                    ? 'bg-[#dc2626] hover:bg-[#ef4444] border-[#fca5a5] text-white'
+                    : 'bg-[#1d3557] hover:bg-[#274978] border-[#60a5fa]/50 text-[#dbeafe]'
+                }`}
+              >
+                {drivingState.dutyActive ? 'End Duty [T]' : 'Start Duty [T]'}
+              </button>
+            )}
             {onToggleVehicleDoors && (
               <button
                 type="button"
@@ -1043,6 +1138,17 @@ export const GameHud: React.FC<GameHudProps> = ({
           onSetWaypoint={onSetWaypoint}
           onClearWaypoint={onClearWaypoint}
           isTouchControlsActive={isTouchControlsActive}
+          radarBlips={radarBlips}
+          dutyCallout={
+            emergencyDuty?.dutyActive && emergencyDuty.phase && emergencyDuty.dutyKind
+              ? {
+                  x: emergencyDuty.targetX,
+                  z: emergencyDuty.targetZ,
+                  label: emergencyDuty.title,
+                  kind: emergencyDuty.dutyKind,
+                }
+              : null
+          }
         />
       )}
 

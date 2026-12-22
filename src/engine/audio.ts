@@ -281,6 +281,26 @@ export class SoundEngine {
     });
   }
 
+  public playUpiSoundbox(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [880, 1174.66, 1567.98];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.085);
+      g.gain.setValueAtTime(0.0001, now + i * 0.085);
+      g.gain.exponentialRampToValueAtTime(0.085, now + i * 0.085 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.085 + 0.18);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now + i * 0.085);
+      osc.stop(now + i * 0.085 + 0.2);
+    });
+  }
+
   public playWoodTap(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

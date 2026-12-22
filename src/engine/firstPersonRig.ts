@@ -48,6 +48,8 @@ export class FirstPersonRig {
   private punchTimer = 0;
   private punchDuration = 0.34;
   private punchHand: 'left' | 'right' = 'right';
+  private punchIsHeavy = false;
+  private blocking = false;
   private combatGuardTimer = 0;
   private readonly dropletSeeds = new Float32Array(10);
 
@@ -226,12 +228,24 @@ export class FirstPersonRig {
     this.actionPulseTimer = 0.24;
   }
 
-  public triggerPunch(hand?: 'left' | 'right'): 'left' | 'right' {
+  public triggerPunch(hand?: 'left' | 'right', isHeavy = false): 'left' | 'right' {
     this.punchHand = hand ?? (this.punchHand === 'right' ? 'left' : 'right');
-    this.punchDuration = 0.34;
+    this.punchIsHeavy = isHeavy;
+    this.punchDuration = isHeavy ? 0.42 : 0.34;
     this.punchTimer = this.punchDuration;
     this.combatGuardTimer = 2.6;
     return this.punchHand;
+  }
+
+  public setBlocking(active: boolean): void {
+    this.blocking = active;
+    if (active) {
+      this.combatGuardTimer = Math.max(this.combatGuardTimer, 0.35);
+    }
+  }
+
+  public isBlocking(): boolean {
+    return this.blocking;
   }
 
   public isPunching(): boolean {
@@ -290,10 +304,14 @@ export class FirstPersonRig {
     );
 
     // Update First-Person Punch & Guard Fists when empty-handed
-    const showFists = u.isPlaying && !u.holdingItem && (this.punchTimer > 0 || this.combatGuardTimer > 0);
+    const showFists =
+      u.isPlaying &&
+      !u.holdingItem &&
+      (this.blocking || this.punchTimer > 0 || this.combatGuardTimer > 0);
     if (showFists) {
       u.camera.updateMatrixWorld();
-      const guardFade = this.punchTimer > 0 ? 1 : Math.min(1, this.combatGuardTimer / 0.45);
+      const guardFade =
+        this.blocking || this.punchTimer > 0 ? 1 : Math.min(1, this.combatGuardTimer / 0.45);
       const jumpLift = THREE.MathUtils.clamp((u.verticalVelY ?? 0) * 0.012, -0.05, 0.07);
       const pProg = this.punchTimer > 0 ? 1 - this.punchTimer / this.punchDuration : 0;
       const strikeCurve =
@@ -301,6 +319,8 @@ export class FirstPersonRig {
           ? Math.sin((pProg / 0.38) * (Math.PI / 2))
           : Math.cos(((pProg - 0.38) / 0.62) * (Math.PI / 2));
       const guardBob = Math.sin(u.tSec * 6.5) * 0.008;
+      const blockRaiseY = this.blocking ? 0.1 : 0;
+      const blockInwardX = this.blocking ? 0.08 : 0;
 
       for (const side of [-1, 1] as const) {
         const isStriking =
@@ -308,22 +328,23 @@ export class FirstPersonRig {
         const root = side === -1 ? this.leftFistRoot : this.rightFistRoot;
         root.visible = true;
 
-        const thrust = isStriking ? strikeCurve * 0.42 : 0;
-        const inward = isStriking ? -side * strikeCurve * 0.14 : 0;
-        const lift = isStriking ? strikeCurve * 0.08 : 0;
+        const thrustMax = this.punchIsHeavy ? 0.52 : 0.42;
+        const thrust = isStriking ? strikeCurve * thrustMax : 0;
+        const inward = isStriking ? -side * strikeCurve * (this.punchIsHeavy ? 0.2 : 0.14) : 0;
+        const lift = isStriking ? strikeCurve * (this.punchIsHeavy ? 0.14 : 0.08) : 0;
         const drop = (1 - guardFade) * -0.22;
 
         _localOffset.set(
-          side * 0.24 + inward + u.swayX * 0.7,
-          -0.2 + drop + guardBob * side + lift + jumpLift + u.swayY * 0.7,
+          side * 0.24 - side * blockInwardX + inward + u.swayX * 0.7,
+          -0.2 + drop + blockRaiseY + guardBob * side + lift + jumpLift + u.swayY * 0.7,
           -0.42 - thrust,
         );
         _targetWorld.copy(_localOffset).applyMatrix4(u.camera.matrixWorld);
 
         _actionEuler.set(
-          isStriking ? 0.28 * strikeCurve : 0.12,
-          isStriking ? -side * 0.35 * strikeCurve : side * 0.18,
-          isStriking ? side * 0.42 * strikeCurve : side * -0.15,
+          isStriking ? 0.28 * strikeCurve : this.blocking ? 0.34 : 0.12,
+          isStriking ? -side * 0.35 * strikeCurve : side * (this.blocking ? 0.36 : 0.18),
+          isStriking ? side * 0.42 * strikeCurve : side * (this.blocking ? -0.45 : -0.15),
           'YXZ',
         );
         _actionQuat.setFromEuler(_actionEuler);

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { sampleCityGroundElevation } from '../core/cityMapLayout';
 import type {
   AdmittedPatientRecord,
+  CombatantNpcState,
   HospitalStaffNpc,
   PoliceOfficerSnapshot,
 } from '../core/policeAndMedical';
@@ -38,6 +39,15 @@ interface StaffVisual {
   rig: ArticulatedHumanInstance;
 }
 
+interface RowdyVisual {
+  id: string;
+  root: THREE.Group;
+  rig: ArticulatedHumanInstance;
+  hpSprite: THREE.Sprite;
+  proxyMesh: THREE.Mesh;
+  lastSig: string;
+}
+
 export class PoliceAndHospitalVisuals {
   public readonly group = new THREE.Group();
   public readonly interactProxies: THREE.Mesh[] = [];
@@ -45,6 +55,7 @@ export class PoliceAndHospitalVisuals {
   private readonly officers = new Map<string, OfficerVisual>();
   private readonly patients = new Map<string, PatientVisual>();
   private readonly staff = new Map<string, StaffVisual>();
+  private readonly rowdies = new Map<string, RowdyVisual>();
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
   private readonly disposableMats: THREE.Material[] = [];
   private readonly disposableTexs: THREE.Texture[] = [];
@@ -121,6 +132,7 @@ export class PoliceAndHospitalVisuals {
     playerX: number,
     playerZ: number,
     qualityProfile: QualityProfile,
+    rowdyCombatants: readonly CombatantNpcState[] = [],
   ): void {
     this.interactProxies.length = 0;
 
@@ -308,6 +320,88 @@ export class PoliceAndHospitalVisuals {
       if (!activeBeds.has(bedId)) {
         this.group.remove(vis.root);
         this.patients.delete(bedId);
+      }
+    }
+
+    // 4. Sync Standalone Rowdy / Troublemaker Combatants
+    const activeRowdies = new Set<string>();
+    for (const c of rowdyCombatants) {
+      if (!c.isRowdy || c.state === 'loaded_in_ambulance') continue;
+      activeRowdies.add(c.id);
+      let vis = this.rowdies.get(c.id);
+      if (!vis) {
+        const root = new THREE.Group();
+        const rig = createArticulatedHuman({
+          targetHeight: 1.72,
+          shirtColor: c.shirtColor,
+          pantsColor: 0x222630,
+          skinColor: c.skinTone,
+          accessory: 'none',
+          seed: c.seed,
+        });
+        root.add(rig.root);
+
+        const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
+        shadow.rotation.x = -Math.PI / 2;
+        shadow.position.y = 0.018;
+        root.add(shadow);
+
+        const lbl = this.createLabelSprite(1.3, 0.34);
+        lbl.sprite.position.set(0, 2.15, 0);
+        lbl.sprite.userData = { canvas: lbl.canvas, tex: lbl.tex };
+        root.add(lbl.sprite);
+
+        const proxyMesh = new THREE.Mesh(this.proxyGeo, this.proxyMat);
+        proxyMesh.position.y = 0.9;
+        proxyMesh.userData.interactKey = `rowdy:${c.id}`;
+        proxyMesh.userData.combatantId = c.id;
+        root.add(proxyMesh);
+
+        this.group.add(root);
+        vis = { id: c.id, root, rig, hpSprite: lbl.sprite, proxyMesh, lastSig: '' };
+        this.rowdies.set(c.id, vis);
+      }
+
+      const dist = Math.hypot(c.x - playerX, c.z - playerZ);
+      vis.root.visible = dist < qualityProfile.viewDistance + 8;
+      if (!vis.root.visible) continue;
+
+      vis.root.position.set(c.x, sampleCityGroundElevation(c.x, c.z), c.z);
+      vis.root.rotation.y = c.yaw;
+      animateArticulatedHuman(vis.rig, {
+        isMoving: c.speed > 0.08,
+        walkCycle: c.walkCycle,
+        tSec,
+        animAction: c.anim,
+        seed: c.seed,
+      });
+
+      const sig = `${Math.round(c.hp)}|${c.state}`;
+      if (sig !== vis.lastSig) {
+        vis.lastSig = sig;
+        const { canvas, tex } = vis.hpSprite.userData as {
+          canvas: HTMLCanvasElement;
+          tex: THREE.CanvasTexture;
+        };
+        this.drawBadge(
+          canvas,
+          tex,
+          `ROWDY: ${c.name}`,
+          c.state === 'injured' ? 'Knocked Out' : `HP ${Math.max(0, Math.round(c.hp))}/${c.maxHp} · [K] Dial 100`,
+          c.state !== 'injured',
+        );
+      }
+      vis.hpSprite.visible = dist < 24;
+      vis.proxyMesh.visible = c.state !== 'injured';
+      if (dist < 14 && vis.proxyMesh.visible) {
+        this.interactProxies.push(vis.proxyMesh);
+      }
+    }
+
+    for (const [id, vis] of this.rowdies.entries()) {
+      if (!activeRowdies.has(id)) {
+        this.group.remove(vis.root);
+        this.rowdies.delete(id);
       }
     }
   }

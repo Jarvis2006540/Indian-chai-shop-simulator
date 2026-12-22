@@ -1,10 +1,23 @@
 import {
+  getAtmBoothColliders,
   getHospitalColliders,
+  getPetrolBunkColliders,
   getPoliceStationColliders,
   HOSPITAL_REPLACED_BLOCK_IDS,
   INDIAN_HOSPITALS,
+  INDIAN_PETROL_BUNK,
   INDIAN_POLICE_STATION,
 } from './civicFacilities';
+import {
+  buildMultiFloorLandmarkColliders,
+  sampleLandmarkElevation,
+} from './campusInteriorsSpec';
+import { getRtoOfficeColliders, INDIAN_RTO_OFFICE } from './rtoLicensing';
+import {
+  getTheatreColliders,
+  sampleTheatreElevation,
+  SHANTHI_THEATRE_SPEC,
+} from './theatreSystem';
 import type { DistrictId } from './cityWorld';
 import { sampleLivingHouseElevation } from './livingHouses';
 import type { AabbCollider, WorldWalkBounds } from './playerController';
@@ -330,7 +343,7 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     centerZ: 74,
     width: 22,
     depth: 14,
-    floors: 3,
+    floors: 4,
     floorHeight: 3.6,
     facingYaw: Math.PI,
     primaryHex: 0xd9e1d8,
@@ -348,7 +361,7 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     width: 24,
     depth: 16,
     floors: 4,
-    floorHeight: 3.4,
+    floorHeight: 3.6,
     facingYaw: Math.PI,
     primaryHex: 0xe3dac8,
     accentHex: 0x9b4528,
@@ -364,8 +377,8 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     centerZ: 138,
     width: 24,
     depth: 16,
-    floors: 3,
-    floorHeight: 3.5,
+    floors: 4,
+    floorHeight: 3.6,
     facingYaw: Math.PI,
     primaryHex: 0xd8e0e6,
     accentHex: 0x2f5a78,
@@ -382,7 +395,7 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     width: 26,
     depth: 16,
     floors: 4,
-    floorHeight: 3.3,
+    floorHeight: 3.6,
     facingYaw: Math.PI,
     primaryHex: 0xd6dee2,
     accentHex: 0x3b6878,
@@ -398,7 +411,7 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     centerZ: -14,
     width: 22,
     depth: 16,
-    floors: 6,
+    floors: 5,
     floorHeight: 3.6,
     facingYaw: 0,
     primaryHex: 0xc8d9ea,
@@ -415,7 +428,7 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     centerZ: -78,
     width: 22,
     depth: 14,
-    floors: 4,
+    floors: 5,
     floorHeight: 3.6,
     facingYaw: -Math.PI / 2,
     primaryHex: 0xe6edf4,
@@ -449,7 +462,7 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     centerZ: -70,
     width: 20,
     depth: 20,
-    floors: 6,
+    floors: 5,
     floorHeight: 3.6,
     facingYaw: -Math.PI / 2,
     primaryHex: 0xd8e3ec,
@@ -494,6 +507,8 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
 export const LANDMARK_REPLACED_BLOCK_IDS = new Set<string>([
   ...CAMPUS_AND_OFFICE_LANDMARKS.map((l) => l.blockId),
   ...HOSPITAL_REPLACED_BLOCK_IDS,
+  INDIAN_RTO_OFFICE.replacesBlockId,
+  SHANTHI_THEATRE_SPEC.replacesBlockId,
 ]);
 
 export interface DistrictBusStopSpec {
@@ -630,6 +645,38 @@ export function sampleCityGroundElevation(
     return 0.04;
   }
 
+  // 5b. Kovai Fuels Petrol Bunk Forecourt
+  if (
+    Math.abs(x - INDIAN_PETROL_BUNK.centerX) <= INDIAN_PETROL_BUNK.width * 0.5 &&
+    Math.abs(z - INDIAN_PETROL_BUNK.centerZ) <= INDIAN_PETROL_BUNK.depth * 0.5
+  ) {
+    return 0.04;
+  }
+
+  // 5c. TN-38 RTO Office Interior Floor (0.08m) & Outdoor Driving Test Pad (0.02m)
+  {
+    const rto = INDIAN_RTO_OFFICE;
+    if (
+      Math.abs(x - rto.centerX) <= rto.width * 0.5 &&
+      Math.abs(z - rto.centerZ) <= rto.depth * 0.5
+    ) {
+      return 0.08;
+    }
+    const tt = rto.testTrack;
+    if (
+      Math.abs(x - tt.centerX) <= tt.width * 0.5 &&
+      Math.abs(z - tt.centerZ) <= tt.depth * 0.5
+    ) {
+      return 0.02;
+    }
+  }
+
+  // 5d. Shanthi Cinemas 3-Tier Theatre (Stalls, Sloped Circle, Balcony & Lobby)
+  const theatreElev = sampleTheatreElevation(x, z, _currentGroundY);
+  if (theatreElev !== null) {
+    return theatreElev;
+  }
+
   // 6. Arched Canal Bridges
   const bridgeY = sampleBridgeHeight(x, z);
   if (bridgeY !== null) {
@@ -641,28 +688,35 @@ export function sampleCityGroundElevation(
   if (houseY !== null) {
     return houseY;
   }
-  if (
-    Math.abs(x - INDIAN_POLICE_STATION.centerX) <= INDIAN_POLICE_STATION.width * 0.5 &&
-    Math.abs(z - INDIAN_POLICE_STATION.centerZ) <= INDIAN_POLICE_STATION.depth * 0.5
-  ) {
-    return 0.08;
+  {
+    const ps = INDIAN_POLICE_STATION;
+    const cosY = Math.cos(ps.facingYaw);
+    const sinY = Math.sin(ps.facingYaw);
+    const dx = x - ps.centerX;
+    const dz = z - ps.centerZ;
+    const lx = dx * cosY - dz * sinY;
+    const lz = dx * sinY + dz * cosY;
+    if (Math.abs(lx) <= ps.width * 0.5 && Math.abs(lz) <= ps.depth * 0.5) {
+      return 0.08;
+    }
   }
   for (let i = 0; i < INDIAN_HOSPITALS.length; i++) {
     const h = INDIAN_HOSPITALS[i];
-    if (Math.abs(x - h.centerX) <= h.width * 0.5 && Math.abs(z - h.centerZ) <= h.depth * 0.5) {
+    const cosY = Math.cos(h.facingYaw);
+    const sinY = Math.sin(h.facingYaw);
+    const dx = x - h.centerX;
+    const dz = z - h.centerZ;
+    const lx = dx * cosY - dz * sinY;
+    const lz = dx * sinY + dz * cosY;
+    if (Math.abs(lx) <= h.width * 0.5 && Math.abs(lz) <= h.depth * 0.5) {
       return 0.08;
     }
   }
   for (let i = 0; i < CAMPUS_AND_OFFICE_LANDMARKS.length; i++) {
     const lm = CAMPUS_AND_OFFICE_LANDMARKS[i];
-    const cosY = Math.cos(lm.facingYaw);
-    const sinY = Math.sin(lm.facingYaw);
-    const dx = x - lm.centerX;
-    const dz = z - lm.centerZ;
-    const lx = dx * cosY - dz * sinY;
-    const lz = dx * sinY + dz * cosY;
-    if (Math.abs(lx) <= lm.width * 0.5 && Math.abs(lz) <= lm.depth * 0.5) {
-      return 0.08;
+    const lmElev = sampleLandmarkElevation(lm, x, z, _currentGroundY);
+    if (lmElev !== null) {
+      return lmElev;
     }
   }
 
@@ -678,55 +732,7 @@ export function sampleCityGroundElevation(
 }
 
 export function getLandmarkColliders(lm: CampusLandmarkSpec): AabbCollider[] {
-  const hw = lm.width * 0.5;
-  const hd = lm.depth * 0.5;
-  const doorHalf = 1.6;
-  const cosY = Math.cos(lm.facingYaw);
-  const sinY = Math.sin(lm.facingYaw);
-
-  const toWorldBox = (lx1: number, lx2: number, lz1: number, lz2: number): AabbCollider => {
-    const cx = (lx1 + lx2) * 0.5;
-    const cz = (lz1 + lz2) * 0.5;
-    const wx = lm.centerX + cx * cosY + cz * sinY;
-    const wz = lm.centerZ - cx * sinY + cz * cosY;
-    const wHalf = Math.abs(lx2 - lx1) * 0.5;
-    const dHalf = Math.abs(lz2 - lz1) * 0.5;
-    const rCos = Math.abs(cosY);
-    const rSin = Math.abs(sinY);
-    const rw = wHalf * rCos + dHalf * rSin;
-    const rd = wHalf * rSin + dHalf * rCos;
-    return { minX: wx - rw, maxX: wx + rw, minZ: wz - rd, maxZ: wz + rd };
-  };
-
-  const cols: AabbCollider[] = [
-    // Back wall, left wall, right wall
-    toWorldBox(-hw, hw, -hd, -hd + 0.35),
-    toWorldBox(-hw, -hw + 0.35, -hd, hd),
-    toWorldBox(hw - 0.35, hw, -hd, hd),
-    // Front wall left & right leaving 3.2m wide center doorway open
-    toWorldBox(-hw, -doorHalf, hd - 0.35, hd),
-    toWorldBox(doorHalf, hw, hd - 0.35, hd),
-    // Upper floors overhang collider (above 3.4m floor ceiling never blocks ground walking)
-    { ...toWorldBox(-hw, hw, -hd, hd), minY: 3.6, maxY: 30 },
-  ];
-
-  if (lm.kind === 'college') {
-    // Central podium & 2 flanking lecture hall desk clusters with wide aisles
-    cols.push(toWorldBox(-2.2, 2.2, -hd + 1.2, -hd + 2.3));
-    cols.push(toWorldBox(-hw + 2.0, -2.4, -1.6, 2.2));
-    cols.push(toWorldBox(2.4, hw - 2.0, -1.6, 2.2));
-  } else if (lm.kind === 'it_office') {
-    // Reception security desk off-center + twin rows of modular workstation pods
-    cols.push(toWorldBox(-hw + 1.6, -2.8, hd - 3.6, hd - 2.4));
-    cols.push(toWorldBox(-hw + 2.2, -2.4, -2.6, 0.8));
-    cols.push(toWorldBox(2.4, hw - 2.2, -2.6, 0.8));
-  } else {
-    // Mall retail counters on sides leaving central promenade open
-    cols.push(toWorldBox(-hw + 1.2, -3.2, -2.5, 2.5));
-    cols.push(toWorldBox(3.2, hw - 1.2, -2.5, 2.5));
-  }
-
-  return cols;
+  return buildMultiFloorLandmarkColliders(lm);
 }
 
 export class CitySpatialIndex {
@@ -752,6 +758,12 @@ export class CitySpatialIndex {
     for (const h of INDIAN_HOSPITALS) {
       this.buildingColliders.push(...getHospitalColliders(h));
     }
+    this.buildingColliders.push(
+      ...getPetrolBunkColliders(),
+      ...getAtmBoothColliders(),
+      ...getRtoOfficeColliders(),
+      ...getTheatreColliders(),
+    );
   }
 
   public getBuildingColliders(): readonly AabbCollider[] {

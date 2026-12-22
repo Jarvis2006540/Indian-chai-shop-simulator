@@ -33,7 +33,9 @@ export class CityMapLayer {
   public readonly colliders: AabbCollider[] = [];
   public readonly streetLampPositions: { x: number; y: number; z: number }[] = [];
   public readonly branchInteractProxies: THREE.Mesh[] = [];
+  public readonly busStopProxies: THREE.Mesh[] = [];
   public readonly landmarkDoorProxies: THREE.Mesh[] = [];
+  public readonly liftProxies: THREE.Mesh[] = [];
 
   private readonly openWorldCity: OpenWorldCityVisuals;
   private readonly canalWater: CanalWaterSystem;
@@ -69,7 +71,9 @@ export class CityMapLayer {
     );
     this.streetLampPositions.push(...this.openWorldCity.streetLampPositions);
     this.branchInteractProxies.push(...this.cityBuildings.branchInteractProxies);
+    this.busStopProxies.push(...this.cityBuildings.busStopProxies);
     this.landmarkDoorProxies.push(...this.cityBuildings.landmarkDoorProxies);
+    this.liftProxies.push(...this.cityBuildings.liftProxies);
 
     if (onLoaded) {
       queueMicrotask(() => onLoaded(this.colliders));

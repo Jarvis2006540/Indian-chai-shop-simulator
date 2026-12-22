@@ -32,8 +32,17 @@ import {
   resolveCircleVsVehicleObb,
   VEHICLE_SPECS,
 } from '../core/vehicles';
-import { DISTRICT_KIOSK_SPOTS } from '../core/cityMapLayout';
+import {
+  CAMPUS_AND_OFFICE_LANDMARKS,
+  DISTRICT_BUS_STOPS,
+  DISTRICT_KIOSK_SPOTS,
+} from '../core/cityMapLayout';
+import { getCampusFloorY, LIFT_LOCAL_POS } from '../core/campusInteriorsSpec';
 import type { DistrictId } from '../core/cityWorld';
+import {
+  EmergencyMissionSystem,
+  type EmergencyMissionHudState,
+} from '../core/emergencyMissions';
 import {
   computeAtmosphericSkyParams,
   computeBoilingAudioParams,
@@ -75,25 +84,39 @@ import { AmbientPedestrianVisuals } from './ambientPedestrianBuilder';
 import { applyShadowCasterBudget } from './meshBatcher';
 import { CivicFacilitiesVisuals } from './civicFacilitiesBuilder';
 import { PoliceAndHospitalVisuals } from './policeAndHospitalVisuals';
+import { IndianTheatreVisuals } from './theatreBuilder';
+import { RtoLicensingSystem, type RtoSnapshot } from '../core/rtoLicensing';
+import { TheatreBookingSystem, type SeatTierId, type TheatreSnapshot } from '../core/theatreSystem';
 import {
   PoliceAndMedicalSystem,
   type JailStatusSnapshot,
   type PoliceEncounterSnapshot,
+  type RadarBlipSnapshot,
 } from '../core/policeAndMedical';
 import {
   resolveGlobalNpcSeparation,
   resolvePlayerVsNpcs,
   type SeparableNpcBody,
 } from '../core/npcSeparation';
-import { INDIAN_HOSPITALS, INDIAN_POLICE_STATION } from '../core/civicFacilities';
+import {
+  ATM_KIOSKS,
+  INDIAN_HOSPITALS,
+  INDIAN_PETROL_BUNK,
+  INDIAN_POLICE_STATION,
+} from '../core/civicFacilities';
 
 export interface DrivingHudState {
   active: boolean;
   vehicleLabel: string;
+  vehicleKind?: import('../core/vehicles').VehicleKind;
   plateNumber?: string;
   speedKmh: number;
   firstPersonCamera: boolean;
   doorsOpen: boolean;
+  fuelPct?: number;
+  conditionPct?: number;
+  canToggleDuty?: boolean;
+  dutyActive?: boolean;
 }
 
 export interface BuildPreviewHudState {
@@ -127,6 +150,16 @@ export interface EngineCallbacks {
   onJailStatusChange?: (jail: JailStatusSnapshot) => void;
   onPlayerHealthChange?: (hp: number, damaged?: boolean) => void;
   onOpenHospitalModal?: (hospitalId: string) => void;
+  onOpenAtmModal?: (atmId: string) => void;
+  onOpenBusModal?: (stopId: string) => void;
+  onOpenLiftModal?: (info: { landmarkId: string; floor: number }) => void;
+  onRadarUpdate?: (blips: RadarBlipSnapshot[]) => void;
+  onEmergencyDutyChange?: (hud: EmergencyMissionHudState | null) => void;
+  onFestivalChange?: (fest: { isFestival: boolean; name: string }) => void;
+  onOpenRtoModal?: (snap: RtoSnapshot) => void;
+  onRtoStateChange?: (snap: RtoSnapshot) => void;
+  onOpenTheatreModal?: (snap: TheatreSnapshot) => void;
+  onTheatreStateChange?: (snap: TheatreSnapshot) => void;
   onInteractStation: (stationId: StationId) => void;
   onTogglePause: () => void;
   onToggleRecipeBook: () => void;
@@ -259,8 +292,12 @@ export class ChaiShopEngine {
   private readonly coimbatoreWorldLayer: CoimbatoreWorldLayer;
   private readonly coimbatoreCitizenCrowd: CoimbatoreCitizenCrowd;
   private readonly policeAndMedical: PoliceAndMedicalSystem;
+  private readonly emergencyMissions: EmergencyMissionSystem;
   private readonly civicFacilities: CivicFacilitiesVisuals;
   private readonly policeHospitalVisuals: PoliceAndHospitalVisuals;
+  private readonly rtoSystem: RtoLicensingSystem;
+  private readonly theatreSystem: TheatreBookingSystem;
+  private readonly theatreVisuals: IndianTheatreVisuals;
 
   // Driving camera & focus tracking
   private focusedVehicleId: string | null = null;
@@ -274,6 +311,13 @@ export class ChaiShopEngine {
   private focusedHospitalReceptionId: string | null = null;
   private focusedHospitalBedId: string | null = null;
   private focusedPoliceDesk = false;
+  private focusedPetrolPump = false;
+  private focusedAtmId: string | null = null;
+  private focusedBusStopId: string | null = null;
+  private focusedLiftInfo: { landmarkId: string; floor: number } | null = null;
+  private focusedRtoCounter = false;
+  private focusedTheatreDoor = false;
+  private focusedTheatreTicket = false;
   private focusedFightTarget: {
     id: string;
     name: string;
@@ -291,6 +335,12 @@ export class ChaiShopEngine {
   private lastHealthReported = 100;
   private lastJailSig = '';
   private sirenAudioCooldown = 0;
+  private radarUiCooldown = 0;
+  private lastFestivalSig = '';
+  private lastDutySig = '';
+  private lastRtoSig = '';
+  private readonly dutyBeaconGroup = new THREE.Group();
+  private dutyBeaconMat: THREE.MeshBasicMaterial | null = null;
   private readonly waypointBeaconGroup = new THREE.Group();
   private waypointBeaconRing: THREE.Mesh | null = null;
   private waypointBeaconMat: THREE.MeshBasicMaterial | null = null;
@@ -649,7 +699,26 @@ export class ChaiShopEngine {
     );
     this.policeAndMedical = new PoliceAndMedicalSystem(this.gameManager);
     this.policeAndMedical.setSpatialIndex(this.cityMapLayer.spatialIndex);
+    this.emergencyMissions = new EmergencyMissionSystem(this.gameManager);
+    {
+      const dBeamMat = new THREE.MeshBasicMaterial({
+        color: 0xff3b3b,
+        transparent: true,
+        opacity: 0.28,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      this.dutyBeaconMat = dBeamMat;
+      const dBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.35, 36, 14, 1, true), dBeamMat);
+      dBeam.position.y = 18;
+      this.dutyBeaconGroup.add(dBeam);
+      this.dutyBeaconGroup.visible = false;
+      this.scene.add(this.dutyBeaconGroup);
+    }
     this.civicFacilities = new CivicFacilitiesVisuals(this.world.root, this.textures, isLowPower);
+    this.rtoSystem = new RtoLicensingSystem(this.gameManager);
+    this.theatreSystem = new TheatreBookingSystem(this.gameManager);
+    this.theatreVisuals = new IndianTheatreVisuals(this.world.root, isLowPower);
     this.policeHospitalVisuals = new PoliceAndHospitalVisuals(
       this.world.root,
       this.textures.contactShadowAlpha,
@@ -1208,16 +1277,36 @@ export class ChaiShopEngine {
     if (this.punchCooldown > 0) return;
     if (this.interaction.getHeldItem()) return;
 
+    this.firstPersonRig.setBlocking(false);
+    this.policeAndMedical.setPlayerBlocking(false);
     this.punchCooldown = 0.36;
-    this.firstPersonRig.triggerPunch();
     this.sound.playPunchWhoosh();
 
-    // Pick targeted NPC or closest pedestrian/citizen directly in front within 2.25m
+    // Pick targeted NPC or closest pedestrian/citizen/rowdy directly in front within 2.35m
     let target = this.focusedFightTarget;
     if (!target) {
       const fwdX = -Math.sin(this.playerYaw);
       const fwdZ = -Math.cos(this.playerYaw);
-      let bestDist = 2.25;
+      let bestDist = 2.35;
+      for (const comp of this.policeAndMedical.getAllCombatants()) {
+        if (!comp.isRowdy || comp.state === 'injured' || comp.state === 'loaded_in_ambulance') continue;
+        const dx = comp.x - this.playerPos.x;
+        const dz = comp.z - this.playerPos.z;
+        const d = Math.hypot(dx, dz);
+        if (d < bestDist && d > 0.05 && (dx / d) * fwdX + (dz / d) * fwdZ > 0.35) {
+          bestDist = d;
+          target = {
+            id: comp.id,
+            name: comp.name,
+            source: comp.source,
+            x: comp.x,
+            z: comp.z,
+            shirtColor: comp.shirtColor,
+            skinTone: comp.skinTone,
+            seed: comp.seed,
+          };
+        }
+      }
       for (const a of this.ambientPedestrianSystem.getRawAgents()) {
         if (a.state === 'injured') continue;
         const dx = a.x - this.playerPos.x;
@@ -1259,7 +1348,10 @@ export class ChaiShopEngine {
       }
     }
 
-    if (!target) return;
+    if (!target) {
+      this.firstPersonRig.triggerPunch();
+      return;
+    }
 
     const hitRes = this.policeAndMedical.registerPlayerPunch({
       targetId: target.id,
@@ -1272,11 +1364,12 @@ export class ChaiShopEngine {
       shirtColor: target.shirtColor,
       skinTone: target.skinTone,
       seed: target.seed,
-      damage: 25,
       vehicles: this.vehicleSystem,
     });
 
-    if (target.source === 'ambient') {
+    this.firstPersonRig.triggerPunch(undefined, hitRes.isHeavy);
+
+    if (target.source === 'ambient' && !target.id.startsWith('rowdy_')) {
       const ag = this.ambientPedestrianSystem.getAgentById(target.id);
       if (ag) {
         ag.state = hitRes.knockedDown ? 'injured' : 'hit_react';
@@ -1284,13 +1377,24 @@ export class ChaiShopEngine {
     }
 
     this.sound.playPunchHit();
-    this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.16);
+    this.cameraTrauma = Math.min(1, this.cameraTrauma + (hitRes.isHeavy ? 0.28 : 0.16));
     this.ambientPedestrianSystem.triggerFleeAt(target.x, target.z, 10);
 
-    if (hitRes.knockedDown) {
+    if (hitRes.rewardRs > 0) {
+      this.sound.playCoinClink();
+      this.gameManager.events.publish('notification', {
+        message: `Rowdy ${target.name} knocked out! +₹${hitRes.rewardRs} & +4 Reputation!`,
+        tone: 'success',
+      });
+    } else if (hitRes.knockedDown) {
       this.gameManager.events.publish('notification', {
         message: `${target.name} knocked out! 108 Ambulance & Police alerted!`,
         tone: 'warning',
+      });
+    } else if (hitRes.isHeavy) {
+      this.gameManager.events.publish('notification', {
+        message: `3-Hit Heavy Hook landed on ${target.name}!`,
+        tone: 'info',
       });
     } else if (hitRes.startedFight) {
       this.gameManager.events.publish('notification', {
@@ -1341,6 +1445,94 @@ export class ChaiShopEngine {
     }
   }
 
+  public toggleEmergencyDuty(): { ok: boolean; active: boolean; message: string } {
+    const activeVeh = this.vehicleSystem.getActiveVehicle();
+    const res = this.emergencyMissions.toggleDuty(
+      activeVeh?.kind ?? null,
+      this.playerPos.x,
+      this.playerPos.z,
+    );
+    if (res.ok) {
+      this.sound.playSirenChirp();
+      this.lastDrivingSig = '__force__';
+      this.lastDutySig = '__force__';
+    } else {
+      this.sound.playInvalidAction();
+    }
+    this.gameManager.events.publish('notification', {
+      message: res.message,
+      tone: res.ok ? 'info' : 'warning',
+    });
+    return res;
+  }
+
+  public callPolice100(): { ok: boolean; message: string } {
+    const res = this.policeAndMedical.callDial100(this.playerPos.x, this.playerPos.z);
+    if (res.ok) {
+      this.sound.playPoliceWhistle();
+      this.gameManager.events.publish('notification', { message: res.message, tone: 'success' });
+    } else {
+      this.sound.playInvalidAction();
+      this.gameManager.events.publish('notification', { message: res.message, tone: 'warning' });
+    }
+    return res;
+  }
+
+  public travelByBus(stopId: string): { ok: boolean; message: string } {
+    const target = DISTRICT_BUS_STOPS.find((s) => s.id === stopId);
+    if (!target) return { ok: false, message: 'Bus stop not found.' };
+    const fare = 15;
+    if (!this.gameManager.economy.canAfford(fare)) {
+      this.sound.playInvalidAction();
+      return { ok: false, message: `Need ₹${fare} cash for Kovai Town Bus ticket.` };
+    }
+    const clock = this.gameManager.time.getSnapshot();
+    this.gameManager.economy.debit(
+      fare,
+      `Kovai Town Bus -> ${target.label}`,
+      clock.day,
+      clock.formattedTime,
+      'Other',
+    );
+    const destY = getOpenWorldElevationAt(target.x, target.z + 1.35, (wx, wz) =>
+      this.cityMapLayer.spatialIndex.sampleGroundY(wx, wz),
+    );
+    this.playerGroundY = destY;
+    this.playerPos.set(target.x, EYE_HEIGHT + destY, target.z + 1.35);
+    this.playerYaw = target.yaw;
+    this.targetYaw = target.yaw;
+    this.gameManager.time.skipMinutes(10);
+    this.sound.playDoorSwing(true);
+    this.sound.playCoinClink();
+    const msg = `Arrived at ${target.label} via Kovai Town Bus (-₹${fare})`;
+    this.gameManager.events.publish('notification', { message: msg, tone: 'success' });
+    return { ok: true, message: msg };
+  }
+
+  public rideLandmarkLift(landmarkId: string, floorNumber: number): { ok: boolean; message: string } {
+    const lm = CAMPUS_AND_OFFICE_LANDMARKS.find((l) => l.id === landmarkId);
+    if (!lm) return { ok: false, message: 'Building not found.' };
+    const clampedFloor = Math.max(1, Math.min(lm.floors, Math.round(floorNumber)));
+    const targetY = getCampusFloorY(clampedFloor - 1);
+    const cosY = Math.cos(lm.facingYaw);
+    const sinY = Math.sin(lm.facingYaw);
+    const lx = LIFT_LOCAL_POS.x;
+    const lz = LIFT_LOCAL_POS.z + 1.15;
+    const wx = lm.centerX + lx * cosY + lz * sinY;
+    const wz = lm.centerZ - lx * sinY + lz * cosY;
+
+    this.playerGroundY = targetY;
+    this.playerPos.set(wx, EYE_HEIGHT + targetY, wz);
+    this.playerJumpOffsetY = 0;
+    this.playerVelY = 0;
+    this.playerIsGrounded = true;
+    this.sound.playBrassBell();
+    this.sound.playDoorSwing(true);
+    const msg = `${lm.title} · Arrived on Floor F${clampedFloor}`;
+    this.gameManager.events.publish('notification', { message: msg, tone: 'info' });
+    return { ok: true, message: msg };
+  }
+
   public treatAtHospital(hospitalId: string): { ok: boolean; message: string } {
     const res = this.policeAndMedical.treatPlayerAtHospital(hospitalId);
     if (res.ok) {
@@ -1352,6 +1544,92 @@ export class ChaiShopEngine {
       this.gameManager.events.publish('notification', { message: res.message, tone: 'warning' });
     }
     return res;
+  }
+
+  public submitRtoQuiz(answers: readonly number[]): { passed: boolean; score: number; message: string } {
+    const res = this.rtoSystem.submitLlrQuiz(answers);
+    if (res.passed) {
+      this.sound.playBrassBell();
+      this.sound.playCoinClink();
+    } else {
+      this.sound.playInvalidAction();
+    }
+    const snap = this.rtoSystem.getSnapshot();
+    this.callbacks.onRtoStateChange?.(snap);
+    this.gameManager.events.publish('notification', { message: res.message, tone: res.passed ? 'success' : 'warning' });
+    return res;
+  }
+
+  public startRtoTrackTest(category: 'MCWG' | 'LMV'): { ok: boolean; message: string } {
+    const res = this.rtoSystem.startTrackTest(category);
+    if (!res.ok) {
+      this.sound.playInvalidAction();
+      this.gameManager.events.publish('notification', { message: res.message, tone: 'warning' });
+      return res;
+    }
+    // Exit any current vehicle & move player into nearest suitable test vehicle at start line
+    if (this.vehicleSystem.isDriving()) {
+      this.vehicleSystem.exitVehicle();
+    }
+    const allV = this.vehicleSystem.getAllVehicles();
+    const pref =
+      category === 'MCWG'
+        ? allV.find((v) => !v.isTraffic && v.kind === 'tvs_xl100') ?? allV[0]
+        : allV.find((v) => !v.isTraffic && v.kind !== 'tvs_xl100') ?? allV[0];
+    if (pref) {
+      pref.x = res.spawnX;
+      pref.z = res.spawnZ;
+      pref.yaw = res.spawnYaw;
+      pref.speed = 0;
+      pref.y = 0.02;
+      this.vehicleSystem.enterVehicle(pref.id);
+    }
+    this.sound.playPoliceWhistle();
+    const snap = this.rtoSystem.getSnapshot();
+    this.callbacks.onRtoStateChange?.(snap);
+    this.gameManager.events.publish('notification', { message: res.message, tone: 'info' });
+    return res;
+  }
+
+  public renewRtoPuc(): { ok: boolean; message: string } {
+    const res = this.rtoSystem.renewPuc();
+    if (res.ok) {
+      this.sound.playCoinClink();
+    } else {
+      this.sound.playInvalidAction();
+    }
+    this.callbacks.onRtoStateChange?.(this.rtoSystem.getSnapshot());
+    this.gameManager.events.publish('notification', { message: res.message, tone: res.ok ? 'success' : 'warning' });
+    return res;
+  }
+
+  public buyTheatreTicket(tier: SeatTierId): TheatreSnapshot {
+    const res = this.theatreSystem.buyTicket(tier, 1);
+    this.theatreVisuals.unlockTheatreAudio();
+    if (res.ok) {
+      this.sound.playCoinClink();
+      this.sound.playBrassBell();
+    } else {
+      this.sound.playInvalidAction();
+    }
+    this.callbacks.onTheatreStateChange?.(res.snapshot);
+    this.gameManager.events.publish('notification', { message: res.message, tone: res.ok ? 'success' : 'warning' });
+    return res.snapshot;
+  }
+
+  public switchTheatreMovie(movieIndex: number): TheatreSnapshot {
+    const snap = this.theatreSystem.switchMovie(movieIndex);
+    this.theatreVisuals.unlockTheatreAudio();
+    this.sound.playWoodTap();
+    this.callbacks.onTheatreStateChange?.(snap);
+    return snap;
+  }
+
+  public setTheatreHousefull(full: boolean): TheatreSnapshot {
+    const snap = this.theatreSystem.setHousefull(full);
+    this.sound.playWoodTap();
+    this.callbacks.onTheatreStateChange?.(snap);
+    return snap;
   }
 
   public triggerFocusedAction(action: InteractionActionType): void {
@@ -1537,12 +1815,107 @@ export class ChaiShopEngine {
       return;
     }
 
-    // Fight / Punch targeted Pedestrian or Citizen
+    // Interact with Kovai Fuels Petrol Bunk (Refuel & Auto Repair)
+    if (this.focusedPetrolPump) {
+      const serv = this.vehicleSystem.refuelAndRepairNearest(
+        INDIAN_PETROL_BUNK.centerX,
+        INDIAN_PETROL_BUNK.centerZ,
+        16,
+      );
+      if (!serv.ok) {
+        this.sound.playInvalidAction();
+        this.gameManager.events.publish('notification', {
+          message: 'Park any vehicle near the Kovai Fuels canopy first to refuel or service.',
+          tone: 'warning',
+        });
+        return;
+      }
+      if (serv.fuelAdded === 0 && serv.damageFixed === 0) {
+        this.gameManager.events.publish('notification', {
+          message: `${serv.label} tank is already 100% full & engine in top condition.`,
+          tone: 'info',
+        });
+        return;
+      }
+      if (!this.gameManager.economy.canAfford(serv.totalCost)) {
+        this.sound.playInvalidAction();
+        this.gameManager.events.publish('notification', {
+          message: `Service fee is ₹${serv.totalCost}. Visit Bank ATM to withdraw cash.`,
+          tone: 'warning',
+        });
+        return;
+      }
+      const clock = this.gameManager.time.getSnapshot();
+      this.gameManager.economy.debit(
+        serv.totalCost,
+        `Kovai Fuels Service (${serv.label})`,
+        clock.day,
+        clock.formattedTime,
+        'Other',
+      );
+      this.sound.playPourStream();
+      this.sound.playCoinClink();
+      this.gameManager.events.publish('notification', {
+        message: `${serv.label} refuelled (+${serv.fuelAdded}%) & repaired (+${serv.damageFixed}%) for ₹${serv.totalCost}!`,
+        tone: 'success',
+      });
+      this.lastDrivingSig = '__force__';
+      this.lastPromptSignature = '__force_refresh__';
+      return;
+    }
+
+    // Interact with 24x7 Kovai Bank ATM
+    if (this.focusedAtmId) {
+      this.sound.playBrassBell();
+      this.callbacks.onOpenAtmModal?.(this.focusedAtmId);
+      return;
+    }
+
+    // Interact with Kovai Town Bus Shelter
+    if (this.focusedBusStopId) {
+      this.sound.playBrassBell();
+      this.callbacks.onOpenBusModal?.(this.focusedBusStopId);
+      return;
+    }
+
+    // Fight / Punch targeted Pedestrian or Citizen or Rowdy
     if (this.focusedFightTarget) {
       if (action === 'secondary' || !this.interaction.getHeldItem()) {
         this.triggerPunchAttack();
         return;
       }
+    }
+
+    // Interact with Elevator / Lift inside 4-Floor College or 5-Floor IT Office
+    if (this.focusedLiftInfo) {
+      this.sound.playBrassBell();
+      this.callbacks.onOpenLiftModal?.(this.focusedLiftInfo);
+      return;
+    }
+
+    // Interact with TN-38 RTO Office Kiosk & Desk
+    if (this.focusedRtoCounter) {
+      this.sound.playBrassBell();
+      this.callbacks.onOpenRtoModal?.(this.rtoSystem.getSnapshot());
+      return;
+    }
+
+    // Open / Close Shanthi Cinemas Double Glass Doors
+    if (this.focusedTheatreDoor) {
+      const res = this.theatreVisuals.toggleMainDoors();
+      this.sound.playDoorSwing(res.isOpen);
+      this.firstPersonRig.triggerActionPulse();
+      this.gameManager.events.publish('notification', { message: res.message, tone: 'info' });
+      this.lastPromptSignature = '__force_refresh__';
+      return;
+    }
+
+    // Interact with Shanthi Cinemas Box Office Ticket Counter
+    if (this.focusedTheatreTicket) {
+      this.theatreVisuals.unlockTheatreAudio();
+      this.sound.playBrassBell();
+      this.callbacks.onOpenTheatreModal?.(this.theatreSystem.getSnapshot());
+      return;
     }
 
     // Open / Close hinged glass entrance doors on Colleges, IT Offices & Shopping Malls
@@ -1665,10 +2038,23 @@ export class ChaiShopEngine {
         this.sound.playLadleStir();
         this.firstPersonRig.triggerActionPulse();
         break;
-      case 'serve':
+      case 'serve': {
         this.sound.playServeChime();
+        this.sound.playUpiSoundbox();
         this.firstPersonRig.triggerActionPulse();
+        const clock = this.gameManager.time.getSnapshot();
+        const fest = this.cityWorld?.getFestivalState(clock.day);
+        if (fest?.isFestival && fest.tipBonus > 0) {
+          this.gameManager.economy.credit(
+            fest.tipBonus,
+            `${fest.name} Festival Tip`,
+            clock.day,
+            clock.formattedTime,
+            'CustomerSale',
+          );
+        }
         break;
+      }
       case 'rinse':
         this.sound.playRinseSplash();
         this.firstPersonRig.triggerPour(0xd2ebf8, 0.42);
@@ -1856,6 +2242,18 @@ export class ChaiShopEngine {
       return;
     }
 
+    if (e.code === 'KeyT' && !e.repeat && state === 'Playing' && this.vehicleSystem.isDriving()) {
+      e.preventDefault();
+      this.toggleEmergencyDuty();
+      return;
+    }
+
+    if (e.code === 'KeyK' && !e.repeat && state === 'Playing' && !this.vehicleSystem.isDriving()) {
+      e.preventDefault();
+      this.callPolice100();
+      return;
+    }
+
     if (e.code === 'KeyX' && !e.repeat && state === 'Playing' && this.vehicleSystem.isDriving()) {
       e.preventDefault();
       this.triggerVehicleHorn();
@@ -1903,6 +2301,8 @@ export class ChaiShopEngine {
     this.hoverEdgeTurn = 0;
     this.virtualMoveX = 0;
     this.virtualMoveY = 0;
+    this.firstPersonRig.setBlocking(false);
+    this.policeAndMedical.setPlayerBlocking(false);
   };
 
   private readonly onPointerLeave = (): void => {
@@ -1929,6 +2329,15 @@ export class ChaiShopEngine {
       this.lockedOnPointerDown = alreadyLocked;
       if (e.button === 0 && !alreadyLocked) {
         this.requestMouseLookLock();
+      }
+      if (
+        e.button === 2 &&
+        !this.vehicleSystem.isDriving() &&
+        !this.interaction.getHeldItem() &&
+        !this.focusedHasSecondary
+      ) {
+        this.firstPersonRig.setBlocking(true);
+        this.policeAndMedical.setPlayerBlocking(true);
       }
       this.pointerDownX = e.clientX;
       this.pointerDownY = e.clientY;
@@ -2050,6 +2459,10 @@ export class ChaiShopEngine {
   };
 
   private readonly onPointerUp = (e: PointerEvent): void => {
+    if (e.button === 2) {
+      this.firstPersonRig.setBlocking(false);
+      this.policeAndMedical.setPlayerBlocking(false);
+    }
     const wasDragging = this.isDraggingLook;
     const buttonUsed = this.dragButton;
     const wasLockedOnDown = this.lockedOnPointerDown;
@@ -2543,12 +2956,15 @@ export class ChaiShopEngine {
             };
           }
         }
+        const activeVehAcc = this.vehicleSystem.getActiveVehicle();
+        const licCheck = this.rtoSystem.evaluateComplianceOnStop(activeVehAcc?.kind ?? 'tvs_xl100', true);
         const resAcc = this.policeAndMedical.registerAccident(
           acc,
           this.playerPos.x,
           this.playerPos.z,
           hitInfo,
           this.vehicleSystem,
+          licCheck,
         );
         this.sound.playPunchHit();
         this.cameraTrauma = Math.min(1, this.cameraTrauma + 0.25);
@@ -2619,6 +3035,89 @@ export class ChaiShopEngine {
           message: 'Jail sentence complete! You are released from B-2 Kovai Police Station.',
           tone: 'info',
         });
+      }
+      if (pmEv.rowdySpawned) {
+        this.sound.playPoliceWhistle();
+        this.gameManager.events.publish('notification', {
+          message: `${pmEv.rowdySpawned.name} is creating a scene outside Chai Adda! Fight back [Click/F] or Dial 100 [K]!`,
+          tone: 'warning',
+        });
+      }
+      const activeVehNow = this.vehicleSystem.getActiveVehicle();
+      if (activeVehNow) {
+        const trackRes = this.rtoSystem.updateTrackTest(moveDt, activeVehNow.x, activeVehNow.z);
+        if (trackRes.message) {
+          if (trackRes.passed) {
+            this.sound.playBrassBell();
+            this.sound.playCoinClink();
+          } else {
+            this.sound.playPoliceWhistle();
+          }
+          this.gameManager.events.publish('notification', {
+            message: trackRes.message,
+            tone: trackRes.completed ? (trackRes.passed ? 'success' : 'warning') : 'info',
+          });
+        }
+      }
+      const rtoSnapNow = this.rtoSystem.getSnapshot();
+      const tt = rtoSnapNow.activeTrackTest;
+      this.civicFacilities.updateRtoTrackMarker(Boolean(tt), tt?.targetX ?? 0, tt?.targetZ ?? 0, simTimeSec);
+      const rtoSig = `${rtoSnapNow.hasLlr}|${rtoSnapNow.hasPermanentDl}|${tt?.checkpointIdx ?? -1}|${tt?.coneHits ?? 0}`;
+      if (rtoSig !== this.lastRtoSig) {
+        this.lastRtoSig = rtoSig;
+        this.callbacks.onRtoStateChange?.(rtoSnapNow);
+      }
+      this.theatreVisuals.update(
+        dt,
+        simTimeSec,
+        this.playerPos.x,
+        this.playerPos.z,
+        this.theatreSystem.getSnapshot(),
+        true,
+        this.sound.isMuted(),
+      );
+      const dutyEv = this.emergencyMissions.update(
+        moveDt,
+        this.playerPos.x,
+        this.playerPos.z,
+        activeVehNow?.speed ?? 0,
+        activeVehNow?.kind ?? null,
+        this.policeAndMedical,
+      );
+      if (dutyEv.phaseAnnouncement) {
+        this.sound.playSirenChirp();
+        this.gameManager.events.publish('notification', { message: dutyEv.phaseAnnouncement, tone: 'info' });
+      }
+      if (dutyEv.completedMessage) {
+        this.sound.playBrassBell();
+        this.sound.playCoinClink();
+        this.gameManager.events.publish('notification', { message: dutyEv.completedMessage, tone: 'success' });
+      }
+      const dutyHud = this.emergencyMissions.getHudState(this.playerPos.x, this.playerPos.z);
+      const dutySig = `${dutyHud.dutyActive}|${dutyHud.phase}|${dutyHud.distanceM}|${dutyHud.missionsCompleted}`;
+      if (dutySig !== this.lastDutySig) {
+        this.lastDutySig = dutySig;
+        this.callbacks.onEmergencyDutyChange?.(dutyHud.dutyActive ? dutyHud : null);
+      }
+      if (dutyHud.dutyActive && dutyHud.phase !== null) {
+        this.dutyBeaconGroup.visible = true;
+        this.dutyBeaconGroup.position.set(dutyHud.targetX, 0, dutyHud.targetZ);
+        this.dutyBeaconMat?.color.setHex(dutyHud.dutyKind === 'ambulance' ? 0xff3b3b : 0x3b82f6);
+      } else {
+        this.dutyBeaconGroup.visible = false;
+      }
+      this.radarUiCooldown -= dt;
+      if (this.radarUiCooldown <= 0) {
+        this.radarUiCooldown = 0.2;
+        this.callbacks.onRadarUpdate?.(this.policeAndMedical.getRadarBlips(this.vehicleSystem));
+      }
+      const festNow = this.cityWorld?.getFestivalState(this.gameManager.time.getSnapshot().day);
+      const fSig = festNow ? `${festNow.isFestival}|${festNow.name}` : '0|';
+      if (fSig !== this.lastFestivalSig) {
+        this.lastFestivalSig = fSig;
+        if (festNow) {
+          this.callbacks.onFestivalChange?.({ isFestival: festNow.isFestival, name: festNow.name });
+        }
       }
       const jailSnap = this.policeAndMedical.getJailStatus();
       const jailSig = `${jailSnap.isJailed}|${Math.ceil(jailSnap.remainingSeconds)}`;
@@ -2766,6 +3265,7 @@ export class ChaiShopEngine {
         this.playerPos.x,
         this.playerPos.z,
         this.qualityProfile,
+        this.policeAndMedical.getAllCombatants(),
       );
       const timeSnapNow = this.gameManager.time.getSnapshot();
       const skyNow = computeAtmosphericSkyParams(
@@ -2999,16 +3499,25 @@ export class ChaiShopEngine {
     if (this.drivingUiCooldown <= 0) {
       this.drivingUiCooldown = 0.1;
       const speedKmh = Math.round(Math.abs(v.speed) * 3.6);
-      const sig = `${v.id}|${speedKmh}|${this.drivingFirstPerson}|${v.doorsOpen}`;
+      const fuelPct = Math.round(v.fuel);
+      const conditionPct = Math.round(v.condition);
+      const canToggleDuty = v.kind === 'ambulance' || v.kind === 'police_jeep';
+      const dutyActive = this.emergencyMissions.isDutyActive();
+      const sig = `${v.id}|${speedKmh}|${this.drivingFirstPerson}|${v.doorsOpen}|${fuelPct}|${conditionPct}|${dutyActive}`;
       if (sig !== this.lastDrivingSig) {
         this.lastDrivingSig = sig;
         this.callbacks.onDrivingChange?.({
           active: true,
           vehicleLabel: v.label,
+          vehicleKind: v.kind,
           plateNumber: spec.plateNumber,
           speedKmh,
           firstPersonCamera: this.drivingFirstPerson,
           doorsOpen: v.doorsOpen,
+          fuelPct,
+          conditionPct,
+          canToggleDuty,
+          dutyActive,
         });
       }
     }
@@ -3076,6 +3585,7 @@ export class ChaiShopEngine {
         this.policeAndMedical.getJailStatus().isJailed,
         this.frameColliders,
       );
+      this.theatreVisuals.appendClosedDoorColliders(this.frameColliders);
       this.otherShopsVisuals.appendClosedDoorColliders(this.frameColliders);
       this.cityMapLayer.appendClosedVenueDoorColliders(this.frameColliders);
 
@@ -3377,6 +3887,10 @@ export class ChaiShopEngine {
       const ldp = this.cityMapLayer.landmarkDoorProxies[i];
       if (ldp.parent?.visible !== false) this.raycastPool.push(ldp);
     }
+    for (let i = 0; i < this.cityMapLayer.liftProxies.length; i++) {
+      const lp = this.cityMapLayer.liftProxies[i];
+      if (lp.parent?.visible !== false) this.raycastPool.push(lp);
+    }
     for (let i = 0; i < this.cityMapLayer.branchInteractProxies.length; i++) {
       const bp = this.cityMapLayer.branchInteractProxies[i];
       if (bp.visible) this.raycastPool.push(bp);
@@ -3386,6 +3900,15 @@ export class ChaiShopEngine {
     }
     for (let i = 0; i < this.civicFacilities.interactProxies.length; i++) {
       this.raycastPool.push(this.civicFacilities.interactProxies[i]);
+    }
+    for (let i = 0; i < this.theatreVisuals.interactProxies.length; i++) {
+      this.raycastPool.push(this.theatreVisuals.interactProxies[i]);
+    }
+    for (let i = 0; i < this.policeHospitalVisuals.interactProxies.length; i++) {
+      this.raycastPool.push(this.policeHospitalVisuals.interactProxies[i]);
+    }
+    for (let i = 0; i < this.cityMapLayer.busStopProxies.length; i++) {
+      this.raycastPool.push(this.cityMapLayer.busStopProxies[i]);
     }
     for (let i = 0; i < this.ambientPedestrianVisuals.interactProxies.length; i++) {
       this.raycastPool.push(this.ambientPedestrianVisuals.interactProxies[i]);
@@ -3410,6 +3933,13 @@ export class ChaiShopEngine {
     let hitHospitalReceptionId: string | null = null;
     let hitHospitalBedId: string | null = null;
     let hitPoliceDesk = false;
+    let hitPetrolPump = false;
+    let hitAtmId: string | null = null;
+    let hitBusStopId: string | null = null;
+    let hitLiftInfo: { landmarkId: string; floor: number } | null = null;
+    let hitRtoCounter = false;
+    let hitTheatreDoor = false;
+    let hitTheatreTicket = false;
     let hitFightTarget: ChaiShopEngine['focusedFightTarget'] = null;
     for (const hit of hits) {
       const key = hit.object.userData.interactKey as string | undefined;
@@ -3450,6 +3980,39 @@ export class ChaiShopEngine {
       if (key === 'police_desk') {
         hitPoliceDesk = true;
         break;
+      }
+
+      if (key.startsWith('petrol_pump:')) {
+        hitPetrolPump = true;
+        break;
+      }
+
+      if (key.startsWith('atm_booth:')) {
+        hitAtmId = key.slice('atm_booth:'.length);
+        break;
+      }
+
+      if (key.startsWith('bus_stop:')) {
+        hitBusStopId = key.slice('bus_stop:'.length);
+        break;
+      }
+
+      if (key.startsWith('rowdy:') && hit.distance <= 2.65) {
+        const rid = key.slice('rowdy:'.length);
+        const comp = this.policeAndMedical.getCombatant(rid);
+        if (comp && comp.state !== 'injured' && comp.state !== 'loaded_in_ambulance') {
+          hitFightTarget = {
+            id: comp.id,
+            name: comp.name,
+            source: comp.source,
+            x: comp.x,
+            z: comp.z,
+            shirtColor: comp.shirtColor,
+            skinTone: comp.skinTone,
+            seed: comp.seed,
+          };
+          break;
+        }
       }
 
       if (key.startsWith('ambient:') && hit.distance <= 2.55) {
@@ -3499,6 +4062,29 @@ export class ChaiShopEngine {
 
       if (key.startsWith('landmarkdoor:')) {
         hitLandmarkDoorKey = key;
+        break;
+      }
+
+      if (key.startsWith('lift:')) {
+        const parts = key.split(':');
+        const landmarkId = parts[1] ?? '';
+        const floor = Number(parts[2] ?? '1') || 1;
+        hitLiftInfo = { landmarkId, floor };
+        break;
+      }
+
+      if (key.startsWith('rto_counter:')) {
+        hitRtoCounter = true;
+        break;
+      }
+
+      if (key === 'theatredoor:main') {
+        hitTheatreDoor = true;
+        break;
+      }
+
+      if (key.startsWith('ticket_counter:')) {
+        hitTheatreTicket = true;
         break;
       }
 
@@ -3679,6 +4265,38 @@ export class ChaiShopEngine {
         available: true,
         unavailableReason: null,
       };
+    } else if (hitPetrolPump) {
+      prompt = {
+        targetKey: 'petrol_pump',
+        title: INDIAN_PETROL_BUNK.name,
+        subtitle: `${INDIAN_PETROL_BUNK.tamilTitle} · Fuel ₹${INDIAN_PETROL_BUNK.petrolPrice}/L & Service`,
+        primaryLabel: 'Refuel & Repair Nearest Vehicle [E]',
+        secondaryLabel: null,
+        available: true,
+        unavailableReason: null,
+      };
+    } else if (hitAtmId) {
+      const atm = ATM_KIOSKS.find((a) => a.id === hitAtmId) ?? ATM_KIOSKS[0];
+      prompt = {
+        targetKey: `atm_booth:${atm.id}`,
+        title: atm.bankName,
+        subtitle: `${atm.label} · Deposit & Withdraw Cash`,
+        primaryLabel: 'Use Bank ATM [E]',
+        secondaryLabel: null,
+        available: true,
+        unavailableReason: null,
+      };
+    } else if (hitBusStopId) {
+      const bs = DISTRICT_BUS_STOPS.find((s) => s.id === hitBusStopId) ?? DISTRICT_BUS_STOPS[0];
+      prompt = {
+        targetKey: `bus_stop:${bs.id}`,
+        title: `${bs.label} · Kovai Town Bus`,
+        subtitle: 'TNSTC City Bus · ₹15 Express Ticket to Any District Stop',
+        primaryLabel: 'Board Town Bus [E]',
+        secondaryLabel: null,
+        available: true,
+        unavailableReason: null,
+      };
     } else if (hitFightTarget) {
       const comp = this.policeAndMedical.getCombatant(hitFightTarget.id);
       prompt = {
@@ -3691,6 +4309,59 @@ export class ChaiShopEngine {
         secondaryLabel: null,
         available: !held,
         unavailableReason: held ? 'Put down held item before fighting' : null,
+      };
+    } else if (hitLiftInfo) {
+      const lm = CAMPUS_AND_OFFICE_LANDMARKS.find((l) => l.id === hitLiftInfo.landmarkId);
+      prompt = {
+        targetKey: `lift:${hitLiftInfo.landmarkId}:${hitLiftInfo.floor}`,
+        title: `${lm?.title ?? 'Building'} · Lift (F${hitLiftInfo.floor})`,
+        subtitle:
+          lm?.kind === 'college'
+            ? 'Select Floor F1–F4 & View 10 Degree Courses'
+            : 'Select Floor F1–F5 & View IT Studio Directory',
+        primaryLabel: 'Use Elevator / Floor Directory [E]',
+        secondaryLabel: null,
+        available: true,
+        unavailableReason: null,
+      };
+    } else if (hitRtoCounter) {
+      const rs = this.rtoSystem.getSnapshot();
+      prompt = {
+        targetKey: 'rto_counter:tn38',
+        title: 'TN-38 Coimbatore South RTO Counter',
+        subtitle: rs.hasPermanentDl
+          ? `DL Active: ${rs.dlNumber} · Parivahan Counter`
+          : rs.hasLlr
+            ? `LLR Active (${rs.llrNumber}) · Apply Permanent Driving Track Test`
+            : 'Apply Learner Licence (LLR ₹200) & Permanent DL Track Test',
+        primaryLabel: 'Open RTO Licence Counter [E]',
+        secondaryLabel: null,
+        available: true,
+        unavailableReason: null,
+      };
+    } else if (hitTheatreDoor) {
+      const isOpen = this.theatreVisuals.isDoorsOpen();
+      prompt = {
+        targetKey: 'theatredoor:main',
+        title: 'Shanthi Cinemas 70mm · Entrance Doors',
+        subtitle: isOpen ? 'Doors open · Step inside 3-Tier Auditorium' : 'Glass double doors closed',
+        primaryLabel: isOpen ? 'Close Theatre Doors [E]' : 'Open Theatre Doors [E]',
+        secondaryLabel: null,
+        available: true,
+        unavailableReason: null,
+      };
+    } else if (hitTheatreTicket) {
+      const ts = this.theatreSystem.getSnapshot();
+      prompt = {
+        targetKey: 'ticket_counter:shanthi',
+        title: `Shanthi Cinemas Box Office · ${ts.movie.title}`,
+        subtitle: ts.isHousefull
+          ? 'HOUSEFULL! All 154 seats sold out'
+          : `${ts.availableSeats}/${ts.totalSeats} seats open · Stall ₹80 · Circle ₹120 · Balcony ₹180`,
+        primaryLabel: ts.isHousefull ? 'View Box Office / Switch Show [E]' : 'Buy Movie Ticket [E]',
+        secondaryLabel: null,
+        available: true,
+        unavailableReason: null,
       };
     } else if (hitLandmarkDoorKey) {
       const lDoor = this.cityMapLayer.getLandmarkDoor(hitLandmarkDoorKey);
@@ -3787,6 +4458,13 @@ export class ChaiShopEngine {
     this.focusedHospitalReceptionId = hitHospitalReceptionId;
     this.focusedHospitalBedId = hitHospitalBedId;
     this.focusedPoliceDesk = hitPoliceDesk;
+    this.focusedPetrolPump = hitPetrolPump;
+    this.focusedAtmId = hitAtmId;
+    this.focusedBusStopId = hitBusStopId;
+    this.focusedLiftInfo = hitLiftInfo;
+    this.focusedRtoCounter = hitRtoCounter;
+    this.focusedTheatreDoor = hitTheatreDoor;
+    this.focusedTheatreTicket = hitTheatreTicket;
     this.focusedFightTarget = hitFightTarget;
     this.focusedCustomerAvailable = prompt?.available ?? true;
     this.focusedHasSecondary = Boolean(prompt?.secondaryLabel);
@@ -3814,6 +4492,13 @@ export class ChaiShopEngine {
       this.focusedHospitalReceptionId !== null ||
       this.focusedHospitalBedId !== null ||
       this.focusedPoliceDesk ||
+      this.focusedPetrolPump ||
+      this.focusedAtmId !== null ||
+      this.focusedBusStopId !== null ||
+      this.focusedLiftInfo !== null ||
+      this.focusedRtoCounter ||
+      this.focusedTheatreDoor ||
+      this.focusedTheatreTicket ||
       this.focusedFightTarget !== null ||
       this.lastPromptSignature !== ''
     ) {
@@ -3830,6 +4515,13 @@ export class ChaiShopEngine {
       this.focusedHospitalReceptionId = null;
       this.focusedHospitalBedId = null;
       this.focusedPoliceDesk = false;
+      this.focusedPetrolPump = false;
+      this.focusedAtmId = null;
+      this.focusedBusStopId = null;
+      this.focusedLiftInfo = null;
+      this.focusedRtoCounter = false;
+      this.focusedTheatreDoor = false;
+      this.focusedTheatreTicket = false;
       this.focusedFightTarget = null;
       this.lastPromptSignature = '';
       this.callbacks.onPromptChange(null);
@@ -4350,6 +5042,7 @@ export class ChaiShopEngine {
     this.ambientPedestrianVisuals.dispose();
     this.coimbatoreCitizenCrowd.dispose();
     this.civicFacilities.dispose();
+    this.theatreVisuals.dispose();
     this.policeHospitalVisuals.dispose();
     this.coimbatoreWorldLayer.dispose();
     this.world.dispose();

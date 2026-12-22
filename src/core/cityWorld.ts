@@ -591,10 +591,35 @@ export class CityWorldSystem {
     };
   }
 
+  public getFestivalState(day: number): {
+    isFestival: boolean;
+    name: string;
+    footfallMultiplier: number;
+    tipBonus: number;
+  } {
+    if (day <= 0 || day % 4 !== 0) {
+      return { isFestival: false, name: '', footfallMultiplier: 1.0, tipBonus: 0 };
+    }
+    const festivals = [
+      'Thaipusam Bazaar Day',
+      'Kovai Chithirai Thiruvizha',
+      'Pongal Harvest Mela',
+      'Aadi Perukku Utsav',
+    ];
+    const idx = Math.floor(day / 4 - 1) % festivals.length;
+    return {
+      isFestival: true,
+      name: festivals[idx],
+      footfallMultiplier: 1.35,
+      tipBonus: 5,
+    };
+  }
+
   public getCombinedFootfallMultiplier(): number {
     const d = this.getActiveDistrict();
     const w = this.getWeather();
-    return Math.round(d.footfallMultiplier * w.hotChaiDemandMultiplier * 100) / 100;
+    const fest = this.getFestivalState(this.gm.time.getSnapshot().day);
+    return Math.round(d.footfallMultiplier * w.hotChaiDemandMultiplier * fest.footfallMultiplier * 100) / 100;
   }
 
   public update(dt: number): { weatherChanged: boolean } {

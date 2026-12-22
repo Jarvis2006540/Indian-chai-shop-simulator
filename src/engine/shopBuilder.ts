@@ -1933,7 +1933,48 @@ export function buildChaiShopWorld(
     trackMat(new THREE.MeshBasicMaterial({ color: 0xffc857 })),
   );
   vilakkuFlame.position.set(0.24, 0.29, 0.16);
-  ledgerGroup.add(deskPad, cashBox, khataBook, vilakkuBase, vilakkuFlame);
+
+  // Indian Digital UPI QR Stand & Green Soundbox on Counter
+  const upiStandBase = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.14, 0.02, 0.1)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x0f5132, roughness: 0.4 })),
+  );
+  upiStandBase.position.set(-0.46, 0.01, 0.08);
+  const upiCard = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.12, 0.17, 0.012)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xf8f9fa, roughness: 0.35 })),
+  );
+  upiCard.position.set(-0.46, 0.105, 0.06);
+  upiCard.rotation.x = -0.18;
+  const upiQrCenter = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.078, 0.078, 0.016)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x161b22, roughness: 0.5 })),
+  );
+  upiQrCenter.position.set(-0.46, 0.11, 0.06);
+  upiQrCenter.rotation.x = -0.18;
+  const soundboxBody = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.11, 0.14, 0.08)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x198754, roughness: 0.35 })),
+  );
+  soundboxBody.position.set(-0.62, 0.07, 0.02);
+  const soundboxLed = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.014, 8, 8)),
+    trackMat(new THREE.MeshBasicMaterial({ color: 0x52ff88 })),
+  );
+  soundboxLed.position.set(-0.62, 0.145, 0.04);
+
+  ledgerGroup.add(
+    deskPad,
+    cashBox,
+    khataBook,
+    vilakkuBase,
+    vilakkuFlame,
+    upiStandBase,
+    upiCard,
+    upiQrCenter,
+    soundboxBody,
+    soundboxLed,
+  );
   enableShadow(ledgerGroup, true, true);
   root.add(ledgerGroup);
 

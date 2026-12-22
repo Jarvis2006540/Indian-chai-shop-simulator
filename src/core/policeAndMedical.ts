@@ -42,6 +42,13 @@ export interface PoliceOfficerSnapshot {
   alertActive: boolean;
 }
 
+export interface RadarBlipSnapshot {
+  kind: 'police' | 'ambulance' | 'combat' | 'rowdy';
+  x: number;
+  z: number;
+  alert?: boolean;
+}
+
 export interface CombatantNpcState {
   id: string;
   name: string;
@@ -62,6 +69,7 @@ export interface CombatantNpcState {
   skinTone: number;
   seed: number;
   ambulanceDispatched: boolean;
+  isRowdy?: boolean;
 }
 
 export interface AdmittedPatientRecord {
@@ -117,6 +125,8 @@ export interface PoliceAndMedicalEvents {
   patientAdmitted: { patientName: string; hospitalName: string; bedLabel: string } | null;
   jailReleased: boolean;
   policeWhistleTriggered: boolean;
+  rowdySpawned?: { name: string } | null;
+  rowdySubdued?: { rewardRs: number; name: string } | null;
 }
 
 interface InternalOfficer {
@@ -245,6 +255,12 @@ export class PoliceAndMedicalSystem {
     reason: '',
   };
   private encounterCooldownSec = 0;
+  private playerBlocking = false;
+  private playerPunchCombo = 0;
+  private comboResetTimer = 0;
+  private rowdySpawnCooldown = 55;
+  private pendingRowdySpawnEvent: { name: string } | null = null;
+  private pendingRowdySubduedEvent: { rewardRs: number; name: string } | null = null;
 
   constructor(gm: GameManager) {
     this.gm = gm;
@@ -264,6 +280,12 @@ export class PoliceAndMedicalSystem {
     this.activeIncident = null;
     this.pendingEncounter = null;
     this.encounterCooldownSec = 0;
+    this.playerBlocking = false;
+    this.playerPunchCombo = 0;
+    this.comboResetTimer = 0;
+    this.rowdySpawnCooldown = 55;
+    this.pendingRowdySpawnEvent = null;
+    this.pendingRowdySubduedEvent = null;
     this.jailState = {
       isJailed: false,
       remainingSeconds: 0,
@@ -452,6 +474,114 @@ export class PoliceAndMedicalSystem {
     return this.activeIncident !== null;
   }
 
+  public setPlayerBlocking(active: boolean): void {
+    this.playerBlocking = active;
+  }
+
+  public isPlayerBlocking(): boolean {
+    return this.playerBlocking;
+  }
+
+  public getActiveRowdy(): CombatantNpcState | null {
+    for (const c of this.combatants.values()) {
+      if (c.isRowdy && (c.state === 'fighting' || c.state === 'hit_react')) {
+        return { ...c };
+      }
+    }
+    return null;
+  }
+
+  public spawnRowdyNearShop(): { ok: boolean; name: string } {
+    if (this.getActiveRowdy()) {
+      return { ok: false, name: '' };
+    }
+    const id = `rowdy_${Date.now()}`;
+    const names = ['Local Rowdy Sekar', 'Drunkard Velu', 'Street Bully Mani'];
+    const name = names[Math.floor(Math.random() * names.length)];
+    this.combatants.set(id, {
+      id,
+      name,
+      source: 'ambient',
+      x: 2.8,
+      z: -2.0,
+      yaw: Math.PI,
+      hp: 95,
+      maxHp: 95,
+      state: 'fighting',
+      anim: 'fight_idle',
+      stateTimer: 0.4,
+      attackCooldown: 1.5,
+      hitFlashTimer: 0,
+      walkCycle: 0,
+      speed: 0,
+      shirtColor: 0x8b1e24,
+      skinTone: 0x996545,
+      seed: 91,
+      ambulanceDispatched: false,
+      isRowdy: true,
+    });
+    this.pendingRowdySpawnEvent = { name };
+    return { ok: true, name };
+  }
+
+  public callDial100(px: number, pz: number): { ok: boolean; message: string } {
+    const rowdy = this.getActiveRowdy();
+    if (!rowdy) {
+      return { ok: false, message: 'No active rowdy disturbance at Chai Adda to report.' };
+    }
+    this.combatants.delete(rowdy.id);
+    const nearest = this.officers
+      .filter((o) => !o.isStationDuty)
+      .sort((a, b) => Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz))[0];
+    if (nearest) {
+      nearest.x = px + 3.2;
+      nearest.z = pz + 2.4;
+      nearest.yaw = Math.atan2(rowdy.x - nearest.x, rowdy.z - nearest.z);
+    }
+    this.gm.progression.adjustReputation(3);
+    this.gm.progression.addXp(14, 'Called 100 Police Control Room');
+    return {
+      ok: true,
+      message: `Dial 100: ${nearest?.name ?? 'Kovai Police'} arrived and detained ${rowdy.name}! (+3 Rep)`,
+    };
+  }
+
+  public getRadarBlips(vehicles?: DrivableVehicleSystem): RadarBlipSnapshot[] {
+    const blips: RadarBlipSnapshot[] = [];
+    for (const o of this.officers) {
+      if (o.isStationDuty) continue;
+      blips.push({
+        kind: 'police',
+        x: o.x,
+        z: o.z,
+        alert: o.state === 'pursuing' || o.state === 'apprehending',
+      });
+    }
+    if (vehicles) {
+      for (const v of vehicles.getAllVehicles()) {
+        if (v.kind === 'ambulance') {
+          blips.push({
+            kind: 'ambulance',
+            x: v.x,
+            z: v.z,
+            alert: Boolean(v.ambulanceDispatch) || v.sirenActive,
+          });
+        }
+      }
+    }
+    for (const c of this.combatants.values()) {
+      if (c.state === 'fighting' || c.state === 'hit_react') {
+        blips.push({
+          kind: c.isRowdy ? 'rowdy' : 'combat',
+          x: c.x,
+          z: c.z,
+          alert: true,
+        });
+      }
+    }
+    return blips;
+  }
+
   public findNearestHospital(x: number, z: number) {
     let best = INDIAN_HOSPITALS[0];
     let bestDist = Infinity;
@@ -521,8 +651,21 @@ export class PoliceAndMedicalSystem {
     seed?: number;
     damage?: number;
     vehicles?: DrivableVehicleSystem;
-  }): { knockedDown: boolean; startedFight: boolean; policeAlerted: boolean } {
-    const dmg = params.damage ?? 25;
+  }): {
+    knockedDown: boolean;
+    startedFight: boolean;
+    policeAlerted: boolean;
+    isHeavy: boolean;
+    comboStep: number;
+    rewardRs: number;
+  } {
+    if (params.damage === undefined) {
+      this.playerPunchCombo = this.comboResetTimer > 0 ? (this.playerPunchCombo % 3) + 1 : 1;
+      this.comboResetTimer = 1.6;
+    }
+    const comboStep = this.playerPunchCombo || 1;
+    const isHeavy = params.damage === undefined && comboStep === 3;
+    const dmg = params.damage ?? (isHeavy ? 42 : 25);
     let c = this.combatants.get(params.targetId);
     const wasNew = !c;
     if (!c) {
@@ -551,15 +694,23 @@ export class PoliceAndMedicalSystem {
     }
 
     if (c.state === 'injured' || c.state === 'loaded_in_ambulance') {
-      return { knockedDown: false, startedFight: false, policeAlerted: false };
+      return {
+        knockedDown: false,
+        startedFight: false,
+        policeAlerted: false,
+        isHeavy,
+        comboStep,
+        rewardRs: 0,
+      };
     }
 
-    // Knockback away from player
+    // Knockback away from player (heavy 3rd combo punch sends target further back)
+    const kbDist = isHeavy ? 0.85 : 0.42;
     const dx = c.x - params.playerX;
     const dz = c.z - params.playerZ;
     const dist = Math.hypot(dx, dz) || 1;
-    const kbX = c.x + (dx / dist) * 0.42;
-    const kbZ = c.z + (dz / dist) * 0.42;
+    const kbX = c.x + (dx / dist) * kbDist;
+    const kbZ = c.z + (dz / dist) * kbDist;
     if (!this.spatialIndex || !this.spatialIndex.isBlockedCircle(kbX, kbZ, 0.34)) {
       c.x = kbX;
       c.z = kbZ;
@@ -598,16 +749,35 @@ export class PoliceAndMedicalSystem {
       c.attackCooldown = Math.max(c.attackCooldown, 0.65);
     }
 
-    const policeAlerted = this.raiseIncident(
-      'fighting',
-      `Public street fighting with ${params.targetName}`,
-      400,
-      15,
-      params.playerX,
-      params.playerZ,
-    );
+    let rewardRs = 0;
+    let policeAlerted = false;
+    if (c.isRowdy) {
+      if (knockedDown) {
+        rewardRs = 150;
+        const clock = this.gm.time.getSnapshot();
+        this.gm.economy.credit(
+          rewardRs,
+          `Protected Chai Adda from ${c.name}`,
+          clock.day,
+          clock.formattedTime,
+          'Other',
+        );
+        this.gm.progression.adjustReputation(4);
+        this.gm.progression.addXp(18, `Subdued ${c.name}`);
+        this.pendingRowdySubduedEvent = { rewardRs, name: c.name };
+      }
+    } else {
+      policeAlerted = this.raiseIncident(
+        'fighting',
+        `Public street fighting with ${params.targetName}`,
+        400,
+        15,
+        params.playerX,
+        params.playerZ,
+      );
+    }
 
-    return { knockedDown, startedFight: wasNew, policeAlerted };
+    return { knockedDown, startedFight: wasNew, policeAlerted, isHeavy, comboStep, rewardRs };
   }
 
   public registerAccident(
@@ -622,6 +792,7 @@ export class PoliceAndMedicalSystem {
       seed?: number;
     },
     vehicles?: DrivableVehicleSystem,
+    licenceCheck?: { extraFineRs: number; statusLabel: string },
   ): { policeAlerted: boolean; ambulanceDispatched: boolean } {
     let ambulanceDispatched = false;
     if (ev.hitPedestrianId && hitPedInfo) {
@@ -662,10 +833,15 @@ export class PoliceAndMedicalSystem {
       }
     }
 
-    const fine = ev.hitPedestrianId ? 500 : 250;
-    const reason = ev.hitPedestrianId
+    const extraFine = licenceCheck?.extraFineRs ?? 0;
+    const fine = (ev.hitPedestrianId ? 500 : 250) + extraFine;
+    const baseReason = ev.hitPedestrianId
       ? `Road accident involving pedestrian (${hitPedInfo?.name ?? 'Citizen'})`
       : 'Reckless vehicle collision on Kovai Nagar road';
+    const reason =
+      extraFine > 0 && licenceCheck
+        ? `${baseReason} + ${licenceCheck.statusLabel}`
+        : baseReason;
     const policeAlerted = this.raiseIncident('accident', reason, fine, 15, playerX, playerZ);
     return { policeAlerted, ambulanceDispatched };
   }
@@ -833,10 +1009,31 @@ export class PoliceAndMedicalSystem {
       patientAdmitted: null,
       jailReleased: false,
       policeWhistleTriggered: false,
+      rowdySpawned: this.pendingRowdySpawnEvent,
+      rowdySubdued: this.pendingRowdySubduedEvent,
     };
+    this.pendingRowdySpawnEvent = null;
+    this.pendingRowdySubduedEvent = null;
 
     const stepDt = Math.max(0, Math.min(dt, 0.1));
     this.encounterCooldownSec = Math.max(0, this.encounterCooldownSec - stepDt);
+    this.comboResetTimer = Math.max(0, this.comboResetTimer - stepDt);
+    if (this.comboResetTimer === 0) {
+      this.playerPunchCombo = 0;
+    }
+
+    // Periodic Rowdy Troublemaker event near Chai Adda when shop is open
+    const shopOpen = this.gm.time.getSnapshot().isShopOpen;
+    if (shopOpen && !this.jailState.isJailed && !isDriving && !this.getActiveRowdy()) {
+      this.rowdySpawnCooldown -= stepDt;
+      if (this.rowdySpawnCooldown <= 0) {
+        this.rowdySpawnCooldown = 110;
+        const spawned = this.spawnRowdyNearShop();
+        if (spawned.ok) {
+          events.rowdySpawned = { name: spawned.name };
+        }
+      }
+    }
 
     // 1. Update Jail Countdown if jailed
     if (this.jailState.isJailed) {
@@ -952,7 +1149,7 @@ export class PoliceAndMedicalSystem {
           const roll = Math.random();
           c.anim = roll < 0.42 ? 'punch_left' : roll < 0.84 ? 'punch_right' : 'kick';
           c.stateTimer = 0.42;
-          const dmg = 9;
+          const dmg = this.playerBlocking ? 2 : 9;
           this.playerHp = Math.max(0, this.playerHp - dmg);
           events.playerDamagedAmount += dmg;
           if (this.playerHp <= 0) {
