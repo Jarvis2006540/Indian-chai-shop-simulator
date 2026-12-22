@@ -354,22 +354,22 @@ export class OpenWorldCityVisuals {
     dashInst.instanceMatrix.needsUpdate = true;
     this.group.add(dashInst);
 
-    // Zebra crosswalk stripes at intersections + shopfront crossing
-    const zebraGeo = this.tg(new THREE.BoxGeometry(0.42, 0.012, 2.2));
+    // Zebra crosswalk stripes at widened intersections + shopfront crossing
+    const zebraGeo = this.tg(new THREE.BoxGeometry(0.42, 0.012, 2.5));
     const zebraMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xe8e2d5, roughness: 0.8 }));
     const zebraMats: THREE.Matrix4[] = [];
     const crosswalkCenters: { x: number; z: number; rotY: number }[] = [
       { x: -6.2, z: 10.0, rotY: 0 },
       { x: 23.0, z: 10.0, rotY: 0 },
       ...CITY_INTERSECTIONS.flatMap((n) => [
-        { x: n.x - 5.2, z: n.z, rotY: 0 },
-        { x: n.x + 5.2, z: n.z, rotY: 0 },
-        { x: n.x, z: n.z - 5.2, rotY: Math.PI / 2 },
-        { x: n.x, z: n.z + 5.2, rotY: Math.PI / 2 },
+        { x: n.x - 6.6, z: n.z, rotY: 0 },
+        { x: n.x + 6.6, z: n.z, rotY: 0 },
+        { x: n.x, z: n.z - 6.6, rotY: Math.PI / 2 },
+        { x: n.x, z: n.z + 6.6, rotY: Math.PI / 2 },
       ]),
     ];
     for (const cw of crosswalkCenters) {
-      for (const laneOff of [-1.7, 1.7]) {
+      for (const laneOff of [-2.3, 2.3]) {
         for (let st = -1.3; st <= 1.35; st += 0.68) {
           if (cw.rotY === 0) {
             dummy.position.set(cw.x + st, -0.012, cw.z + laneOff);
@@ -387,34 +387,34 @@ export class OpenWorldCityVisuals {
     zebraInst.instanceMatrix.needsUpdate = true;
     this.group.add(zebraInst);
 
-    // Visual highway extensions out to ±640m + perimeter checkpost barriers so roads never end abruptly
-    const highwayExtensions: Array<{ axis: 'x' | 'z'; center: number; s0: number; s1: number }> = [
-      { axis: 'x', center: 10, s0: -640, s1: -205 },
-      { axis: 'x', center: 10, s0: 205, s1: 640 },
-      { axis: 'x', center: 54, s0: -640, s1: -205 },
-      { axis: 'x', center: 54, s0: 205, s1: 640 },
-      { axis: 'z', center: -96, s0: -640, s1: -162 },
-      { axis: 'z', center: -96, s0: 172, s1: 640 },
-      { axis: 'z', center: -46, s0: -640, s1: -162 },
-      { axis: 'z', center: -46, s0: 172, s1: 640 },
-      { axis: 'z', center: 94, s0: -640, s1: -162 },
-      { axis: 'z', center: 94, s0: 172, s1: 640 },
-      { axis: 'z', center: 128, s0: -640, s1: -162 },
-      { axis: 'z', center: 128, s0: 172, s1: 640 },
+    // Visual highway extensions out to ±640m + perimeter checkpost barriers so wide boulevards never end abruptly
+    const highwayExtensions: Array<{ axis: 'x' | 'z'; center: number; s0: number; s1: number; width: number }> = [
+      { axis: 'x', center: 10, s0: -640, s1: -205, width: 8.8 },
+      { axis: 'x', center: 10, s0: 205, s1: 640, width: 8.8 },
+      { axis: 'x', center: 54, s0: -640, s1: -205, width: 10.0 },
+      { axis: 'x', center: 54, s0: 205, s1: 640, width: 10.0 },
+      { axis: 'z', center: -96, s0: -640, s1: -162, width: 10.0 },
+      { axis: 'z', center: -96, s0: 172, s1: 640, width: 10.0 },
+      { axis: 'z', center: -46, s0: -640, s1: -162, width: 10.0 },
+      { axis: 'z', center: -46, s0: 172, s1: 640, width: 10.0 },
+      { axis: 'z', center: 94, s0: -640, s1: -162, width: 10.0 },
+      { axis: 'z', center: 94, s0: 172, s1: 640, width: 10.0 },
+      { axis: 'z', center: 128, s0: -640, s1: -162, width: 10.0 },
+      { axis: 'z', center: 128, s0: 172, s1: 640, width: 10.0 },
     ];
     for (const h of highwayExtensions) {
-      addRoadRibbon(h.axis, h.center, h.s0, h.s1, 6.8);
+      addRoadRibbon(h.axis, h.center, h.s0, h.s1, h.width);
     }
 
     const barrierMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xe3a82b, roughness: 0.55 }));
     const postMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.6 }));
-    const barrierGeoX = this.tg(new THREE.BoxGeometry(0.24, 0.72, 7.2));
-    const barrierGeoZ = this.tg(new THREE.BoxGeometry(7.2, 0.72, 0.24));
+    const barrierGeoX = this.tg(new THREE.BoxGeometry(0.24, 0.72, 10.2));
+    const barrierGeoZ = this.tg(new THREE.BoxGeometry(10.2, 0.72, 0.24));
     for (const bx of [-205, 205]) {
       for (const bz of [-156, -102, -38, 10, 54, 114, 166]) {
         const b = new THREE.Mesh(barrierGeoX, barrierMat);
         b.position.set(bx, 0.42, bz);
-        const cap = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.28, 0.14, 7.25)), postMat);
+        const cap = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.28, 0.14, 10.25)), postMat);
         cap.position.set(bx, 0.8, bz);
         this.group.add(b, cap);
       }
@@ -423,7 +423,7 @@ export class OpenWorldCityVisuals {
       for (const bx of [-164, -96, -46, 31, 94, 128, 174]) {
         const b = new THREE.Mesh(barrierGeoZ, barrierMat);
         b.position.set(bx, 0.42, bz);
-        const cap = new THREE.Mesh(this.tg(new THREE.BoxGeometry(7.25, 0.14, 0.28)), postMat);
+        const cap = new THREE.Mesh(this.tg(new THREE.BoxGeometry(10.25, 0.14, 0.28)), postMat);
         cap.position.set(bx, 0.8, bz);
         this.group.add(b, cap);
       }
@@ -441,9 +441,13 @@ export class OpenWorldCityVisuals {
     );
     const railMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x263238, roughness: 0.44, metalness: 0.65 }));
 
-    const buildOneBridge = (bounds: typeof BRIDGE_BOUNDS | typeof SOUTH_BRIDGE_BOUNDS) => {
+    const buildOneBridge = (bounds: typeof BRIDGE_BOUNDS | typeof SOUTH_BRIDGE_BOUNDS, deckWidth: number) => {
       const spanX = bounds.maxX - bounds.minX;
       const midZ = (bounds.minZ + bounds.maxZ) * 0.5;
+      const totalSpanZ = bounds.maxZ - bounds.minZ;
+      const walkW = Math.max(1.2, (totalSpanZ - deckWidth) * 0.5);
+      const curbOffset = deckWidth * 0.5 + walkW * 0.5;
+      const railOffset = deckWidth * 0.5 + walkW - 0.1;
       const segments = 12;
       const segW = spanX / segments;
 
@@ -457,7 +461,7 @@ export class OpenWorldCityVisuals {
         const slope = Math.atan2(y1 - y0, segW);
         const segLen = Math.hypot(segW, y1 - y0) + 0.08;
 
-        const deck = new THREE.Mesh(this.tg(new THREE.BoxGeometry(segLen, 0.24, 6.8)), roadMat);
+        const deck = new THREE.Mesh(this.tg(new THREE.BoxGeometry(segLen, 0.24, deckWidth)), roadMat);
         deck.position.set(xc, yc - 0.12, midZ);
         deck.rotation.z = slope;
         deck.receiveShadow = true;
@@ -465,7 +469,7 @@ export class OpenWorldCityVisuals {
 
         if (i === 0 || i === segments - 1) {
           const isWest = i === 0;
-          const ramp = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.95, 0.1, 6.76)), roadMat);
+          const ramp = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.95, 0.1, deckWidth - 0.04)), roadMat);
           ramp.position.set(isWest ? bounds.minX - 0.42 : bounds.maxX + 0.42, -0.06, midZ);
           ramp.rotation.z = isWest ? 0.024 : -0.024;
           ramp.receiveShadow = true;
@@ -473,20 +477,20 @@ export class OpenWorldCityVisuals {
         }
 
         for (const side of [-1, 1]) {
-          const bz = midZ + side * 4.0;
-          const curb = new THREE.Mesh(this.tg(new THREE.BoxGeometry(segLen, 0.18, 1.2)), stoneMat);
+          const bz = midZ + side * curbOffset;
+          const curb = new THREE.Mesh(this.tg(new THREE.BoxGeometry(segLen, 0.18, walkW)), stoneMat);
           curb.position.set(xc, yc - 0.05, bz);
           curb.rotation.z = slope;
           curb.receiveShadow = true;
 
           const rail = new THREE.Mesh(this.tg(new THREE.BoxGeometry(segLen, 0.1, 0.14)), railMat);
-          rail.position.set(xc, yc + 0.85, bz + side * 0.52);
+          rail.position.set(xc, yc + 0.85, midZ + side * railOffset);
           rail.rotation.z = slope;
           this.group.add(curb, rail);
 
           if (i % 3 === 0 || i === segments - 1) {
             const baluster = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.18, 0.8, 0.18)), stoneMat);
-            baluster.position.set(xc, yc + 0.44, bz + side * 0.52);
+            baluster.position.set(xc, yc + 0.44, midZ + side * railOffset);
             baluster.receiveShadow = true;
             this.group.add(baluster);
           }
@@ -499,21 +503,21 @@ export class OpenWorldCityVisuals {
         const ey = sampleBridgeHeight(endX, midZ) ?? 0.05;
         for (const side of [-1, 1]) {
           const pylon = new THREE.Mesh(pylonGeo, stoneMat);
-          pylon.position.set(endX, ey + 0.75, midZ + side * 4.65);
+          pylon.position.set(endX, ey + 0.75, midZ + side * (railOffset + 0.05));
           pylon.castShadow = true;
           pylon.receiveShadow = true;
           this.group.add(pylon);
         }
       }
 
-      // Bridge side parapet colliders kept outside the dedicated 1.2m pedestrian sidewalks
+      // Bridge side parapet colliders kept outside the dedicated pedestrian sidewalks
       this.colliders.push(
         { minX: bounds.minX, maxX: bounds.maxX, minZ: bounds.minZ - 0.1, maxZ: bounds.minZ + 0.3 },
         { minX: bounds.minX, maxX: bounds.maxX, minZ: bounds.maxZ - 0.3, maxZ: bounds.maxZ + 0.1 },
       );
 
       // Bridge piers dropping cleanly into canal water
-      const pierGeo = this.tg(new THREE.BoxGeometry(1.6, 3.6, 9.2));
+      const pierGeo = this.tg(new THREE.BoxGeometry(1.6, 3.6, totalSpanZ));
       for (const px of [53, 62, 71]) {
         const py = sampleBridgeHeight(px, midZ) ?? 0.5;
         const pier = new THREE.Mesh(pierGeo, stoneMat);
@@ -524,8 +528,8 @@ export class OpenWorldCityVisuals {
       }
     };
 
-    buildOneBridge(BRIDGE_BOUNDS);
-    buildOneBridge(SOUTH_BRIDGE_BOUNDS);
+    buildOneBridge(BRIDGE_BOUNDS, 8.8);
+    buildOneBridge(SOUTH_BRIDGE_BOUNDS, 10.0);
   }
 
   private buildInstancedStreetProps(): THREE.InstancedMesh {
@@ -538,27 +542,27 @@ export class OpenWorldCityVisuals {
     const bollardMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xd9a83b, roughness: 0.5 }));
     const wireMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.78 }));
 
-    // Collect streetlamp coordinates across all avenues + bridges
+    // Collect streetlamp coordinates cleanly along widened road curbs & bridges
     const lamps: { x: number; y: number; z: number; rotY: number }[] = [];
     for (let x = -196; x <= 196; x += 22) {
       if (Math.abs(x) < 11) continue; // Keep front of Chai Empire veranda open
-      const bridgeY = sampleBridgeHeight(x, 14.0);
+      const bridgeY = sampleBridgeHeight(x, 15.0);
       const onBridgeSpan = bridgeY !== null;
-      const lz = onBridgeSpan ? 14.48 : 13.7;
+      const lz = onBridgeSpan ? 15.35 : 14.95;
       const yBase = bridgeY !== null ? bridgeY : 0;
       lamps.push({ x, y: yBase, z: lz, rotY: 0 });
     }
     for (let x = -190; x <= 190; x += 26) {
-      const bridgeY = sampleBridgeHeight(x, 58.0);
-      const lz = bridgeY !== null ? 58.48 : 57.7;
+      const bridgeY = sampleBridgeHeight(x, 59.5);
+      const lz = bridgeY !== null ? 59.95 : 59.65;
       lamps.push({ x, y: bridgeY ?? 0, z: lz, rotY: 0 });
     }
     for (let z = -148; z <= 156; z += 28) {
-      if (Math.abs(z - 10) < 9 || Math.abs(z - 54) < 9 || Math.abs(z + 38) < 9 || Math.abs(z + 102) < 9 || Math.abs(z - 114) < 9) continue;
-      lamps.push({ x: -42.1, y: 0, z, rotY: Math.PI / 2 });
-      lamps.push({ x: 97.9, y: 0, z, rotY: -Math.PI / 2 });
-      lamps.push({ x: -160.1, y: 0, z, rotY: Math.PI / 2 });
-      lamps.push({ x: 170.1, y: 0, z, rotY: -Math.PI / 2 });
+      if (Math.abs(z - 10) < 10.5 || Math.abs(z - 54) < 10.5 || Math.abs(z + 38) < 10.5 || Math.abs(z + 102) < 10.5 || Math.abs(z - 114) < 10.5) continue;
+      lamps.push({ x: -40.4, y: 0, z, rotY: Math.PI / 2 });
+      lamps.push({ x: 99.6, y: 0, z, rotY: -Math.PI / 2 });
+      lamps.push({ x: -158.4, y: 0, z, rotY: Math.PI / 2 });
+      lamps.push({ x: 168.4, y: 0, z, rotY: -Math.PI / 2 });
     }
 
     const postGeo = this.tg(new THREE.CylinderGeometry(0.055, 0.08, 4.6, 7));
@@ -617,24 +621,24 @@ export class OpenWorldCityVisuals {
       }
     }
 
-    // Instanced Neem/Gulmohar Shade Trees + Coconut Palms along avenues & parks across the full expanded city
+    // Instanced Neem/Gulmohar Shade Trees + Coconut Palms placed cleanly outside wide avenues
     const rawTreeCoords: { x: number; z: number; palm: boolean; scale: number }[] = [];
     for (let x = -196; x <= 196; x += 20) {
       if ((x > -34 && x < 24) || (x > 36 && x < 88)) continue;
-      rawTreeCoords.push({ x, z: 5.5, palm: Math.abs(x) % 2 === 1, scale: 0.95 + (Math.abs(x) % 3) * 0.12 });
-      rawTreeCoords.push({ x: x + 7, z: 14.8, palm: Math.abs(x) % 2 === 0, scale: 1.0 });
-      rawTreeCoords.push({ x, z: 59.2, palm: Math.abs(x) % 2 === 0, scale: 1.02 });
-      rawTreeCoords.push({ x: x + 5, z: -107.2, palm: Math.abs(x) % 2 === 1, scale: 0.98 });
+      rawTreeCoords.push({ x, z: 3.6, palm: Math.abs(x) % 2 === 1, scale: 0.95 + (Math.abs(x) % 3) * 0.12 });
+      rawTreeCoords.push({ x: x + 7, z: 16.4, palm: Math.abs(x) % 2 === 0, scale: 1.0 });
+      rawTreeCoords.push({ x, z: 61.2, palm: Math.abs(x) % 2 === 0, scale: 1.02 });
+      rawTreeCoords.push({ x: x + 5, z: -109.2, palm: Math.abs(x) % 2 === 1, scale: 0.98 });
     }
     for (let z = -148; z <= 156; z += 24) {
       if (Math.abs(z - 10) < 12 || Math.abs(z - 54) < 12 || Math.abs(z + 38) < 12 || Math.abs(z + 102) < 12 || Math.abs(z - 114) < 12) continue;
-      rawTreeCoords.push({ x: 36.2, z, palm: true, scale: 1.08 });
-      rawTreeCoords.push({ x: 87.8, z, palm: true, scale: 1.04 });
-      rawTreeCoords.push({ x: -39.5, z, palm: false, scale: 1.0 });
-      rawTreeCoords.push({ x: -102.5, z, palm: false, scale: 1.04 });
-      rawTreeCoords.push({ x: -157.5, z, palm: true, scale: 1.0 });
-      rawTreeCoords.push({ x: 134.5, z, palm: false, scale: 1.02 });
-      rawTreeCoords.push({ x: 167.5, z, palm: true, scale: 1.06 });
+      rawTreeCoords.push({ x: 38.2, z, palm: true, scale: 1.08 });
+      rawTreeCoords.push({ x: 86.2, z, palm: true, scale: 1.04 });
+      rawTreeCoords.push({ x: -38.8, z, palm: false, scale: 1.0 });
+      rawTreeCoords.push({ x: -103.5, z, palm: false, scale: 1.04 });
+      rawTreeCoords.push({ x: -156.5, z, palm: true, scale: 1.0 });
+      rawTreeCoords.push({ x: 135.5, z, palm: false, scale: 1.02 });
+      rawTreeCoords.push({ x: 166.5, z, palm: true, scale: 1.06 });
     }
     const isTreeClear = (tx: number, tz: number): boolean => {
       // Keep clear of Chai Adda + Nilgiri Dairy + front pedestrian crosswalks
@@ -923,9 +927,9 @@ export class OpenWorldCityVisuals {
 
     // 3. Roadside Pushcart Stalls (Flower Cart & Tender Coconut Cart) for micro-world life
     for (const [cx, cz, canopyColor] of [
-      [-23.2, 5.2, 0xd66a2e],
-      [23.2, 14.6, 0x3b8a6b],
-      [98.5, 14.6, 0xd8a136],
+      [-23.2, 4.4, 0xd66a2e],
+      [23.2, 15.6, 0x3b8a6b],
+      [101.2, 15.6, 0xd8a136],
     ] as [number, number, number][]) {
       const cart = new THREE.Group();
       cart.position.set(cx, 0, cz);

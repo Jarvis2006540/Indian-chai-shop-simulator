@@ -24,37 +24,15 @@ export const LoadingOverlay: React.FC<LoadingOverlayProps> = ({
           'radial-gradient(circle at 50% 42%, rgba(44, 28, 17, 0.96) 0%, rgba(18, 13, 10, 0.99) 68%, #120d0a 100%)',
       }}
     >
-      {/* Subtle compact background video behind loading screen */}
+      {/* Lightweight ambient glow backdrop (avoids duplicate boot MP4 CPU decode stutter) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
-      >
-        <div
-          className="w-[min(90vw,680px)] aspect-video rounded-2xl overflow-hidden opacity-40"
-          style={{
-            maskImage: 'radial-gradient(ellipse at center, rgba(0,0,0,0.95) 42%, rgba(0,0,0,0) 78%)',
-            WebkitMaskImage:
-              'radial-gradient(ellipse at center, rgba(0,0,0,0.95) 42%, rgba(0,0,0,0) 78%)',
-          }}
-        >
-          <video
-            src="/videos/loading-bg.mp4"
-            autoPlay
-            muted
-            loop
-            playsInline
-            preload="auto"
-            className="w-full h-full object-cover"
-          />
-        </div>
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(circle at 50% 46%, rgba(18, 13, 10, 0.45) 0%, rgba(18, 13, 10, 0.85) 68%, #120d0a 100%)',
-          }}
-        />
-      </div>
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 42%, rgba(249, 115, 22, 0.14) 0%, rgba(18, 13, 10, 0.94) 65%, #120d0a 100%)',
+        }}
+      />
 
       <div className="relative z-10 w-full max-w-sm flex flex-col items-center text-center">
         {/* Brass Samovar Emblem */}
@@ -106,14 +84,14 @@ export const LoadingOverlay: React.FC<LoadingOverlayProps> = ({
           <path d="M23 54 L41 54 L44 60 L20 60 Z" fill="#b8762a" />
         </svg>
 
-        <p className="text-[11px] font-semibold tracking-[0.28em] text-[#d9b785] uppercase mb-1.5">
-          Coimbatore
-        </p>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#f8ecd9] tracking-tight mb-2">
-          CHAI EMPIRE
+        <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-white tracking-tight mb-1">
+          Coimbatore City
         </h1>
+        <h2 className="text-lg sm:text-xl font-semibold text-[#f97316] tracking-wide mb-2">
+          Chai shop
+        </h2>
         <p className="text-xs text-[#cbb59a] mb-6">
-          Kovai Nagar Open World · 3D Chai Shop Simulator
+          Open World City · Colleges · IT Parks · Vehicle Driving
         </p>
 
         {/* Progress Bar */}

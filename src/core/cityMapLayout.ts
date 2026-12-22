@@ -41,16 +41,16 @@ export const CANAL_BOUNDS = {
 export const BRIDGE_BOUNDS = {
   minX: 40,
   maxX: 84,
-  minZ: 5.3,
-  maxZ: 14.7,
+  minZ: 4.3,
+  maxZ: 15.7,
   peakHeight: 1.1,
 } as const;
 
 export const SOUTH_BRIDGE_BOUNDS = {
   minX: 40,
   maxX: 84,
-  minZ: 49.3,
-  maxZ: 58.7,
+  minZ: 47.6,
+  maxZ: 60.4,
   peakHeight: 0.95,
 } as const;
 
@@ -65,25 +65,25 @@ export interface CityRoadSegment {
 }
 
 export const CITY_ROADS: readonly CityRoadSegment[] = [
-  { id: 'perimeter_north_w', axis: 'x', centerCoord: -156, start: -205, end: 36, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'perimeter_north_e', axis: 'x', centerCoord: -156, start: 88, end: 205, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'outer_north_west', axis: 'x', centerCoord: -102, start: -205, end: 36, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'outer_north_east', axis: 'x', centerCoord: -102, start: 88, end: 205, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'north_ring_west', axis: 'x', centerCoord: -38, start: -205, end: 36, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'north_ring_east', axis: 'x', centerCoord: -38, start: 88, end: 205, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'grand_ave', axis: 'x', centerCoord: 10, start: -205, end: 205, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'south_college_rd', axis: 'x', centerCoord: 54, start: -205, end: 205, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'outer_south_west', axis: 'x', centerCoord: 114, start: -205, end: 36, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'outer_south_east', axis: 'x', centerCoord: 114, start: 88, end: 205, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'perimeter_south_w', axis: 'x', centerCoord: 166, start: -205, end: 36, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'perimeter_south_e', axis: 'x', centerCoord: 166, start: 88, end: 205, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'far_west_ave', axis: 'z', centerCoord: -164, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'west_circle_ave', axis: 'z', centerCoord: -96, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'rs_puram_west_ave', axis: 'z', centerCoord: -46, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'canal_promenade_w', axis: 'z', centerCoord: 31, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'downtown_plaza_ave', axis: 'z', centerCoord: 94, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'transport_east_ave', axis: 'z', centerCoord: 128, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
-  { id: 'far_east_ave', axis: 'z', centerCoord: 174, start: -162, end: 172, width: 6.8, sidewalkWidth: 2.4 },
+  { id: 'perimeter_north_w', axis: 'x', centerCoord: -156, start: -205, end: 36, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'perimeter_north_e', axis: 'x', centerCoord: -156, start: 88, end: 205, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'outer_north_west', axis: 'x', centerCoord: -102, start: -205, end: 36, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'outer_north_east', axis: 'x', centerCoord: -102, start: 88, end: 205, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'north_ring_west', axis: 'x', centerCoord: -38, start: -205, end: 36, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'north_ring_east', axis: 'x', centerCoord: -38, start: 88, end: 205, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'grand_ave', axis: 'x', centerCoord: 10, start: -205, end: 205, width: 8.8, sidewalkWidth: 2.4 },
+  { id: 'south_college_rd', axis: 'x', centerCoord: 54, start: -205, end: 205, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'outer_south_west', axis: 'x', centerCoord: 114, start: -205, end: 36, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'outer_south_east', axis: 'x', centerCoord: 114, start: 88, end: 205, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'perimeter_south_w', axis: 'x', centerCoord: 166, start: -205, end: 36, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'perimeter_south_e', axis: 'x', centerCoord: 166, start: 88, end: 205, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'far_west_ave', axis: 'z', centerCoord: -164, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'west_circle_ave', axis: 'z', centerCoord: -96, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'rs_puram_west_ave', axis: 'z', centerCoord: -46, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'canal_promenade_w', axis: 'z', centerCoord: 31, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'downtown_plaza_ave', axis: 'z', centerCoord: 94, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'transport_east_ave', axis: 'z', centerCoord: 128, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'far_east_ave', axis: 'z', centerCoord: 174, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
 ];
 
 export interface CityIntersectionNode {
@@ -521,11 +521,11 @@ export interface DistrictBusStopSpec {
 }
 
 export const DISTRICT_BUS_STOPS: readonly DistrictBusStopSpec[] = [
-  { id: 'stop_psg', label: 'PSG College Bus Bay', district: 'college_district', x: -20, z: 59.5, yaw: Math.PI },
-  { id: 'stop_hindustan', label: 'Hindustan & Ramakrishna Bus Stop', district: 'university_town', x: -16, z: 119.5, yaw: Math.PI },
-  { id: 'stop_it_park', label: 'TCS · Infosys · Google IT Shuttle Bay', district: 'it_corridor', x: 133.2, z: -14, yaw: -Math.PI / 2 },
-  { id: 'stop_gandhipuram', label: 'Gandhipuram Town Bus Stand', district: 'gandhipuram_central', x: -26, z: -107.6, yaw: 0 },
-  { id: 'stop_transport', label: 'Kovai Terminus Platform Stop', district: 'transport_hub', x: 110, z: 59.5, yaw: Math.PI },
+  { id: 'stop_psg', label: 'PSG College Bus Bay', district: 'college_district', x: -20, z: 60.6, yaw: Math.PI },
+  { id: 'stop_hindustan', label: 'Hindustan & Ramakrishna Bus Stop', district: 'university_town', x: -16, z: 120.6, yaw: Math.PI },
+  { id: 'stop_it_park', label: 'TCS · Infosys · Google IT Shuttle Bay', district: 'it_corridor', x: 134.6, z: -14, yaw: -Math.PI / 2 },
+  { id: 'stop_gandhipuram', label: 'Gandhipuram Town Bus Stand', district: 'gandhipuram_central', x: -26, z: -108.6, yaw: 0 },
+  { id: 'stop_transport', label: 'Kovai Terminus Platform Stop', district: 'transport_hub', x: 110, z: 60.6, yaw: Math.PI },
 ];
 
 export function getDistrictAtPosition(x: number, z: number): DistrictId {
@@ -584,7 +584,7 @@ export function sampleBridgeHeight(x: number, z: number): number | null {
     z <= BRIDGE_BOUNDS.maxZ
   ) {
     const t = (x - BRIDGE_BOUNDS.minX) / (BRIDGE_BOUNDS.maxX - BRIDGE_BOUNDS.minX);
-    const walkwayBump = Math.abs(z - 10) > 3.4 ? 0.04 : 0;
+    const walkwayBump = Math.abs(z - 10) > 4.4 ? 0.04 : 0;
     return Math.sin(t * Math.PI) * BRIDGE_BOUNDS.peakHeight + walkwayBump;
   }
   if (
@@ -594,7 +594,7 @@ export function sampleBridgeHeight(x: number, z: number): number | null {
     z <= SOUTH_BRIDGE_BOUNDS.maxZ
   ) {
     const t = (x - SOUTH_BRIDGE_BOUNDS.minX) / (SOUTH_BRIDGE_BOUNDS.maxX - SOUTH_BRIDGE_BOUNDS.minX);
-    const walkwayBump = Math.abs(z - 54) > 3.4 ? 0.04 : 0;
+    const walkwayBump = Math.abs(z - 54) > 5.0 ? 0.04 : 0;
     return Math.sin(t * Math.PI) * SOUTH_BRIDGE_BOUNDS.peakHeight + walkwayBump;
   }
   return null;
@@ -617,13 +617,13 @@ export function sampleCityGroundElevation(
   }
 
   // 3. Chai Adda raised stone veranda deck
-  if (x >= -9.65 && x <= 10.15 && z >= -7.25 && z <= 5.95) {
+  if (x >= -9.65 && x <= 10.15 && z >= -7.25 && z <= 5.45) {
     return 0.2;
   }
 
   // 4. Outer stone plinth & front footpath apron
-  if (x >= -10.5 && x <= 10.55 && z >= -7.65 && z <= 6.65) {
-    return z > 6.35 ? -0.015 : 0.12;
+  if (x >= -10.5 && x <= 10.55 && z >= -7.65 && z <= 5.6) {
+    return z > 5.45 ? 0.04 : 0.12;
   }
 
   // 5. Enterable Neighbor Shops & Civic Venues (North & South of Grand Ave + Downtown Depot)
@@ -738,36 +738,49 @@ export function getLandmarkColliders(lm: CampusLandmarkSpec): AabbCollider[] {
 export class CitySpatialIndex {
   public readonly ready = true;
   private readonly buildingColliders: AabbCollider[] = [];
+  private readonly solidBlockColliders: AabbCollider[] = [];
+  private readonly enterableColliders: AabbCollider[] = [];
 
   constructor() {
     for (const b of CITY_BUILDING_BLOCKS) {
       if (b.replacedByGlb || LANDMARK_REPLACED_BLOCK_IDS.has(b.id)) continue;
       const hw = b.width / 2;
       const hd = b.depth / 2;
-      this.buildingColliders.push({
+      const box = {
         minX: b.centerX - hw,
         maxX: b.centerX + hw,
         minZ: b.centerZ - hd,
         maxZ: b.centerZ + hd,
-      });
+      };
+      this.solidBlockColliders.push(box);
+      this.buildingColliders.push(box);
     }
     for (const lm of CAMPUS_AND_OFFICE_LANDMARKS) {
-      this.buildingColliders.push(...getLandmarkColliders(lm));
+      this.enterableColliders.push(...getLandmarkColliders(lm));
     }
-    this.buildingColliders.push(...getPoliceStationColliders());
+    this.enterableColliders.push(...getPoliceStationColliders());
     for (const h of INDIAN_HOSPITALS) {
-      this.buildingColliders.push(...getHospitalColliders(h));
+      this.enterableColliders.push(...getHospitalColliders(h));
     }
-    this.buildingColliders.push(
+    this.enterableColliders.push(
       ...getPetrolBunkColliders(),
       ...getAtmBoothColliders(),
       ...getRtoOfficeColliders(),
       ...getTheatreColliders(),
     );
+    this.buildingColliders.push(...this.enterableColliders);
   }
 
   public getBuildingColliders(): readonly AabbCollider[] {
     return this.buildingColliders;
+  }
+
+  public getSolidBlockColliders(): readonly AabbCollider[] {
+    return this.solidBlockColliders;
+  }
+
+  public getEnterableColliders(): readonly AabbCollider[] {
+    return this.enterableColliders;
   }
 
   public isBlockedCircle(x: number, z: number, radius: number, playerY = 0): boolean {

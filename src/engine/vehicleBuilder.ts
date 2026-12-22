@@ -416,6 +416,7 @@ export class DrivableVehicleVisuals {
 
       unit.shadowMesh.visible = dist < 44 || v.occupiedByPlayer;
       unit.tiltGroup.rotation.z = v.leanAngle;
+      unit.tiltGroup.rotation.x = v.pitchAngle ?? 0;
 
       const vib = Math.abs(v.speed) > 0.2 ? Math.sin(tSec * 28) * 0.005 : 0;
       unit.tiltGroup.position.y = vib;

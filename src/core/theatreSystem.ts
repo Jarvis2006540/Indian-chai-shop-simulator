@@ -21,13 +21,13 @@ export const SHANTHI_THEATRE_SPEC: TheatreSpec = {
   name: 'SHANTHI CINEMAS · 70mm DOLBY ATMOS',
   tamilTitle: 'சாந்தி திரையரங்கம் · 4K லேசர்',
   subtitle: 'Coimbatore Iconic Theatre · Banners, Box Office & 3-Tier Auditorium',
-  centerX: -72.0,
-  centerZ: 30.5,
+  centerX: -135.0,
+  centerZ: 31.5,
   width: 20.0,
   depth: 26.0,
   height: 10.0,
   facingYaw: Math.PI,
-  replacesBlockId: 'blk_ind_2',
+  replacesBlockId: 'blk_ind_w5',
 };
 
 export interface TheatreMovieSpec {
@@ -203,6 +203,52 @@ export function sampleTheatreElevation(x: number, z: number, currentGroundY: num
   return 0.08;
 }
 
+export interface TheatreSeatWatchView {
+  tier: SeatTierId;
+  seatX: number;
+  seatEyeY: number;
+  seatZ: number;
+  screenYaw: number;
+  standX: number;
+  standGroundY: number;
+  standZ: number;
+}
+
+/**
+ * Returns exact world seat coordinates, camera look yaw toward the 70mm CinemaScope screen,
+ * and safe central-aisle standing coordinates when the player gets up to exit.
+ */
+export function getSeatWatchView(tier: SeatTierId): TheatreSeatWatchView {
+  const t = SHANTHI_THEATRE_SPEC;
+  const seatLocal =
+    tier === 'balcony'
+      ? { lx: -2.2, floorY: 3.88, lz: 4.2, aisleZ: 5.0 }
+      : tier === 'circle'
+        ? { lx: -2.2, floorY: 0.56, lz: -2.15, aisleZ: -1.8 }
+        : { lx: -2.2, floorY: 0.08, lz: -7.65, aisleZ: -7.4 };
+
+  const cosY = Math.cos(t.facingYaw);
+  const sinY = Math.sin(t.facingYaw);
+  const seatX = t.centerX + seatLocal.lx * cosY + seatLocal.lz * sinY;
+  const seatZ = t.centerZ - seatLocal.lx * sinY + seatLocal.lz * cosY;
+  const standX = t.centerX + 0 * cosY + seatLocal.aisleZ * sinY;
+  const standZ = t.centerZ - 0 * sinY + seatLocal.aisleZ * cosY;
+  const screenX = t.centerX + 0 * cosY + -12.4 * sinY;
+  const screenZ = t.centerZ - 0 * sinY + -12.4 * cosY;
+  const screenYaw = Math.atan2(-(screenX - seatX), -(screenZ - seatZ));
+
+  return {
+    tier,
+    seatX,
+    seatEyeY: seatLocal.floorY + 1.08,
+    seatZ,
+    screenYaw,
+    standX,
+    standGroundY: seatLocal.floorY,
+    standZ,
+  };
+}
+
 export function getTheatreColliders(): AabbCollider[] {
   const t = SHANTHI_THEATRE_SPEC;
   const hw = t.width * 0.5; // 10.0
@@ -239,9 +285,32 @@ export function getTheatreColliders(): AabbCollider[] {
   ];
 }
 
+export interface TheatreShowSlot {
+  slotIndex: 0 | 1 | 2;
+  slotLabel: string;
+}
+
+/**
+ * Automatically maps game time-of-day across 3 daily Indian theatre showtimes:
+ * - Morning Show (06:00 AM - 01:59 PM): Movie 1 (JANA NAYAGAN)
+ * - Matinee / Evening Show (02:00 PM - 07:29 PM): Movie 2 (LEO)
+ * - Night Show (07:30 PM - 05:59 AM): Movie 3 (THE GREATEST OF ALL TIME)
+ */
+export function getScheduledMovieSlot(minuteOfDay: number): TheatreShowSlot {
+  const m = ((Math.floor(minuteOfDay) % 1440) + 1440) % 1440;
+  if (m >= 360 && m < 840) {
+    return { slotIndex: 0, slotLabel: 'Morning Show · 10:30 AM Slot' };
+  }
+  if (m >= 840 && m < 1170) {
+    return { slotIndex: 1, slotLabel: 'Evening Show · 3:00 PM Slot' };
+  }
+  return { slotIndex: 2, slotLabel: 'Night Show · 9:45 PM Slot' };
+}
+
 export interface TheatreSnapshot {
   currentMovieIndex: number;
   movie: TheatreMovieSpec;
+  activeShowSlotLabel: string;
   totalSeats: number;
   occupiedSeats: number;
   availableSeats: number;
@@ -253,6 +322,8 @@ export interface TheatreSnapshot {
 export class TheatreBookingSystem {
   private readonly gm: GameManager;
   private currentMovieIndex = 0;
+  private lastScheduledSlotIdx: number | null = null;
+  private activeShowSlotLabel = 'Morning Show · 10:30 AM Slot';
   private occupiedSeats = 118; // Default busy show with ~36 seats open
   private playerTicketTier: SeatTierId | null = null;
   private playerTicketSeatLabel: string | null = null;
@@ -262,10 +333,31 @@ export class TheatreBookingSystem {
   }
 
   public reset(): void {
-    this.currentMovieIndex = 0;
+    const slot = getScheduledMovieSlot(this.gm.time.getSnapshot().minuteOfDay);
+    this.currentMovieIndex = slot.slotIndex;
+    this.lastScheduledSlotIdx = slot.slotIndex;
+    this.activeShowSlotLabel = slot.slotLabel;
     this.occupiedSeats = 118;
     this.playerTicketTier = null;
     this.playerTicketSeatLabel = null;
+  }
+
+  public syncScheduledShow(minuteOfDay: number): { changed: boolean; snapshot: TheatreSnapshot } {
+    const slot = getScheduledMovieSlot(minuteOfDay);
+    if (this.lastScheduledSlotIdx === null || slot.slotIndex !== this.lastScheduledSlotIdx) {
+      const prevMovie = this.currentMovieIndex;
+      this.lastScheduledSlotIdx = slot.slotIndex;
+      this.currentMovieIndex = slot.slotIndex;
+      this.activeShowSlotLabel = slot.slotLabel;
+      this.occupiedSeats = 114 + slot.slotIndex * 12;
+      this.playerTicketTier = null;
+      this.playerTicketSeatLabel = null;
+      return {
+        changed: prevMovie !== this.currentMovieIndex,
+        snapshot: this.getSnapshot(),
+      };
+    }
+    return { changed: false, snapshot: this.getSnapshot() };
   }
 
   public getSnapshot(): TheatreSnapshot {
@@ -274,6 +366,7 @@ export class TheatreBookingSystem {
     return {
       currentMovieIndex: this.currentMovieIndex,
       movie,
+      activeShowSlotLabel: this.activeShowSlotLabel,
       totalSeats: THEATRE_TOTAL_SEATS,
       occupiedSeats: this.occupiedSeats,
       availableSeats: available,

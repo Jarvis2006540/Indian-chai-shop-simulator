@@ -79,6 +79,8 @@ interface GameHudProps {
   emergencyDuty?: EmergencyMissionHudState | null;
   festivalBanner?: { isFestival: boolean; name: string } | null;
   rtoSnapshot?: RtoSnapshot | null;
+  seatedInTheatreTier?: string | null;
+  onStandUpFromTheatre?: () => void;
   onToggleEmergencyDuty?: () => void;
   onDial100?: () => void;
 }
@@ -147,6 +149,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   emergencyDuty = null,
   festivalBanner = null,
   rtoSnapshot = null,
+  seatedInTheatreTier = null,
+  onStandUpFromTheatre,
   onToggleEmergencyDuty,
   onDial100,
 }) => {
@@ -718,11 +722,23 @@ export const GameHud: React.FC<GameHudProps> = ({
           >
             <span className="h-2 w-2 rounded-full bg-[#ff5555] animate-pulse shrink-0" />
             <span className="font-semibold text-[#ffe3e3]">
-              Jailed in B-2 Police Lockup ·{' '}
-              <span className="font-mono-num text-[#ffd166]">
-                {Math.ceil(jailStatus.remainingSeconds)}s
-              </span>{' '}
-              remaining ({jailStatus.reason})
+              {jailStatus.phase === 'arrest_pickup' ? (
+                <>
+                  Arrested · <span className="text-[#ffd166]">TN-38 Police Patrol Jeep arriving</span> ({jailStatus.reason})
+                </>
+              ) : jailStatus.phase === 'jeep_transit' ? (
+                <>
+                  Inside TN-38 Police Jeep · <span className="text-[#ffd166]">Escorting to B-2 Jail Lock-Up</span> ({jailStatus.reason})
+                </>
+              ) : (
+                <>
+                  Jailed in B-2 Police Lockup ·{' '}
+                  <span className="font-mono-num text-[#ffd166]">
+                    {Math.ceil(jailStatus.remainingSeconds)}s
+                  </span>{' '}
+                  remaining ({jailStatus.reason})
+                </>
+              )}
             </span>
             {onServeJailSentence && (
               <button
@@ -1011,6 +1027,31 @@ export const GameHud: React.FC<GameHudProps> = ({
         onPunch={onPunch}
       />
 
+      {/* Theatre Seat Watch Mode Banner */}
+      {seatedInTheatreTier && !drivingState?.active && (
+        <div
+          data-testid="theatre-seat-banner"
+          className="fixed bottom-16 left-1/2 -translate-x-1/2 pointer-events-auto max-w-[94vw] px-4 py-2.5 rounded-xl border border-[#e63946]/65 shadow-2xl shadow-black/75 flex items-center gap-3"
+          style={{ backgroundColor: 'rgba(20, 10, 14, 0.92)' }}
+        >
+          <div className="leading-tight">
+            <div className="text-xs font-bold text-[#fde68a]">
+              Watching Movie · Shanthi Cinemas ({seatedInTheatreTier.toUpperCase()})
+            </div>
+            <div className="text-[11px] text-[#e2d4c0]">
+              Look around freely with mouse · Stand up to walk down the aisle & exit
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onStandUpFromTheatre}
+            className="px-3 py-1.5 rounded bg-[#d49235] hover:bg-[#e5a548] text-[#170f09] text-xs font-bold cursor-pointer"
+          >
+            Stand Up [E / Space]
+          </button>
+        </div>
+      )}
+
       {/* Active 3D Construction Mode Floating Control Bar */}
       {buildPreview?.active && (
         <div
@@ -1073,7 +1114,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 {typeof drivingState.fuelPct === 'number'
                   ? `Fuel ${drivingState.fuelPct}% · Body ${drivingState.conditionPct ?? 100}% · `
                   : ''}
-                W/S Drive · A/D Steer · Space Brake · O Doors · X Horn
+                W/S Drive &amp; Reverse · A/D Steer · Space Handbrake Drift · O Doors · X Horn
               </div>
             </div>
           </div>

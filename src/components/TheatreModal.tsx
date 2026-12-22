@@ -36,9 +36,9 @@ export const TheatreModal: React.FC<TheatreModalProps> = ({
       >
         <div className="modal-head">
           <div>
-            <div className="eyebrow">Shanthi Cinemas 70mm · Box Office Counter</div>
+            <div className="eyebrow">Shanthi Cinemas 70mm · {snapshot.activeShowSlotLabel}</div>
             <h2>{snapshot.movie.title}</h2>
-            <div style={{ fontSize: 12, opacity: 0.85 }}>{snapshot.movie.tamilTag} · {snapshot.movie.durationLabel}</div>
+            <div style={{ fontSize: 12, opacity: 0.85 }}>{snapshot.movie.tamilTag} · Auto-rotates by showtime · {snapshot.movie.durationLabel}</div>
           </div>
           <button type="button" className="btn btn-quiet" onClick={onClose}>
             ✕

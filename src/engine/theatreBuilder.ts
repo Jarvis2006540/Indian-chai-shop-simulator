@@ -29,6 +29,8 @@ export class IndianTheatreVisuals {
 
   private housefullCanvas!: HTMLCanvasElement;
   private housefullTex!: THREE.CanvasTexture;
+  private marqueeCanvas!: HTMLCanvasElement;
+  private marqueeTex!: THREE.CanvasTexture;
   private lastHousefullSig = '';
 
   private screenGlowLight!: THREE.PointLight;
@@ -98,19 +100,19 @@ export class IndianTheatreVisuals {
 
     // === 1. 3-TIER SHELL & FLOORS ===
     // Ground floor slab (0.08m across lobby + stalls + entrance porch)
-    const baseFloor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(spec.width, 0.14, spec.depth + 2.2)), steelMat);
+    const baseFloor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(spec.width - 0.1, 0.14, spec.depth + 2.2)), steelMat);
     baseFloor.position.set(0, 0.01, 1.0);
     // Exterior Maroon Carpet & Portico Floor
     const carpet = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.4, 0.025, 2.2)), crimsonMat);
-    carpet.position.set(0, 0.09, hd + 1.1);
+    carpet.position.set(0, 0.095, hd + 1.1);
     theatreRoot.add(baseFloor, carpet);
 
-    // Perimeter Auditorium Walls & Roof
+    // Perimeter Auditorium Walls & Roof (side walls trimmed to avoid corner overlap)
     const backWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(spec.width, h, 0.35)), darkWallMat);
     backWall.position.set(0, h * 0.5, -hd + 0.18);
-    const leftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.35, h, spec.depth)), darkWallMat);
+    const leftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.35, h, spec.depth - 0.72)), darkWallMat);
     leftWall.position.set(-hw + 0.18, h * 0.5, 0);
-    const rightWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.35, h, spec.depth)), darkWallMat);
+    const rightWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.35, h, spec.depth - 0.72)), darkWallMat);
     rightWall.position.set(hw - 0.18, h * 0.5, 0);
     const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(spec.width + 0.4, 0.32, spec.depth + 0.4)), crimsonMat);
     roof.position.set(0, h + 0.16, 0);
@@ -144,16 +146,16 @@ export class IndianTheatreVisuals {
       theatreRoot.add(b);
     }
 
-    // Marquee Title Signboard facing street (+Z local)
-    const signTex = this.paintTextSign(
-      'SHANTHI CINEMAS · 70mm',
-      '4K LASER · DOLBY ATMOS · 3-TIER AUDITORIUM',
-      '#1d070a',
-      '#f4b942',
-    );
+    // Dynamic Marquee Title Signboard facing street (+Z local) updated automatically per showtime
+    this.marqueeCanvas = document.createElement('canvas');
+    this.marqueeCanvas.width = 512;
+    this.marqueeCanvas.height = 128;
+    this.marqueeTex = new THREE.CanvasTexture(this.marqueeCanvas);
+    this.marqueeTex.colorSpace = THREE.SRGBColorSpace;
+    this.disposableTexs.push(this.marqueeTex);
     const marqueeSign = new THREE.Mesh(
       this.tg(new THREE.PlaneGeometry(10.8, 1.65)),
-      this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
+      this.tm(new THREE.MeshBasicMaterial({ map: this.marqueeTex })),
     );
     marqueeSign.position.set(0, 5.5, hd + 0.08);
     theatreRoot.add(marqueeSign);
@@ -217,10 +219,10 @@ export class IndianTheatreVisuals {
     }
 
     const doorProxy = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(doorHalf * 2.2, 2.9, 1.0)),
+      this.tg(new THREE.BoxGeometry(doorHalf * 2.2, 2.9, 1.6)),
       this.tm(new THREE.MeshBasicMaterial({ visible: false })),
     );
-    doorProxy.position.set(0, 1.45, hd);
+    doorProxy.position.set(0, 1.45, hd - 0.15);
     doorProxy.userData.interactKey = 'theatredoor:main';
     theatreRoot.add(doorProxy);
     this.interactProxies.push(doorProxy);
@@ -421,6 +423,22 @@ export class IndianTheatreVisuals {
     this.seatAudienceInst.count = 118;
     theatreRoot.add(fabricInst, armInst, this.seatAudienceInst);
 
+    // Interactive "Sit & Watch Movie [E]" tier proxies reachable from central aisle (Stalls, Circle, Balcony)
+    for (const [tierKey, px, py, pz] of [
+      ['stall', -1.25, 0.72, -7.65],
+      ['circle', -1.25, 1.15, -2.15],
+      ['balcony', -1.25, 4.42, 4.25],
+    ] as const) {
+      const sitProxy = new THREE.Mesh(
+        this.tg(new THREE.BoxGeometry(1.7, 1.25, 2.6)),
+        this.tm(new THREE.MeshBasicMaterial({ visible: false })),
+      );
+      sitProxy.position.set(px, py, pz);
+      sitProxy.userData.interactKey = `theatresit:${tierKey}`;
+      theatreRoot.add(sitProxy);
+      this.interactProxies.push(sitProxy);
+    }
+
     // === STEP 4: WALL ACOUSTICS, SURROUND SPEAKERS, GREEN EXIT DOORS & PROJECTION BEAM ===
     for (const az of [-9.5, -6.5, -3.5, -0.5, 2.5, 5.5]) {
       for (const sx of [-hw + 0.42, hw - 0.42]) {
@@ -573,17 +591,35 @@ export class IndianTheatreVisuals {
     isPlaying: boolean,
     audioMuted: boolean,
   ): void {
-    // 1. Animate Front Glass Entrance Doors
-    const target = this.doorsOpen ? 1.38 : 0;
+    // 1. Animate Front Glass Entrance Doors cleanly INWARD so opened leaves never obstruct outside paths
+    const target = this.doorsOpen ? 1.46 : 0;
     this.doorAngle += (target - this.doorAngle) * Math.min(1, 7 * dt);
-    this.leftDoorPivot.rotation.y = -this.doorAngle;
-    this.rightDoorPivot.rotation.y = this.doorAngle;
+    this.leftDoorPivot.rotation.y = this.doorAngle;
+    this.rightDoorPivot.rotation.y = -this.doorAngle;
 
-    // 2. Dynamic Housefull / Box Office Board + Audience Crowd Count
-    const hSig = `${snapshot.movie.id}|${snapshot.occupiedSeats}|${snapshot.isHousefull}`;
+    // 2. Dynamic Housefull / Box Office Board + Marquee Now-Showing Sign + Audience Crowd Count
+    const hSig = `${snapshot.movie.id}|${snapshot.activeShowSlotLabel}|${snapshot.occupiedSeats}|${snapshot.isHousefull}`;
     if (hSig !== this.lastHousefullSig) {
       this.lastHousefullSig = hSig;
       this.seatAudienceInst.count = Math.max(0, Math.min(THEATRE_TOTAL_SEATS, snapshot.occupiedSeats));
+
+      // Update Front Exterior Marquee Sign with Current Scheduled Movie
+      const mctx = this.marqueeCanvas.getContext('2d')!;
+      mctx.fillStyle = '#1d070a';
+      mctx.fillRect(0, 0, 512, 128);
+      mctx.strokeStyle = '#f4b942';
+      mctx.lineWidth = 6;
+      mctx.strokeRect(4, 4, 504, 120);
+      mctx.fillStyle = '#fde68a';
+      mctx.font = 'bold 24px sans-serif';
+      mctx.textAlign = 'center';
+      mctx.fillText(`SHANTHI CINEMAS · NOW PLAYING: ${snapshot.movie.title}`.slice(0, 38), 256, 52);
+      mctx.fillStyle = '#86efac';
+      mctx.font = 'bold 18px sans-serif';
+      mctx.fillText(`${snapshot.activeShowSlotLabel} · 4K LASER DOLBY ATMOS`, 256, 94);
+      this.marqueeTex.needsUpdate = true;
+
+      // Update Ticket Counter Status & Housefull Board
       const ctx = this.housefullCanvas.getContext('2d')!;
       ctx.fillStyle = snapshot.isHousefull ? '#7f1d1d' : '#14261c';
       ctx.fillRect(0, 0, 512, 160);
@@ -591,9 +627,9 @@ export class IndianTheatreVisuals {
       ctx.lineWidth = 7;
       ctx.strokeRect(5, 5, 502, 150);
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 24px sans-serif';
+      ctx.font = 'bold 22px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(snapshot.movie.title.slice(0, 26), 256, 44);
+      ctx.fillText(`${snapshot.movie.title.slice(0, 22)} (${snapshot.activeShowSlotLabel.split('·')[0].trim()})`, 256, 42);
       ctx.fillStyle = snapshot.isHousefull ? '#fde047' : '#86efac';
       ctx.font = 'bold 34px sans-serif';
       ctx.fillText(

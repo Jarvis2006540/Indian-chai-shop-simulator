@@ -16,8 +16,8 @@ test('Auto preset picks potato on software WebGL or low-core hardware and balanc
   });
   assert.equal(swProfile.tier, 'potato');
   assert.equal(swProfile.useMixamoCharacterGlbs, false);
-  assert.equal(swProfile.maxPedestrians, 12);
-  assert.equal(swProfile.maxTrafficVehicles, 6);
+  assert.equal(swProfile.maxPedestrians, 18);
+  assert.equal(swProfile.maxTrafficVehicles, 9);
   assert.equal(swProfile.shadowMapSize, 512);
   assert.equal(swProfile.maxPointLights, 0);
   assert.equal(swProfile.maxPixelRatio, 1.0);
@@ -52,16 +52,16 @@ test('Explicit presets enforce potato, balanced, and high graphics budgets', () 
   assert.equal(profiles[0].interiorStreamDistance, 24);
 
   assert.equal(profiles[1].tier, 'balanced');
-  assert.equal(profiles[1].maxPedestrians, 24);
-  assert.equal(profiles[1].maxTrafficVehicles, 10);
+  assert.equal(profiles[1].maxPedestrians, 36);
+  assert.equal(profiles[1].maxTrafficVehicles, 14);
   assert.equal(profiles[1].maxPointLights, 2);
   assert.equal(profiles[1].waterShaderDetail, 'full');
 
   assert.equal(profiles[2].tier, 'high');
-  assert.equal(profiles[2].shadowMapSize, 2048);
-  assert.equal(profiles[2].maxPedestrians, 42);
+  assert.equal(profiles[2].shadowMapSize, 1024);
+  assert.equal(profiles[2].maxPedestrians, 58);
   assert.equal(profiles[2].maxHeroMixamoPedestrians, 0);
-  assert.equal(profiles[2].maxTrafficVehicles, 14);
+  assert.equal(profiles[2].maxTrafficVehicles, 18);
   assert.equal(profiles[2].maxPointLights, 4);
-  assert.equal(profiles[2].maxPixelRatio, 1.5);
+  assert.equal(profiles[2].maxPixelRatio, 1.25);
 });

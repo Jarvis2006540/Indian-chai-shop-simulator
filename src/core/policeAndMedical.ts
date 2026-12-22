@@ -110,8 +110,11 @@ export interface PoliceEncounterSnapshot {
   canAffordFine: boolean;
 }
 
+export type JailCustodyPhase = 'arrest_pickup' | 'jeep_transit' | 'in_cell';
+
 export interface JailStatusSnapshot {
   isJailed: boolean;
+  phase?: JailCustodyPhase;
   remainingSeconds: number;
   totalSeconds: number;
   reason: string;
@@ -158,6 +161,36 @@ const OFFICER_PATROL_CONFIGS: readonly {
     rank: 'Station House Officer',
     isStationDuty: true,
     route: [INDIAN_POLICE_STATION.dutyDeskPos],
+  },
+  {
+    id: 'officer_writer_b2',
+    name: 'SI Muthukumar',
+    rank: 'FIR & Desk Officer',
+    isStationDuty: true,
+    route: [
+      localToWorldPoint(
+        INDIAN_POLICE_STATION.centerX,
+        INDIAN_POLICE_STATION.centerZ,
+        INDIAN_POLICE_STATION.facingYaw,
+        -4.4,
+        -3.1,
+      ),
+    ],
+  },
+  {
+    id: 'officer_lockup_b2',
+    name: 'HC Selvam',
+    rank: 'Lockup Cell Guard',
+    isStationDuty: true,
+    route: [
+      localToWorldPoint(
+        INDIAN_POLICE_STATION.centerX,
+        INDIAN_POLICE_STATION.centerZ,
+        INDIAN_POLICE_STATION.facingYaw,
+        2.9,
+        -0.35,
+      ),
+    ],
   },
   {
     id: 'officer_grand_west',
@@ -220,6 +253,27 @@ const OFFICER_PATROL_CONFIGS: readonly {
       { x: 22.0, z: -33.4 },
       { x: 22.0, z: -42.6 },
       { x: -36.0, z: -42.6 },
+    ],
+  },
+  {
+    id: 'officer_it_corridor',
+    name: 'Traffic SI Karthik',
+    rank: 'IT Park Beat Officer',
+    route: [
+      { x: 133.2, z: -90.0 },
+      { x: 133.2, z: -14.0 },
+      { x: 133.2, z: 42.0 },
+    ],
+  },
+  {
+    id: 'officer_industrial_rto',
+    name: 'Constable Mani',
+    rank: 'RTO & Mill Beat',
+    route: [
+      { x: -55.0, z: -20.5 },
+      { x: -92.0, z: -20.5 },
+      { x: -92.0, z: 5.4 },
+      { x: -55.0, z: 5.4 },
     ],
   },
 ];
@@ -288,6 +342,7 @@ export class PoliceAndMedicalSystem {
     this.pendingRowdySubduedEvent = null;
     this.jailState = {
       isJailed: false,
+      phase: 'in_cell',
       remainingSeconds: 0,
       totalSeconds: 15,
       reason: '',
@@ -922,6 +977,44 @@ export class PoliceAndMedicalSystem {
     };
   }
 
+  public beginPoliceJeepArrest(): {
+    ok: boolean;
+    stationSpot: { x: number; z: number; yaw: number };
+    sentenceSec: number;
+    reason: string;
+    message: string;
+  } {
+    const enc = this.pendingEncounter;
+    const totalSeconds = enc?.jailSeconds ?? 15;
+    const reason = enc?.reason ?? 'Disorderly conduct';
+
+    this.pendingEncounter = null;
+    this.activeIncident = null;
+    this.combatants.clear();
+    this.gm.progression.adjustReputation(-3);
+    this.jailState = {
+      isJailed: true,
+      phase: 'arrest_pickup',
+      remainingSeconds: totalSeconds,
+      totalSeconds,
+      reason,
+    };
+    this.returnOfficersToPatrol();
+
+    return {
+      ok: true,
+      stationSpot: { ...INDIAN_POLICE_STATION.jeepSpot },
+      sentenceSec: totalSeconds,
+      reason,
+      message: 'Arrested! TN-38 Police Patrol Jeep arriving to transport you to B-2 Lockup.',
+    };
+  }
+
+  public advancePoliceCustodyPhase(phase: JailCustodyPhase): void {
+    if (!this.jailState.isJailed) return;
+    this.jailState.phase = phase;
+  }
+
   public goToJail(): {
     ok: boolean;
     jailPos: { x: number; z: number; yaw: number };
@@ -937,6 +1030,7 @@ export class PoliceAndMedicalSystem {
     this.gm.progression.adjustReputation(-3);
     this.jailState = {
       isJailed: true,
+      phase: 'in_cell',
       remainingSeconds: totalSeconds,
       totalSeconds,
       reason,
@@ -956,6 +1050,7 @@ export class PoliceAndMedicalSystem {
       return { released: false, releasePos: INDIAN_POLICE_STATION.releasePos };
     }
     this.jailState.isJailed = false;
+    this.jailState.phase = 'in_cell';
     this.jailState.remainingSeconds = 0;
     this.gm.time.skipMinutes(120);
     this.encounterCooldownSec = 4.0;
@@ -1035,8 +1130,8 @@ export class PoliceAndMedicalSystem {
       }
     }
 
-    // 1. Update Jail Countdown if jailed
-    if (this.jailState.isJailed) {
+    // 1. Update Jail Countdown once inside the lockup cell (never count down while riding in the jeep!)
+    if (this.jailState.isJailed && (this.jailState.phase ?? 'in_cell') === 'in_cell') {
       this.jailState.remainingSeconds = Math.max(0, this.jailState.remainingSeconds - stepDt);
       if (this.jailState.remainingSeconds <= 0) {
         this.jailState.isJailed = false;

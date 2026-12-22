@@ -47,7 +47,7 @@ const POLICE_CALLOUTS = [
   { name: 'Brawl Gang', title: 'Market Street Brawl', x: -58.0, z: -8.0, reward: 320 },
   { name: 'Speeding Bike', title: 'Reckless Driving near Bridge', x: 32.0, z: -18.0, reward: 350 },
   { name: 'Trespasser', title: 'Disturbance at Bus Hub', x: -24.0, z: -92.0, reward: 300 },
-  { name: 'Blackmarketer', title: 'Touting near Shanthi Theatre', x: -79.0, z: 14.0, reward: 390 },
+  { name: 'Blackmarketer', title: 'Touting near Shanthi Theatre', x: -135.0, z: 15.0, reward: 390 },
   { name: 'Street Fight', title: 'Late Brawl in IT Park', x: 92.0, z: -14.0, reward: 420 },
 ] as const;
 

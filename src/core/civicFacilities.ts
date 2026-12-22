@@ -129,8 +129,8 @@ export const INDIAN_POLICE_STATION: PoliceStationSpec = {
     yaw: PS_YAW,
   },
   jeepSpot: {
-    x: -41.4,
-    z: -20.5,
+    x: -39.5,
+    z: -25.4,
     yaw: Math.PI,
   },
 };
@@ -358,16 +358,16 @@ export const ATM_KIOSKS: readonly AtmKioskSpec[] = [
     id: 'atm_central_market',
     bankName: 'Kovai Co-op Bank ATM',
     label: 'Town Hall Clock Arch ATM',
-    x: -50.5,
-    z: 3.8,
+    x: -52.4,
+    z: 3.6,
     yaw: 0,
   },
   {
     id: 'atm_it_corridor',
     bankName: 'Kovai Co-op Bank ATM',
     label: 'Downtown IT Plaza ATM',
-    x: 100.5,
-    z: 16.5,
+    x: 100.8,
+    z: 16.8,
     yaw: Math.PI,
   },
 ];

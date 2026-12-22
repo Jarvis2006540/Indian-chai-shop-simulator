@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GameManager } from './Services';
 import { AmbientPedestrianSystem, CITY_PEDESTRIAN_WAYPOINTS } from './ambientPedestrians';
-import { BRIDGE_BOUNDS, CANAL_BOUNDS, CitySpatialIndex } from './cityMapLayout';
+import { BRIDGE_BOUNDS, CANAL_BOUNDS, CitySpatialIndex, SOUTH_BRIDGE_BOUNDS } from './cityMapLayout';
+import { resolveCircleVsVehicleObb } from './vehicles';
 
 test('AmbientPedestrianSystem spans city districts including canal bridges and south avenue', () => {
   const hasWest = CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.x < 10);
@@ -20,8 +21,8 @@ test('AmbientPedestrianSystem spans city districts including canal bridges and s
   // Every waypoint on canal longitudes must lie on one of the two bridges, never inside canal water
   for (const wp of CITY_PEDESTRIAN_WAYPOINTS) {
     if (wp.x > CANAL_BOUNDS.minX + 1 && wp.x < CANAL_BOUNDS.maxX - 1) {
-      const onNorthBridge = wp.z >= 5.5 && wp.z <= 14.5;
-      const onSouthBridge = wp.z >= 49.5 && wp.z <= 58.5;
+      const onNorthBridge = wp.z >= BRIDGE_BOUNDS.minZ + 0.2 && wp.z <= BRIDGE_BOUNDS.maxZ - 0.2;
+      const onSouthBridge = wp.z >= SOUTH_BRIDGE_BOUNDS.minZ + 0.2 && wp.z <= SOUTH_BRIDGE_BOUNDS.maxZ - 0.2;
       assert.ok(onNorthBridge || onSouthBridge, `Waypoint (${wp.x}, ${wp.z}) sits in canal without bridge`);
     }
   }
@@ -105,17 +106,17 @@ test('Opposing pedestrian streams pass across canal bridges without head-on dead
   sys.setSpatialIndex(spatial);
   sys.setMaxPedestrians(32);
 
-  // Place multiple opposing pairs directly on both canal bridge corridors
-  const eastWp = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 52 && w.z === 6.0);
-  const westWp = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 72 && w.z === 6.0);
-  const sEastWp = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 52 && w.z === 58.0);
-  const sWestWp = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 72 && w.z === 58.0);
+  // Place multiple opposing pairs directly on both widened canal bridge corridors
+  const eastWp = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 52 && w.z === 4.95);
+  const westWp = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 72 && w.z === 4.95);
+  const sEastWp = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 52 && w.z === 59.6);
+  const sWestWp = CITY_PEDESTRIAN_WAYPOINTS.findIndex((w) => w.x === 72 && w.z === 59.6);
   assert.ok(eastWp >= 0 && westWp >= 0 && sEastWp >= 0 && sWestWp >= 0);
 
   const pairs = [
-    [eastWp, westWp, 6.0],
-    [eastWp, westWp, 6.0],
-    [sEastWp, sWestWp, 58.0],
+    [eastWp, westWp, 4.95],
+    [eastWp, westWp, 4.95],
+    [sEastWp, sWestWp, 59.6],
   ] as const;
 
   const tracked: ReturnType<AmbientPedestrianSystem['spawnDebugAgentAtWaypoint']>[] = [];
@@ -184,4 +185,26 @@ test('Routine pedestrians visit Colleges, IT Offices & Bus Stops across expanded
   assert.ok(CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.destinationTag === 'college'));
   assert.ok(CITY_PEDESTRIAN_WAYPOINTS.some((w) => w.destinationTag === 'office'));
   assert.ok(CITY_PEDESTRIAN_WAYPOINTS.filter((w) => w.type === 'bus_stop').length >= 5);
+});
+
+test('Pedestrians never ghost inside stopped vehicles parked on sidewalks or road shoulders', () => {
+  const gm = new GameManager();
+  const sys = new AmbientPedestrianSystem(gm);
+  sys.setSpatialIndex(new CitySpatialIndex());
+
+  // Spawn an agent right beside a stopped auto rickshaw on its path and advance
+  const agent = sys.spawnDebugAgentAtWaypoint(0, 'walking', 0);
+  const wpNext = CITY_PEDESTRIAN_WAYPOINTS[agent.targetWaypoint];
+  const parkedX = (agent.x + wpNext.x) * 0.5;
+  const parkedZ = (agent.z + wpNext.z) * 0.5;
+  const stoppedAuto = { x: parkedX, z: parkedZ, yaw: 0, kind: 'omni_van' as const, speed: 0 };
+
+  for (let i = 0; i < 40; i++) {
+    sys.updateWithTraffic(0.1, agent.x, agent.z, 0, {
+      simTimeSec: i * 0.1,
+      vehicles: [stoppedAuto],
+    });
+    const inside = resolveCircleVsVehicleObb(agent.x, agent.z, 0.34, stoppedAuto);
+    assert.equal(inside.collided, false, `Pedestrian ghosted inside stopped vehicle at step ${i}`);
+  }
 });

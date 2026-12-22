@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CITY_ROADS, CitySpatialIndex, sampleCityGroundElevation } from './cityMapLayout';
+import {
+  INDIAN_HOSPITALS,
+  INDIAN_PETROL_BUNK,
+  INDIAN_POLICE_STATION,
+} from './civicFacilities';
+import {
+  CAMPUS_AND_OFFICE_LANDMARKS,
+  CITY_ROADS,
+  CitySpatialIndex,
+  DISTRICT_BUS_STOPS,
+  sampleCityGroundElevation,
+} from './cityMapLayout';
+import { getCampusFloorY } from './campusInteriorsSpec';
+import { DrivableVehicleSystem } from './vehicles';
 import {
   INDIAN_RTO_OFFICE,
   RTO_QUIZ_QUESTIONS,
@@ -14,6 +27,8 @@ import {
   THEATRE_SEAT_LAYOUT,
   THEATRE_TOTAL_SEATS,
   TheatreBookingSystem,
+  getScheduledMovieSlot,
+  getSeatWatchView,
 } from './theatreSystem';
 
 test('TN-38 RTO Office placement is road-clear and enforces Indian LLR -> Practical Track -> Smart Card DL progression', () => {
@@ -46,23 +61,33 @@ test('TN-38 RTO Office placement is road-clear and enforces Indian LLR -> Practi
   const blockedTest = rto.startTrackTest('LMV');
   assert.equal(blockedTest.ok, false);
 
-  // Failing LLR quiz (< 4/5) does not grant LLR
+  // Failing LLR quiz (< 4/5) does not grant LLR; empty applicant name rejected
   const wrongAns = RTO_QUIZ_QUESTIONS.map((q) => (q.correctIdx + 1) % 3);
-  const failLlr = rto.submitLlrQuiz(wrongAns);
+  const badName = rto.submitLlrQuiz(RTO_QUIZ_QUESTIONS.map((q) => q.correctIdx), ' ');
+  assert.equal(badName.passed, false);
+  const failLlr = rto.submitLlrQuiz(wrongAns, 'Karthik Subramanian');
   assert.equal(failLlr.passed, false);
   assert.equal(rto.getSnapshot().hasLlr, false);
 
-  // Passing LLR quiz grants LLR
+  // Passing LLR quiz grants LLR with entered applicant name
   const rightAns = RTO_QUIZ_QUESTIONS.map((q) => q.correctIdx);
-  const passLlr = rto.submitLlrQuiz(rightAns);
+  const passLlr = rto.submitLlrQuiz(rightAns, 'Karthik Subramanian');
   assert.equal(passLlr.passed, true);
   assert.equal(rto.getSnapshot().hasLlr, true);
+  assert.equal(rto.getSnapshot().applicantName, 'Karthik Subramanian');
 
-  // Start & complete Practical 8-Track / H-Bay Test through all 4 checkpoints
+  // Start & complete Practical 8-Track / H-Bay Test facing south (+Z, spawnYaw = 0)
   const cashBefore = gm.economy.getBalance();
+  const cancelledRun = rto.startTrackTest('MCWG');
+  assert.equal(cancelledRun.ok, true);
+  assert.ok(rto.getSnapshot().activeTrackTest?.active);
+  rto.cancelTrackTest();
+  assert.equal(rto.getSnapshot().activeTrackTest, null);
+
   const started = rto.startTrackTest('LMV');
   assert.equal(started.ok, true);
-  assert.equal(gm.economy.getBalance(), cashBefore - 500);
+  assert.equal(started.spawnYaw, 0);
+  assert.equal(gm.economy.getBalance(), cashBefore - 1000);
 
   let passedDl = false;
   for (const cp of RTO_TRACK_CHECKPOINTS) {
@@ -121,4 +146,84 @@ test('Shanthi Cinemas 3-tier auditorium, real banners/videos, central aisle, bal
   const blockedBuy = booking.buyTicket('stall', 1);
   assert.equal(blockedBuy.ok, false);
   assert.ok(blockedBuy.message.includes('HOUSEFULL'));
+
+  // Sit & Watch Movie -> Stand up in walkable aisle cleanly
+  for (const tier of ['stall', 'circle', 'balcony'] as const) {
+    const view = getSeatWatchView(tier);
+    assert.equal(index.isBlockedCircle(view.standX, view.standZ, 0.34, view.standGroundY), false);
+    assert.ok(view.seatEyeY > view.standGroundY + 0.8);
+  }
+  // Auto showtime rotation changes movie across Morning (10:30), Evening (3:00), and Night (9:45)
+  booking.syncScheduledShow(10 * 60 + 30);
+  assert.equal(booking.getSnapshot().currentMovieIndex, 0);
+  booking.syncScheduledShow(15 * 60);
+  assert.equal(booking.getSnapshot().currentMovieIndex, 1);
+  assert.equal(getScheduledMovieSlot(21 * 60 + 45).slotIndex, 2);
+  booking.syncScheduledShow(21 * 60 + 45);
+  assert.equal(booking.getSnapshot().currentMovieIndex, 2);
+});
+
+test('Shanthi Cinemas, RTO, Bus Stops & Enterable Civic Buildings are obstacle-free', () => {
+  const index = new CitySpatialIndex();
+  const t = SHANTHI_THEATRE_SPEC;
+  const rtoTrack = INDIAN_RTO_OFFICE.testTrack;
+
+  // Theatre (-135, 31.5) stays completely clear of Petrol Bunk, Yadav Dhaba, Town Bus, Lorry, Pump, Warehouse
+  for (const blocker of [
+    { name: 'Petrol Bunk', x: INDIAN_PETROL_BUNK.centerX, z: INDIAN_PETROL_BUNK.centerZ, r: 8 },
+    { name: 'Yadav Dhaba', x: -68.0, z: 20.6, r: 8 },
+    { name: 'Town Bus', x: -58.5, z: 14.75, r: 6 },
+    { name: 'Ashok Leyland Lorry', x: -82.5, z: 5.25, r: 6 },
+    { name: 'Hand Water Pump', x: -32.2, z: 3.3, r: 4 },
+    { name: 'Tea Warehouse', x: -72.0, z: -1.4, r: 6 },
+  ]) {
+    const overlapsTheatre =
+      Math.abs(t.centerX - blocker.x) < t.width * 0.5 + blocker.r &&
+      Math.abs(t.centerZ - blocker.z) < t.depth * 0.5 + blocker.r;
+    assert.equal(overlapsTheatre, false, `Theatre overlaps ${blocker.name}`);
+  }
+
+  // RTO track (-72, -13.5, depth 11.5) stays north & clear of Tea Warehouse (-72, -1.4)
+  assert.ok(rtoTrack.centerZ + rtoTrack.depth * 0.5 < -6.5);
+
+  // Every District Bus Stop sidewalk landing spot IN FRONT of shelter is completely walkable
+  for (const bs of DISTRICT_BUS_STOPS) {
+    const landX = bs.x + Math.sin(bs.yaw) * 1.5;
+    const landZ = bs.z + Math.cos(bs.yaw) * 1.5;
+    assert.equal(
+      index.isBlockedCircle(landX, landZ, 0.34, 0.04),
+      false,
+      `Bus stop ${bs.id} landing blocked`,
+    );
+  }
+
+  // Enterable Police Station & Hospitals use exact unpadded bounds so doorways & interiors stay clear
+  assert.equal(
+    index.isBlockedCircle(INDIAN_POLICE_STATION.centerX, INDIAN_POLICE_STATION.centerZ + 4.0, 0.34, 0.08),
+    false,
+  );
+  for (const h of INDIAN_HOSPITALS) {
+    assert.equal(index.isBlockedCircle(h.centerX, h.centerZ, 0.34, 0.08), false);
+  }
+
+  // College & IT Office staircase landings (Flight A top / Flight B entry at local x=2.0, z=-2.5 / +2.5) stay unblocked on F2 & F3
+  const psg = CAMPUS_AND_OFFICE_LANDMARKS.find((l) => l.kind === 'college')!;
+  const it = CAMPUS_AND_OFFICE_LANDMARKS.find((l) => l.kind === 'it_office')!;
+  for (const lm of [psg, it]) {
+    const cosY = Math.cos(lm.facingYaw);
+    const sinY = Math.sin(lm.facingYaw);
+    for (const fIdx of [1, 2]) {
+      const fy = getCampusFloorY(fIdx);
+      for (const lz of [-2.4, 2.4]) {
+        const wx = lm.centerX + 2.0 * cosY + lz * sinY;
+        const wz = lm.centerZ - 2.0 * sinY + lz * cosY;
+        assert.equal(index.isBlockedCircle(wx, wz, 0.34, fy), false, `${lm.id} floor ${fIdx + 1} stair landing z=${lz} blocked`);
+      }
+    }
+  }
+
+  // Multiple Police Jeep road patrols exist across city routes
+  const vs = new DrivableVehicleSystem();
+  const policePatrols = vs.getAllVehicles().filter((v) => v.isTraffic && v.kind === 'police_jeep');
+  assert.ok(policePatrols.length >= 4, `Expected >=4 Police Jeep road patrols, found ${policePatrols.length}`);
 });

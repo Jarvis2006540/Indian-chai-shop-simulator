@@ -55,7 +55,7 @@ export class CityMapLayer {
     this.canalWater = new CanalWaterSystem(this.group);
     this.cityBuildings = new CityBuildingsVisuals(this.group, textures, isLowPower);
 
-    for (const b of this.spatialIndex.getBuildingColliders()) {
+    for (const b of this.spatialIndex.getSolidBlockColliders()) {
       this.colliders.push({
         minX: b.minX - 0.16,
         maxX: b.maxX + 0.16,
@@ -65,6 +65,8 @@ export class CityMapLayer {
         maxY: b.maxY,
       });
     }
+    // Keep enterable civic interiors, hospitals, police station, colleges, IT towers, RTO & theatre exact (no 0.16m door/corridor bloat)
+    this.colliders.push(...this.spatialIndex.getEnterableColliders());
     this.colliders.push(
       ...this.openWorldCity.colliders,
       ...this.cityBuildings.colliders,

@@ -42,10 +42,10 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
         <div className="max-w-md pointer-events-auto">
           {/* Bespoke inline SVG Title Crest & Wordmark */}
           <svg
-            viewBox="0 0 420 154"
-            className="w-full max-w-[390px] h-auto mb-5 overflow-visible"
+            viewBox="0 0 420 158"
+            className="w-full max-w-[400px] h-auto mb-5 overflow-visible"
             role="img"
-            aria-label="Chai Empire — Kovai Brass Chai Simulator"
+            aria-label="Coimbatore City — Chai shop"
           >
             <defs>
               <linearGradient id="brassCrest" x1="0" y1="0" x2="0" y2="1">
@@ -101,49 +101,65 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
             </g>
 
             {/* Ornamental Divider Line */}
-            <line x1="78" y1="36" x2="404" y2="36" stroke="#d4963a" strokeWidth="1" opacity="0.5" />
-            <circle cx="78" cy="36" r="2.5" fill="#d4963a" />
+            <line x1="78" y1="36" x2="404" y2="36" stroke="#fb923c" strokeWidth="1" opacity="0.55" />
+            <circle cx="78" cy="36" r="2.5" fill="#fb923c" />
 
-            {/* Region Kicker */}
+            {/* City Tag Kicker */}
             <text
               x="88"
               y="28"
-              fill="#d9b785"
-              fontSize="11.5"
+              fill="#e4c89f"
+              fontSize="11"
               fontWeight="600"
-              letterSpacing="3.2"
+              letterSpacing="2.8"
               fontFamily="Plus Jakarta Sans, sans-serif"
             >
-              COIMBATORE
+              OPEN WORLD SIMULATOR
             </text>
 
-            {/* Primary Title Lockup */}
+            {/* Bold White Primary Name */}
             <text
               x="10"
-              y="108"
-              fill="#f8ecd9"
-              fontSize="50"
-              fontWeight="700"
+              y="88"
+              fill="#ffffff"
+              fontSize="41"
+              fontWeight="800"
               letterSpacing="-0.5"
               fontFamily="Fraunces, Georgia, serif"
-              stroke="#1a110b"
-              strokeWidth="4"
+              stroke="#120b07"
+              strokeWidth="4.5"
               paintOrder="stroke fill"
             >
-              CHAI EMPIRE
+              Coimbatore City
+            </text>
+
+            {/* Medium Size Orange Subtitle */}
+            <text
+              x="12"
+              y="122"
+              fill="#f97316"
+              fontSize="26"
+              fontWeight="600"
+              letterSpacing="0.4"
+              fontFamily="Plus Jakarta Sans, sans-serif"
+              stroke="#140c07"
+              strokeWidth="3.2"
+              paintOrder="stroke fill"
+            >
+              Chai shop
             </text>
 
             {/* Subtitle line */}
             <text
               x="12"
-              y="138"
+              y="146"
               fill="#e4c89f"
-              fontSize="13"
+              fontSize="12.5"
               fontWeight="500"
-              letterSpacing="0.5"
+              letterSpacing="0.4"
               fontFamily="Plus Jakarta Sans, sans-serif"
             >
-              First-Person South Indian Chai Shop Simulator
+              Drive · Brew · Explore Colleges, IT Parks &amp; 70mm Theatre
             </text>
           </svg>
 

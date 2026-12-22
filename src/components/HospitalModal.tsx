@@ -30,10 +30,12 @@ export const HospitalModal: React.FC<HospitalModalProps> = ({
     <div
       data-testid="hospital-modal"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm pointer-events-auto"
+      onClick={onClose}
     >
       <div
         className="w-full max-w-xl rounded-2xl border-2 border-[#3fa796]/70 shadow-2xl shadow-black/80 overflow-hidden"
         style={{ backgroundColor: '#0f1f22' }}
+        onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 bg-gradient-to-r from-[#103d3a] to-[#19544f] border-b border-[#3fa796]/40 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">

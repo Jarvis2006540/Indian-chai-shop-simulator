@@ -326,6 +326,7 @@ export default function App() {
   const [rtoSnapshot, setRtoSnapshot] = useState<RtoSnapshot | null>(null);
   const [showTheatreModal, setShowTheatreModal] = useState<boolean>(false);
   const [theatreSnapshot, setTheatreSnapshot] = useState<TheatreSnapshot | null>(null);
+  const [seatedInTheatreTier, setSeatedInTheatreTier] = useState<string | null>(null);
   const [radarBlips, setRadarBlips] = useState<RadarBlipSnapshot[]>([]);
   const [emergencyDuty, setEmergencyDuty] = useState<EmergencyMissionHudState | null>(null);
   const [festivalBanner, setFestivalBanner] = useState<{ isFestival: boolean; name: string } | null>(null);
@@ -451,6 +452,7 @@ export default function App() {
     setActiveLiftInfo(null);
     setShowRtoModal(false);
     setShowTheatreModal(false);
+    setSeatedInTheatreTier(null);
     setEmergencyDuty(null);
     setJailStatus(null);
     setPlayerHp(100);
@@ -572,6 +574,34 @@ export default function App() {
       setShowTutorialModal(false);
       return;
     }
+    if (showMainMenuSettings) {
+      setShowMainMenuSettings(false);
+      return;
+    }
+    if (showRtoModal) {
+      setShowRtoModal(false);
+      return;
+    }
+    if (showTheatreModal) {
+      setShowTheatreModal(false);
+      return;
+    }
+    if (activeAtmId !== null) {
+      setActiveAtmId(null);
+      return;
+    }
+    if (activeBusStopId !== null) {
+      setActiveBusStopId(null);
+      return;
+    }
+    if (activeLiftInfo !== null) {
+      setActiveLiftInfo(null);
+      return;
+    }
+    if (activeHospitalId !== null) {
+      setActiveHospitalId(null);
+      return;
+    }
     if (activeOtherShop !== null) {
       setActiveOtherShop(null);
       return;
@@ -623,6 +653,13 @@ export default function App() {
         document.body.dataset.state = mapStateToDataset(current);
         if (current !== 'Playing') {
           setActiveStation(null);
+          setActiveOtherShop(null);
+          setActiveHospitalId(null);
+          setActiveAtmId(null);
+          setActiveBusStopId(null);
+          setActiveLiftInfo(null);
+          setShowRtoModal(false);
+          setShowTheatreModal(false);
         }
       }),
       gm.events.subscribe('timeTick', (snap) => setTimeSnap(snap)),
@@ -716,6 +753,7 @@ export default function App() {
             setShowTheatreModal(true);
           },
           onTheatreStateChange: (snap) => setTheatreSnapshot(snap),
+          onTheatreSeatedChange: (tier) => setSeatedInTheatreTier(tier),
           onRadarUpdate: (blips) => setRadarBlips(blips),
           onEmergencyDutyChange: (hud) => setEmergencyDuty(hud),
           onFestivalChange: (fest) => setFestivalBanner(fest),
@@ -995,6 +1033,8 @@ export default function App() {
           emergencyDuty={emergencyDuty}
           festivalBanner={festivalBanner}
           rtoSnapshot={rtoSnapshot}
+          seatedInTheatreTier={seatedInTheatreTier}
+          onStandUpFromTheatre={() => engineRef.current?.standUpFromTheatre()}
           onToggleEmergencyDuty={() => engineRef.current?.toggleEmergencyDuty()}
           onDial100={() => engineRef.current?.callPolice100()}
         />
@@ -1065,6 +1105,7 @@ export default function App() {
             handleActionFeedback(res.ok ? 'coin' : 'tap');
             gm.events.publish('notification', { message: res.message, tone: res.ok ? 'success' : 'warning' });
             setCash(gm.economy.getBalance());
+            setUiVersion((v) => v + 1);
           }}
           onWithdraw={(amt) => {
             const c = gm.time.getSnapshot();
@@ -1072,6 +1113,7 @@ export default function App() {
             handleActionFeedback(res.ok ? 'coin' : 'tap');
             gm.events.publish('notification', { message: res.message, tone: res.ok ? 'success' : 'warning' });
             setCash(gm.economy.getBalance());
+            setUiVersion((v) => v + 1);
           }}
           onClose={() => setActiveAtmId(null)}
         />
@@ -1091,6 +1133,7 @@ export default function App() {
             if (res?.ok) {
               setCash(gm.economy.getBalance());
               setActiveBusStopId(null);
+              setUiVersion((v) => v + 1);
             } else if (res) {
               gm.events.publish('notification', { message: res.message, tone: 'warning' });
             }
@@ -1120,18 +1163,28 @@ export default function App() {
           open
           snapshot={rtoSnapshot}
           cashBalance={cash}
-          onSubmitQuiz={(ans) => {
-            engineRef.current?.submitRtoQuiz(ans);
+          onSubmitQuiz={(ans, applicantName) => {
+            const res = engineRef.current?.submitRtoQuiz(ans, applicantName);
             setCash(gm.economy.getBalance());
+            setUiVersion((v) => v + 1);
+            return res;
           }}
           onStartTrackTest={(cat) => {
             const res = engineRef.current?.startRtoTrackTest(cat);
             setCash(gm.economy.getBalance());
+            setUiVersion((v) => v + 1);
             if (res?.ok) setShowRtoModal(false);
+            return res;
+          }}
+          onCancelTrackTest={() => {
+            engineRef.current?.cancelRtoTrackTest();
+            setUiVersion((v) => v + 1);
           }}
           onRenewPuc={() => {
-            engineRef.current?.renewRtoPuc();
+            const res = engineRef.current?.renewRtoPuc();
             setCash(gm.economy.getBalance());
+            setUiVersion((v) => v + 1);
+            return res;
           }}
           onClose={() => setShowRtoModal(false)}
         />

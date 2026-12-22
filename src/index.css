@@ -67,3 +67,118 @@
   overflow: hidden;
 }
 
+/* Shared civic/facility modal styling (RTO, Theatre, Bus Stop, Bank ATM, Building Lift) */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background-color: rgba(10, 7, 5, 0.8);
+  backdrop-filter: blur(4px);
+  pointer-events: auto;
+}
+
+.station-modal {
+  width: 100%;
+  max-width: 560px;
+  max-height: 88vh;
+  overflow-y: auto;
+  border-radius: 14px;
+  border: 1px solid rgba(212, 150, 58, 0.45);
+  background-color: #161b26;
+  color: #f8fafc;
+  padding: 20px 22px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.86);
+}
+
+.station-modal::-webkit-scrollbar {
+  width: 6px;
+}
+
+.station-modal::-webkit-scrollbar-track {
+  background: rgba(15, 20, 30, 0.9);
+}
+
+.station-modal::-webkit-scrollbar-thumb {
+  background: rgba(201, 147, 74, 0.5);
+  border-radius: 3px;
+}
+
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.modal-head h2 {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #f8ecd9;
+  margin: 2px 0 0;
+  line-height: 1.25;
+}
+
+.modal-head .eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background-color: #d49235;
+  color: #170f09;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: #e5a548;
+}
+
+.btn-secondary {
+  background-color: #242d3d;
+  color: #f1f5f9;
+  border-color: rgba(148, 163, 184, 0.28);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: #303c52;
+  border-color: rgba(148, 163, 184, 0.5);
+}
+
+.btn-quiet {
+  background-color: rgba(255, 255, 255, 0.07);
+  color: #e2e8f0;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.btn-quiet:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+

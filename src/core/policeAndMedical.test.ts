@@ -23,6 +23,14 @@ test('Indian Police Station and Indian Hospitals have walkable interiors, lockup
   assert.equal(sampleCityGroundElevation(INDIAN_POLICE_STATION.centerX, INDIAN_POLICE_STATION.centerZ), 0.08);
   assert.equal(index.isBlockedCircle(INDIAN_POLICE_STATION.releasePos.x, INDIAN_POLICE_STATION.releasePos.z, 0.32), false);
   assert.equal(index.isBlockedCircle(INDIAN_POLICE_STATION.jailCellPos.x, INDIAN_POLICE_STATION.jailCellPos.z, 0.32), false);
+  // Parked police jeep stays on its side apron bay clear of the front doorway (-38.2, -20.5)
+  assert.ok(
+    Math.hypot(
+      INDIAN_POLICE_STATION.jeepSpot.x - (INDIAN_POLICE_STATION.centerX - INDIAN_POLICE_STATION.depth * 0.5),
+      INDIAN_POLICE_STATION.jeepSpot.z - INDIAN_POLICE_STATION.centerZ,
+    ) >= 3.5,
+    'Police jeep parking spot must not block front police station door entry',
+  );
 
   // Verify Police Station is placed on a completely empty lot clear of roads, houses, shops & Grand Ave plaza
   const psHalfX = INDIAN_POLICE_STATION.depth * 0.5;
@@ -206,6 +214,51 @@ test('Police officers patrol roads, pursue fights/accidents, and offer Pay Fine 
   const rel = pm.serveJailSentenceFast();
   assert.equal(rel.released, true);
   assert.equal(pm.getJailStatus().isJailed, false);
+
+  // Full Arrest -> Police Jeep Pickup -> Ride Inside Jeep -> Put Inside B-2 Jail Lock-Up Flow
+  const acc2 = pm.registerAccident(
+    { x: -12.0, z: 8.5, impactSpeed: 8.2, hitPedestrianId: 'ambient_3' },
+    -12.0,
+    8.5,
+    { name: 'Shopper', source: 'ambient' },
+    vehicles,
+  );
+  assert.equal(acc2.policeAlerted, true);
+  const arrestStart = pm.beginPoliceJeepArrest();
+  assert.equal(arrestStart.ok, true);
+  assert.equal(pm.getJailStatus().phase, 'arrest_pickup');
+  const dispatchedJeep = vehicles.dispatchPoliceJeepEscort(
+    -12.0,
+    8.5,
+    arrestStart.stationSpot.x,
+    arrestStart.stationSpot.z,
+  );
+  assert.ok(dispatchedJeep);
+
+  let boarded = false;
+  let arrivedStation = false;
+  for (let i = 0; i < 320; i++) {
+    vehicles.update(0.08, null, { colliders: [] });
+    const evs = vehicles.consumePoliceEscortEvents();
+    for (const ev of evs) {
+      if (ev.type === 'boarded') {
+        boarded = true;
+        pm.advancePoliceCustodyPhase('jeep_transit');
+        assert.equal(vehicles.getEscortingPoliceJeep()?.policeEscort?.phase, 'to_station');
+      } else if (ev.type === 'arrived_station') {
+        arrivedStation = true;
+        pm.advancePoliceCustodyPhase('in_cell');
+      }
+    }
+    pm.update(0.08, dispatchedJeep.x, dispatchedJeep.z, false, vehicles);
+    if (arrivedStation) break;
+  }
+  assert.equal(boarded, true, 'Police jeep should pick up arrested player and board inside jeep');
+  assert.equal(arrivedStation, true, 'Police jeep should transport player to B-2 station lockup');
+  assert.equal(pm.getJailStatus().phase, 'in_cell');
+  assert.equal(pm.getJailStatus().isJailed, true);
+  const finalRel = pm.serveJailSentenceFast();
+  assert.equal(finalRel.released, true);
 });
 
 test('108 Indian Ambulance dispatches to injured NPC and admits them into an Indian Hospital bed', () => {

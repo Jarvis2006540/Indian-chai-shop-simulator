@@ -205,6 +205,35 @@ test('Vehicle steering returns cleanly to zero center when steer input releases'
   assert.equal(car.steerInput, 0, 'Steering should auto-center back to zero after releasing turn input');
 });
 
+test('GTA 5 vehicle physics supports acceleration squat, handbrake drift powerslide, and tire grip recovery', () => {
+  const sys = new DrivableVehicleSystem();
+  const jeep = sys.getAllVehicles().find((v) => v.kind === 'police_jeep')!;
+  assert.ok(jeep);
+  sys.enterVehicle(jeep.id);
+
+  // Accelerate cleanly up to speed -> positive speed + rear suspension squat (pitchAngle < 0)
+  for (let i = 0; i < 20; i++) {
+    sys.update(0.05, { throttle: 1, steer: 0, brake: false, boost: false, dt: 0.05 }, { bounds: OPEN_WORLD_BOUNDS, colliders: [] });
+  }
+  assert.ok(jeep.speed > 10, `Jeep should accelerate briskly (got ${jeep.speed.toFixed(2)})`);
+  assert.ok((jeep.pitchAngle ?? 0) < 0, 'Hard acceleration should squat rear suspension');
+
+  // Slam handbrake + full steer -> engages drift powerslide with measurable lateral tire slip
+  for (let i = 0; i < 8; i++) {
+    sys.update(0.05, { throttle: 0.4, steer: 1, brake: true, boost: false, dt: 0.05 }, { bounds: OPEN_WORLD_BOUNDS, colliders: [] });
+  }
+  assert.equal(jeep.isDrifting, true, 'Handbrake + steer at speed must trigger drift powerslide');
+  assert.ok(Math.abs(jeep.lateralSpeed ?? 0) > 0.25, 'Drift must build real lateral slip velocity');
+  assert.ok((jeep.pitchAngle ?? 0) > 0, 'Braking during drift should pitch nose down');
+
+  // Release handbrake + counter-straighten -> traction recovers smoothly back forward
+  for (let i = 0; i < 20; i++) {
+    sys.update(0.05, { throttle: 1, steer: 0, brake: false, boost: false, dt: 0.05 }, { bounds: OPEN_WORLD_BOUNDS, colliders: [] });
+  }
+  assert.equal(jeep.isDrifting, false);
+  assert.ok(Math.abs(jeep.lateralSpeed ?? 0) < 0.15, 'Tires should grip cleanly after releasing handbrake');
+});
+
 test('Player hunger and drinking water drain during shift and replenish by eating & drinking at Coimbatore Tiffin & Snacks', () => {
   const gm = new GameManager();
   gm.startNewGame();

@@ -304,13 +304,13 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehiclePhysicsSpec> = {
     displayName: 'Police Patrol Jeep',
     category: 'TN-38 Police 4x4',
     plateNumber: 'TN 38 G 0100',
-    maxForwardSpeed: 21.0,
-    maxReverseSpeed: 6.5,
-    accel: 13.0,
-    brakeDecel: 22.5,
-    coastDrag: 2.2,
-    turnRate: 2.05,
-    maxSteerRad: 0.5,
+    maxForwardSpeed: 24.5,
+    maxReverseSpeed: 7.2,
+    accel: 16.0,
+    brakeDecel: 24.0,
+    coastDrag: 1.85,
+    turnRate: 2.15,
+    maxSteerRad: 0.52,
     wheels: [
       { id: 'fl', radius: 0.37, steerable: true },
       { id: 'fr', radius: 0.37, steerable: true },
@@ -324,40 +324,56 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehiclePhysicsSpec> = {
   },
 };
 
+const VEHICLE_HANDLING: Record<
+  VehicleKind,
+  { grip: number; driftGrip: number; rollScale: number; pitchScale: number }
+> = {
+  tvs_xl100: { grip: 11.5, driftGrip: 3.4, rollScale: 0.19, pitchScale: 0.022 },
+  auto_rickshaw: { grip: 8.6, driftGrip: 2.1, rollScale: 0.068, pitchScale: 0.028 },
+  cargo_auto: { grip: 8.2, driftGrip: 2.2, rollScale: 0.062, pitchScale: 0.026 },
+  omni_van: { grip: 8.8, driftGrip: 2.0, rollScale: 0.056, pitchScale: 0.024 },
+  tata_ace: { grip: 8.0, driftGrip: 2.3, rollScale: 0.052, pitchScale: 0.024 },
+  bolero_pikup: { grip: 9.2, driftGrip: 2.15, rollScale: 0.048, pitchScale: 0.022 },
+  ashok_leyland_lorry: { grip: 7.4, driftGrip: 2.6, rollScale: 0.036, pitchScale: 0.018 },
+  town_bus: { grip: 7.6, driftGrip: 2.8, rollScale: 0.034, pitchScale: 0.016 },
+  ambulance: { grip: 9.8, driftGrip: 2.1, rollScale: 0.044, pitchScale: 0.02 },
+  police_jeep: { grip: 10.2, driftGrip: 1.9, rollScale: 0.046, pitchScale: 0.021 },
+};
+
 export interface TrafficPoint {
   x: number;
   z: number;
 }
 
-// Connected Left-Hand-Traffic (LHT) loops matching CITY_ROADS lanes with zero opposing-lane overlap
+// Connected Left-Hand-Traffic (LHT) loops matching widened 4-lane CITY_ROADS with zero opposing-lane overlap
 const TRAFFIC_LOOPS: readonly (readonly TrafficPoint[])[] = [
-  // Loop 0 (Clockwise Central-East Ring: Grand Ave Eastbound z=8.25 -> Transport East Southbound x=129.75 -> South College Westbound z=55.75 -> RS Puram Northbound x=-47.75)
+  // Loop 0 (Clockwise Central-East Ring: Grand Ave Eastbound z=7.8 -> Transport East Southbound x=130.5 -> South College Westbound z=56.5 -> RS Puram Northbound x=-48.5)
   [
-    { x: -47.75, z: 8.25 },
-    { x: 129.75, z: 8.25 },
-    { x: 129.75, z: 55.75 },
-    { x: -47.75, z: 55.75 },
+    { x: -48.5, z: 7.8 },
+    { x: 130.5, z: 7.8 },
+    { x: 130.5, z: 56.5 },
+    { x: -48.5, z: 56.5 },
   ],
-  // Loop 1 (Counter-Clockwise Inner Ring: RS Puram Southbound x=-44.25 -> South College Eastbound z=52.25 -> Downtown Northbound x=92.25 -> Grand Ave Westbound z=11.75)
+  // Loop 1 (Counter-Clockwise Inner Ring: RS Puram Southbound x=-43.5 -> South College Eastbound z=51.5 -> Downtown Northbound x=91.0 -> Grand Ave Westbound z=12.2)
   [
-    { x: -44.25, z: 11.75 },
-    { x: -44.25, z: 52.25 },
-    { x: 92.25, z: 52.25 },
-    { x: 92.25, z: 11.75 },
+    { x: -43.5, z: 12.2 },
+    { x: -43.5, z: 51.5 },
+    { x: 91.0, z: 51.5 },
+    { x: 91.0, z: 12.2 },
   ],
-  // Loop 2 (Clockwise West Industrial Loop: Outer North Eastbound z=-103.75 -> RS Puram Southbound x=-44.25 -> South College Westbound z=55.75 -> Far West Northbound x=-165.75)
+  // Loop 2 (Clockwise West Industrial Loop: Outer North Eastbound z=-104.5 -> RS Puram Southbound x=-43.5 -> South College Westbound z=56.5 -> Far West Northbound x=-166.5)
   [
-    { x: -165.75, z: -103.75 },
-    { x: -44.25, z: -103.75 },
-    { x: -44.25, z: 55.75 },
-    { x: -165.75, z: 55.75 },
+    { x: -166.5, z: -104.5 },
+    { x: -43.5, z: -104.5 },
+    { x: -43.5, z: 56.5 },
+    { x: -166.5, z: 56.5 },
   ],
-  // Loop 3 (Clockwise East IT & Transport Loop: Outer North Eastbound z=-103.75 -> Far East Southbound x=175.75 -> Outer South Westbound z=115.75 -> Downtown Northbound x=92.25)
+  // Loop 3 (Clockwise East IT & Transport Loop: Outer North Eastbound z=-104.5 -> Far East Southbound x=176.5 -> Outer South Westbound z=116.5 -> Downtown Northbound x=91.0)
   [
-    { x: 92.25, z: -103.75 },
-    { x: 175.75, z: -103.75 },
-    { x: 175.75, z: 115.75 },
-    { x: 92.25, z: 115.75 },
+    { x: 91.0, z: -104.5 },
+    { x: 176.5, z: -104.5 },
+    { x: 176.5, z: 116.5 },
+    { x: 91.0, z: 116.5 },
   ],
 ];
 
@@ -370,8 +386,13 @@ export interface DrivableVehicleState {
   z: number;
   yaw: number; // 0 = facing +Z
   speed: number; // signed forward speed m/s
+  vx?: number; // world-space planar velocity X
+  vz?: number; // world-space planar velocity Z
+  lateralSpeed?: number; // sideways drift velocity m/s
   steerInput: number; // -1..1 smoothed
-  leanAngle: number; // roll for 2-wheelers
+  leanAngle: number; // roll for 2-wheelers & suspension corners
+  pitchAngle?: number; // suspension squat/nose dive
+  isDrifting?: boolean;
   wheelSpin: number;
   pedalPhase: number;
   doorsOpen: boolean;
@@ -401,6 +422,23 @@ export interface DrivableVehicleState {
     hospitalZ: number;
     timer: number;
   } | null;
+  policeEscort?: {
+    phase: 'to_suspect' | 'boarding' | 'to_station' | 'unloading';
+    pickupX: number;
+    pickupZ: number;
+    stationX: number;
+    stationZ: number;
+    timer: number;
+    transitSec: number;
+  } | null;
+}
+
+export interface PoliceEscortEvent {
+  type: 'boarded' | 'arrived_station';
+  vehicleId: string;
+  x: number;
+  z: number;
+  yaw: number;
 }
 
 export interface VehicleAccidentEvent {
@@ -448,6 +486,7 @@ export class DrivableVehicleSystem {
   private accidentCooldown = 0;
   private readonly pendingAccidents: VehicleAccidentEvent[] = [];
   private readonly pendingAdmissions: AmbulanceAdmissionEvent[] = [];
+  private readonly pendingPoliceEscorts: PoliceEscortEvent[] = [];
 
   constructor() {
     this.reset();
@@ -460,6 +499,7 @@ export class DrivableVehicleSystem {
     this.accidentCooldown = 0;
     this.pendingAccidents.length = 0;
     this.pendingAdmissions.length = 0;
+    this.pendingPoliceEscorts.length = 0;
 
     // 1. Parked Player & Neighborhood Vehicles around the Chai Shop & Coimbatore Open World
     const parkedConfigs: Array<{
@@ -476,7 +516,7 @@ export class DrivableVehicleSystem {
         label: 'TVS XL 100 (TN 38 CC 8634)',
         kind: 'tvs_xl100',
         x: -12.6,
-        z: 5.45,
+        z: 4.55,
         yaw: Math.PI / 2,
         colorHex: 0x2a668a,
       },
@@ -485,7 +525,7 @@ export class DrivableVehicleSystem {
         label: 'Auto Rickshaw (TN 38 AZ 5192)',
         kind: 'auto_rickshaw',
         x: -18.2,
-        z: 5.45,
+        z: 4.5,
         yaw: Math.PI / 2,
         colorHex: 0xefb422,
       },
@@ -494,7 +534,7 @@ export class DrivableVehicleSystem {
         label: 'Goods 3-Wheeler (TN 38 BL 7412)',
         kind: 'cargo_auto',
         x: -24.8,
-        z: 5.45,
+        z: 4.5,
         yaw: Math.PI / 2,
         colorHex: 0xdca11d,
       },
@@ -503,7 +543,7 @@ export class DrivableVehicleSystem {
         label: 'Maruti Omni Van (TN 38 AK 2105)',
         kind: 'omni_van',
         x: 20.8,
-        z: 5.45,
+        z: 4.5,
         yaw: -Math.PI / 2,
         colorHex: 0xdbe2e8,
       },
@@ -511,8 +551,8 @@ export class DrivableVehicleSystem {
         id: 'veh_canal_bolero_pikup',
         label: 'Mahindra Bolero Pik-Up (TN 38 CF 6720)',
         kind: 'bolero_pikup',
-        x: 26.2,
-        z: 5.45,
+        x: 28.0,
+        z: 4.45,
         yaw: -Math.PI / 2,
         colorHex: 0xc9d2da,
       },
@@ -521,7 +561,7 @@ export class DrivableVehicleSystem {
         label: 'Ashok Leyland Lorry (TN 38)',
         kind: 'ashok_leyland_lorry',
         x: -82.5,
-        z: 5.25,
+        z: 4.35,
         yaw: Math.PI / 2,
         colorHex: 0xd17e2a,
       },
@@ -530,7 +570,7 @@ export class DrivableVehicleSystem {
         label: 'Coimbatore Town Bus (TN 38 AB 4022)',
         kind: 'town_bus',
         x: -58.5,
-        z: 14.75,
+        z: 15.65,
         yaw: Math.PI / 2,
         colorHex: 0x25725a,
       },
@@ -539,7 +579,7 @@ export class DrivableVehicleSystem {
         label: 'Tata Ace (TN 38 BM 1845)',
         kind: 'tata_ace',
         x: 103.5,
-        z: 14.55,
+        z: 15.65,
         yaw: -Math.PI / 2,
         colorHex: 0x396b88,
       },
@@ -548,7 +588,7 @@ export class DrivableVehicleSystem {
         label: 'Downtown Auto Rickshaw (TN 38 AZ 5192)',
         kind: 'auto_rickshaw',
         x: 99.5,
-        z: 5.45,
+        z: 4.55,
         yaw: -Math.PI / 2,
         colorHex: 0xefb422,
       },
@@ -557,7 +597,7 @@ export class DrivableVehicleSystem {
         label: 'City Center TVS XL 100 (TN 38 CC 8634)',
         kind: 'tvs_xl100',
         x: 107.2,
-        z: 14.55,
+        z: 15.65,
         yaw: Math.PI,
         colorHex: 0x2b7566,
       },
@@ -565,8 +605,8 @@ export class DrivableVehicleSystem {
         id: 'veh_police_jeep_b2',
         label: 'Police Patrol Jeep (TN 38 G 0100)',
         kind: 'police_jeep',
-        x: -41.4,
-        z: -20.5,
+        x: -39.5,
+        z: -25.4,
         yaw: Math.PI,
         colorHex: 0xf4f4f6,
       },
@@ -642,7 +682,7 @@ export class DrivableVehicleSystem {
         routeIdx: 0,
         targetWp: 1,
         x: -22,
-        z: 8.25,
+        z: 7.8,
         speed: 5.0,
         driver: 'man_kurta',
         colorHex: 0xefb422,
@@ -654,7 +694,7 @@ export class DrivableVehicleSystem {
         routeIdx: 0,
         targetWp: 1,
         x: 16,
-        z: 8.25,
+        z: 7.8,
         speed: 5.6,
         driver: 'man_sunglasses',
         colorHex: 0x2d698f,
@@ -666,7 +706,7 @@ export class DrivableVehicleSystem {
         routeIdx: 0,
         targetWp: 1,
         x: -38,
-        z: 8.25,
+        z: 7.8,
         speed: 4.8,
         driver: 'man_shaven',
         colorHex: 0xd17e2a,
@@ -678,7 +718,7 @@ export class DrivableVehicleSystem {
         routeIdx: 0,
         targetWp: 1,
         x: -3,
-        z: 8.25,
+        z: 7.8,
         speed: 4.8,
         driver: 'teenager',
         colorHex: 0x2f6b4e,
@@ -690,7 +730,7 @@ export class DrivableVehicleSystem {
         routeIdx: 1,
         targetWp: 0,
         x: 56,
-        z: 11.75,
+        z: 12.2,
         speed: 4.6,
         driver: 'man_kurta_2',
         colorHex: 0x1e6b54,
@@ -702,7 +742,7 @@ export class DrivableVehicleSystem {
         routeIdx: 1,
         targetWp: 0,
         x: 14,
-        z: 11.75,
+        z: 12.2,
         speed: 5.1,
         driver: 'man_casual',
         colorHex: 0xefb422,
@@ -714,7 +754,7 @@ export class DrivableVehicleSystem {
         routeIdx: 1,
         targetWp: 2,
         x: 10,
-        z: 52.25,
+        z: 51.5,
         speed: 6.0,
         driver: 'office_woman',
         colorHex: 0xdbe2e8,
@@ -725,7 +765,7 @@ export class DrivableVehicleSystem {
         kind: 'bolero_pikup',
         routeIdx: 0,
         targetWp: 2,
-        x: 129.75,
+        x: 130.5,
         z: 28,
         speed: 5.4,
         driver: 'man_dhoti',
@@ -737,7 +777,7 @@ export class DrivableVehicleSystem {
         kind: 'ashok_leyland_lorry',
         routeIdx: 1,
         targetWp: 1,
-        x: -44.25,
+        x: -43.5,
         z: 32,
         speed: 4.5,
         driver: 'man_kurta',
@@ -750,7 +790,7 @@ export class DrivableVehicleSystem {
         routeIdx: 2,
         targetWp: 1,
         x: -105,
-        z: -103.75,
+        z: -104.5,
         speed: 5.4,
         driver: 'man_shaven',
         colorHex: 0xc9d2da,
@@ -761,7 +801,7 @@ export class DrivableVehicleSystem {
         kind: 'ashok_leyland_lorry',
         routeIdx: 2,
         targetWp: 2,
-        x: -44.25,
+        x: -43.5,
         z: -56,
         speed: 4.6,
         driver: 'man_dhoti',
@@ -774,7 +814,7 @@ export class DrivableVehicleSystem {
         routeIdx: 3,
         targetWp: 1,
         x: 136,
-        z: -103.75,
+        z: -104.5,
         speed: 6.0,
         driver: 'office_woman',
         colorHex: 0xdbe2e8,
@@ -785,7 +825,7 @@ export class DrivableVehicleSystem {
         kind: 'town_bus',
         routeIdx: 3,
         targetWp: 2,
-        x: 175.75,
+        x: 176.5,
         z: 18,
         speed: 4.8,
         driver: 'man_kurta_2',
@@ -798,10 +838,58 @@ export class DrivableVehicleSystem {
         routeIdx: 0,
         targetWp: 1,
         x: 24,
-        z: 8.25,
+        z: 7.8,
         speed: 6.2,
         driver: 'man_shaven',
         colorHex: 0xffffff,
+      },
+      {
+        id: 'traffic_police_jeep_grand',
+        label: 'TN-38 Police Patrol 1 (TN 38 P 0100)',
+        kind: 'police_jeep',
+        routeIdx: 0,
+        targetWp: 3,
+        x: 38,
+        z: -40.5,
+        speed: 6.4,
+        driver: 'man_sunglasses',
+        colorHex: 0x162b5c,
+      },
+      {
+        id: 'traffic_police_jeep_south',
+        label: 'TN-38 Police Patrol 2 (TN 38 P 0102)',
+        kind: 'police_jeep',
+        routeIdx: 1,
+        targetWp: 3,
+        x: -18,
+        z: 56.5,
+        speed: 6.2,
+        driver: 'man_shaven',
+        colorHex: 0x162b5c,
+      },
+      {
+        id: 'traffic_police_jeep_west',
+        label: 'TN-38 Police Patrol 3 (TN 38 P 0104)',
+        kind: 'police_jeep',
+        routeIdx: 2,
+        targetWp: 0,
+        x: -72,
+        z: 7.8,
+        speed: 6.1,
+        driver: 'man_casual',
+        colorHex: 0x162b5c,
+      },
+      {
+        id: 'traffic_police_jeep_east',
+        label: 'TN-38 Police Patrol 4 (TN 38 P 0106)',
+        kind: 'police_jeep',
+        routeIdx: 3,
+        targetWp: 2,
+        x: 176.5,
+        z: -30,
+        speed: 6.3,
+        driver: 'man_sunglasses',
+        colorHex: 0x162b5c,
       },
     ];
 
@@ -1029,7 +1117,12 @@ export class DrivableVehicleSystem {
 
     v.occupiedByPlayer = false;
     v.speed = 0;
+    v.vx = 0;
+    v.vz = 0;
+    v.lateralSpeed = 0;
     v.leanAngle = 0;
+    v.pitchAngle = 0;
+    v.isDrifting = false;
     v.brakeLightOn = false;
     const label = v.label;
     this.activeVehicleId = null;
@@ -1162,6 +1255,75 @@ export class DrivableVehicleSystem {
     return out;
   }
 
+  public consumePoliceEscortEvents(): PoliceEscortEvent[] {
+    if (this.pendingPoliceEscorts.length === 0) return [];
+    const out = this.pendingPoliceEscorts.slice();
+    this.pendingPoliceEscorts.length = 0;
+    return out;
+  }
+
+  public getEscortingPoliceJeep(): DrivableVehicleState | null {
+    for (const v of this.vehicles.values()) {
+      if (v.policeEscort) return v;
+    }
+    return null;
+  }
+
+  public cancelPoliceEscort(): void {
+    for (const v of this.vehicles.values()) {
+      if (!v.policeEscort) continue;
+      v.policeEscort = null;
+      v.sirenActive = false;
+      v.doorsOpen = false;
+      if (v.id === 'veh_police_jeep_b2') {
+        v.isTraffic = false;
+        v.hasNpcDriver = false;
+      }
+    }
+  }
+
+  public dispatchPoliceJeepEscort(
+    pickupX: number,
+    pickupZ: number,
+    stationX: number,
+    stationZ: number,
+  ): DrivableVehicleState | null {
+    const jeeps = [
+      this.vehicles.get('traffic_police_jeep_grand'),
+      this.vehicles.get('traffic_police_jeep_south'),
+      this.vehicles.get('traffic_police_jeep_west'),
+      this.vehicles.get('traffic_police_jeep_east'),
+      this.vehicles.get('veh_police_jeep_b2'),
+    ].filter((v): v is DrivableVehicleState => Boolean(v && !v.occupiedByPlayer));
+
+    if (jeeps.length === 0) return null;
+    jeeps.sort((a, b) => Math.hypot(a.x - pickupX, a.z - pickupZ) - Math.hypot(b.x - pickupX, b.z - pickupZ));
+    const jeep = jeeps[0];
+
+    // If farthest patrol jeep is very far away, stage an immediate visible approach 22m down the avenue
+    if (Math.hypot(jeep.x - pickupX, jeep.z - pickupZ) > 36) {
+      const signX = pickupX >= 0 ? -1 : 1;
+      jeep.x = Math.max(-165, Math.min(165, pickupX + signX * 20));
+      jeep.z = Math.abs(pickupZ - 54) < Math.abs(pickupZ - 10) ? 54.0 : 10.0;
+      jeep.yaw = Math.atan2(pickupX - jeep.x, pickupZ - jeep.z);
+    }
+
+    jeep.isTraffic = true;
+    jeep.hasNpcDriver = true;
+    jeep.sirenActive = true;
+    jeep.doorsOpen = false;
+    jeep.policeEscort = {
+      phase: 'to_suspect',
+      pickupX,
+      pickupZ,
+      stationX,
+      stationZ,
+      timer: 0,
+      transitSec: 0,
+    };
+    return jeep;
+  }
+
   public dispatchAmbulanceTo(
     patientId: string,
     patientName: string,
@@ -1219,9 +1381,11 @@ export class DrivableVehicleSystem {
     for (const v of this.vehicles.values()) {
       if (v.occupiedByPlayer && playerInput) {
         const spec = VEHICLE_SPECS[v.kind];
-        const topSpeed = spec.maxForwardSpeed * (playerInput.boost ? 1.18 : 1.0);
+        const handling = VEHICLE_HANDLING[v.kind];
+        const topSpeed = spec.maxForwardSpeed * (playerInput.boost ? 1.2 : 1.0);
         const throttle = Math.max(-1, Math.min(1, playerInput.throttle));
         const steerTarget = Math.max(-1, Math.min(1, playerInput.steer));
+        // Speed-sensitive GTA V steering ramp: snappy low-speed city turns + smooth centering on release
         const steerBlend = (steerTarget === 0 ? 14.0 : 9.5) * stepDt;
         v.steerInput += (steerTarget - v.steerInput) * Math.min(1, steerBlend);
         if (steerTarget === 0 && Math.abs(v.steerInput) < 0.005) {
@@ -1234,43 +1398,96 @@ export class DrivableVehicleSystem {
         const drainRate = Math.abs(throttle) > 0.05 ? 0.55 : 0.06;
         v.fuel = Math.max(0, v.fuel - drainRate * stepDt);
 
+        const prevFwdX = Math.sin(v.yaw);
+        const prevFwdZ = Math.cos(v.yaw);
+        const prevRightX = Math.cos(v.yaw);
+        const prevRightZ = -Math.sin(v.yaw);
+        const curVx = v.vx ?? prevFwdX * v.speed;
+        const curVz = v.vz ?? prevFwdZ * v.speed;
+        let forwardVel = curVx * prevFwdX + curVz * prevFwdZ;
+        let lateralVel = curVx * prevRightX + curVz * prevRightZ;
+        const prevForwardVel = forwardVel;
+
+        const isHandbrakeDrift =
+          playerInput.brake && Math.abs(forwardVel) > 4.2 && Math.abs(v.steerInput) > 0.16;
+        v.isDrifting = isHandbrakeDrift;
+
         if (playerInput.brake) {
-          const decel = spec.brakeDecel * stepDt;
-          if (Math.abs(v.speed) <= decel) v.speed = 0;
-          else v.speed -= Math.sign(v.speed) * decel;
+          // Handbrake powerslide preserves momentum while bleeding speed cleanly; stationary/straight slams full brake
+          const decel = (isHandbrakeDrift ? spec.brakeDecel * 0.42 : spec.brakeDecel) * stepDt;
+          if (Math.abs(forwardVel) <= decel) forwardVel = 0;
+          else forwardVel -= Math.sign(forwardVel) * decel;
           v.brakeLightOn = true;
         } else if (Math.abs(throttle) > 0.02) {
-          v.brakeLightOn = throttle < 0;
+          v.brakeLightOn = throttle < 0 && forwardVel > 0.3;
           if (throttle > 0) {
-            if (v.speed < 0) v.speed += spec.brakeDecel * stepDt;
-            else v.speed = Math.min(effTopSpeed, v.speed + throttle * spec.accel * stepDt);
+            if (forwardVel < -0.2) {
+              forwardVel += spec.brakeDecel * 1.05 * stepDt;
+            } else {
+              // Progressive GTA V launch torque curve tapering smoothly toward top gear
+              const speedRatio = Math.min(1, Math.max(0, forwardVel) / Math.max(1, effTopSpeed));
+              const torqueCurve = 1.06 - 0.22 * speedRatio;
+              forwardVel = Math.min(effTopSpeed, forwardVel + throttle * spec.accel * torqueCurve * stepDt);
+            }
           } else {
-            if (v.speed > 0.4) v.speed -= spec.brakeDecel * stepDt;
-            else v.speed = Math.max(-spec.maxReverseSpeed, v.speed + throttle * spec.accel * 0.72 * stepDt);
+            if (forwardVel > 0.4) {
+              forwardVel -= spec.brakeDecel * stepDt;
+            } else {
+              forwardVel = Math.max(-spec.maxReverseSpeed, forwardVel + throttle * spec.accel * 0.78 * stepDt);
+            }
           }
         } else {
           v.brakeLightOn = false;
-          v.speed *= Math.exp(-spec.coastDrag * stepDt);
-          if (Math.abs(v.speed) < 0.05) v.speed = 0;
+          forwardVel *= Math.exp(-spec.coastDrag * 0.85 * stepDt);
+          if (Math.abs(forwardVel) < 0.05) forwardVel = 0;
         }
 
-        const absSpeed = Math.abs(v.speed);
-        const speedNorm = absSpeed < 0.2 ? 0 : Math.min(1, Math.max(0.28, absSpeed / 2.2));
-        const highSpeedStability = 1 - 0.22 * Math.min(1, absSpeed / Math.max(1, topSpeed));
-        const turnSign = v.speed >= -0.1 ? 1 : -1;
-        v.yaw -= v.steerInput * spec.turnRate * speedNorm * highSpeedStability * turnSign * stepDt;
+        const absSpeed = Math.abs(forwardVel);
+        const speedNorm = absSpeed < 0.2 ? 0 : Math.min(1, Math.max(0.28, absSpeed / 2.4));
+        const highSpeedStability = 1 - 0.28 * Math.min(1, absSpeed / Math.max(1, topSpeed));
+        const driftYawMult = isHandbrakeDrift ? 1.34 : 1.0;
+        const turnSign = forwardVel >= -0.1 ? 1 : -1;
+        const yawDelta =
+          -v.steerInput * spec.turnRate * speedNorm * highSpeedStability * driftYawMult * turnSign * stepDt;
+        v.yaw += yawDelta;
 
-        const targetLean =
-          v.kind === 'tvs_xl100'
-            ? -v.steerInput * speedNorm * 0.18
-            : -v.steerInput * speedNorm * 0.035;
-        v.leanAngle += (targetLean - v.leanAngle) * Math.min(1, 9 * stepDt);
-
-        const moveDist = v.speed * stepDt;
+        // Recompute body frame after turn & damp sideways tire slip (GTA V grip vs rear powerslide!)
         const fwdX = Math.sin(v.yaw);
         const fwdZ = Math.cos(v.yaw);
-        let nx = v.x + fwdX * moveDist;
-        let nz = v.z + fwdZ * moveDist;
+        const rightX = Math.cos(v.yaw);
+        const rightZ = -Math.sin(v.yaw);
+        const speedSlipCut =
+          !isHandbrakeDrift && absSpeed > 11 && Math.abs(v.steerInput) > 0.65 ? 0.65 : 1.0;
+        const activeGrip = (isHandbrakeDrift ? handling.driftGrip : handling.grip) * speedSlipCut;
+        // Steering injects mild lateral weight shift when drifting
+        if (isHandbrakeDrift) {
+          lateralVel += v.steerInput * Math.min(8, absSpeed * 0.42) * stepDt;
+        }
+        lateralVel *= Math.exp(-activeGrip * stepDt);
+        if (Math.abs(lateralVel) < 0.02) lateralVel = 0;
+
+        v.speed = forwardVel;
+        v.lateralSpeed = lateralVel;
+        const moveVx = fwdX * forwardVel + rightX * lateralVel;
+        const moveVz = fwdZ * forwardVel + rightZ * lateralVel;
+        v.vx = moveVx;
+        v.vz = moveVz;
+
+        // Authentic suspension roll + throttle squat / brake nose-dive
+        const targetLean =
+          v.kind === 'tvs_xl100'
+            ? -v.steerInput * speedNorm * handling.rollScale
+            : (v.steerInput * speedNorm + lateralVel * 0.06) * handling.rollScale;
+        v.leanAngle += (targetLean - v.leanAngle) * Math.min(1, 10 * stepDt);
+
+        const accelLong = Math.max(-18, Math.min(18, (forwardVel - prevForwardVel) / Math.max(0.01, stepDt)));
+        const targetPitch = -accelLong * 0.003 * (handling.pitchScale / 0.022);
+        const curPitch = v.pitchAngle ?? 0;
+        v.pitchAngle = curPitch + (targetPitch - curPitch) * Math.min(1, 11 * stepDt);
+
+        const moveDist = forwardVel * stepDt;
+        let nx = v.x + moveVx * stepDt;
+        let nz = v.z + moveVz * stepDt;
 
         nx = Math.max(bounds.minX + v.radius, Math.min(bounds.maxX - v.radius, nx));
         nz = Math.max(bounds.minZ + v.radius, Math.min(bounds.maxZ - v.radius, nz));
@@ -1349,7 +1566,10 @@ export class DrivableVehicleSystem {
           if (impactSpeed > 4.2) {
             v.condition = Math.max(15, v.condition - Math.min(12, impactSpeed * 0.65));
           }
-          v.speed *= 0.55;
+          v.speed *= 0.45;
+          v.vx = (v.vx ?? 0) * 0.4;
+          v.vz = (v.vz ?? 0) * 0.4;
+          v.lateralSpeed = 0;
         }
 
         v.x = nx;
@@ -1434,6 +1654,106 @@ export class DrivableVehicleSystem {
               v.sirenActive = false;
               if (v.id !== 'traffic_ambulance_1') {
                 v.isTraffic = false;
+              }
+            }
+          }
+        }
+        if (collision.sampleGroundY) {
+          v.y = collision.sampleGroundY(v.x, v.z);
+        }
+      } else if (v.policeEscort) {
+        const esc = v.policeEscort;
+        v.sirenActive = true;
+        v.hasNpcDriver = true;
+        esc.transitSec += stepDt;
+
+        if (esc.phase === 'to_suspect' || esc.phase === 'to_station') {
+          const destX = esc.phase === 'to_suspect' ? esc.pickupX : esc.stationX;
+          const destZ = esc.phase === 'to_suspect' ? esc.pickupZ : esc.stationZ;
+          let aimX = destX;
+          let aimZ = destZ;
+          const crossesCanal = (v.x < 40 && destX > 84) || (v.x > 84 && destX < 40);
+          const onBridge = v.x >= 38 && v.x <= 86;
+          if (crossesCanal && !onBridge) {
+            const useSouthBridge = Math.abs(v.z - 54) < Math.abs(v.z - 10);
+            const bridgeZ = useSouthBridge ? 54.0 : 10.0;
+            const entryX = v.x < 40 ? 39.0 : 85.0;
+            if (Math.hypot(v.x - entryX, v.z - bridgeZ) > 3.0) {
+              aimX = entryX;
+              aimZ = bridgeZ;
+            }
+          } else if (onBridge) {
+            aimZ = Math.abs(v.z - 54) < Math.abs(v.z - 10) ? 54.0 : 10.0;
+          }
+
+          const dx = aimX - v.x;
+          const dz = aimZ - v.z;
+          const dist = Math.hypot(dx, dz);
+          const destDist = Math.hypot(destX - v.x, destZ - v.z);
+          const pickupTimeout = esc.phase === 'to_suspect' && esc.transitSec > 5.0;
+          const stationTimeout = esc.phase === 'to_station' && esc.transitSec > 16.0;
+
+          if (destDist <= (esc.phase === 'to_suspect' ? 3.8 : 4.2) || pickupTimeout || stationTimeout) {
+            v.speed = 0;
+            v.brakeLightOn = true;
+            v.doorsOpen = true;
+            if (stationTimeout) {
+              v.x = esc.stationX;
+              v.z = esc.stationZ;
+            }
+            esc.phase = esc.phase === 'to_suspect' ? 'boarding' : 'unloading';
+            esc.timer = esc.phase === 'boarding' ? 0.95 : 0.85;
+          } else if (dist > 0.2) {
+            const targetYaw = Math.atan2(dx, dz);
+            v.yaw = lerpAngle(v.yaw, targetYaw, 7.2 * stepDt);
+            const desired = esc.phase === 'to_suspect' ? Math.min(10.5, Math.max(4.8, destDist * 1.1)) : Math.min(11.5, Math.max(5.5, destDist * 0.95));
+            v.speed += (desired - v.speed) * Math.min(1, 5.5 * stepDt);
+            v.brakeLightOn = false;
+            const stepDist = v.speed * stepDt;
+            const nx = v.x + Math.sin(v.yaw) * stepDist;
+            const nz = v.z + Math.cos(v.yaw) * stepDist;
+            if (!collision.isBlockedAt?.(nx, nz, v.radius * 0.78)) {
+              v.x = nx;
+              v.z = nz;
+            } else if (!collision.isBlockedAt?.(nx, v.z, v.radius * 0.78)) {
+              v.x = nx;
+            } else if (!collision.isBlockedAt?.(v.x, nz, v.radius * 0.78)) {
+              v.z = nz;
+            } else {
+              v.x = nx;
+              v.z = nz;
+            }
+            v.wheelSpin += stepDist / 0.24;
+          }
+        } else {
+          v.speed = 0;
+          v.brakeLightOn = true;
+          esc.timer -= stepDt;
+          if (esc.timer <= 0) {
+            v.doorsOpen = false;
+            if (esc.phase === 'boarding') {
+              esc.phase = 'to_station';
+              esc.transitSec = 0;
+              this.pendingPoliceEscorts.push({
+                type: 'boarded',
+                vehicleId: v.id,
+                x: v.x,
+                z: v.z,
+                yaw: v.yaw,
+              });
+            } else {
+              this.pendingPoliceEscorts.push({
+                type: 'arrived_station',
+                vehicleId: v.id,
+                x: v.x,
+                z: v.z,
+                yaw: v.yaw,
+              });
+              v.policeEscort = null;
+              v.sirenActive = false;
+              if (v.id === 'veh_police_jeep_b2') {
+                v.isTraffic = false;
+                v.hasNpcDriver = false;
               }
             }
           }

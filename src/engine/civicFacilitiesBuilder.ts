@@ -8,10 +8,16 @@ import {
   type AtmKioskSpec,
   type IndianHospitalSpec,
 } from '../core/civicFacilities';
-import { INDIAN_RTO_OFFICE } from '../core/rtoLicensing';
+import { INDIAN_RTO_OFFICE, RTO_CONE_POSITIONS } from '../core/rtoLicensing';
 import { sampleCityGroundElevation } from '../core/cityMapLayout';
 import type { AabbCollider } from '../core/playerController';
 import type { ResolvedQualityTier } from '../core/qualitySettings';
+import {
+  animateArticulatedHuman,
+  createArticulatedHuman,
+  createIndianPoliceOfficerRig,
+  type ArticulatedHumanInstance,
+} from './articulatedHumanRig';
 import type { ProceduralTextureSet } from './textures';
 
 interface FacilityDoorHandle {
@@ -44,6 +50,7 @@ export class CivicFacilitiesVisuals {
   private cellGateOpenProgress = 1;
   private readonly cellGateCollider: AabbCollider;
   private readonly interiorGroups: { group: THREE.Group; x: number; z: number }[] = [];
+  private readonly facilityNpcs: { rig: ArticulatedHumanInstance; seated: boolean; talking: boolean; seed: number; x: number; z: number }[] = [];
   private rtoCheckpointRing: THREE.Mesh | null = null;
   private rtoCheckpointBeam: THREE.Mesh | null = null;
 
@@ -184,15 +191,15 @@ export class CivicFacilitiesVisuals {
       parent.add(piv);
     }
 
-    const angle = initiallyOpen ? 1.32 : 0;
-    leftPivot.rotation.y = -angle;
-    rightPivot.rotation.y = angle;
+    const angle = initiallyOpen ? 1.46 : 0;
+    leftPivot.rotation.y = angle;
+    rightPivot.rotation.y = -angle;
 
     const proxy = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(doorHalf * 2.1, 2.6, 0.9)),
+      this.tg(new THREE.BoxGeometry(doorHalf * 2.2, 2.7, 1.35)),
       this.tm(new THREE.MeshBasicMaterial({ visible: false })),
     );
-    proxy.position.set(0, 1.3, hd);
+    proxy.position.set(0, 1.3, hd - 0.05);
     proxy.userData.interactKey = `civicdoor:${key}`;
     parent.add(proxy);
     this.interactProxies.push(proxy);
@@ -272,49 +279,51 @@ export class CivicFacilitiesVisuals {
       }),
     );
 
-    // Floor, Plinth, Veranda Steps & Roof
-    const floor = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(w - 0.1, d - 0.1)), floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = 0.03;
+    // Floor, Plinth, Veranda Steps & Roof (non-coplanar so interior tiles never z-fight)
+    floorMat.polygonOffset = true;
+    floorMat.polygonOffsetFactor = -1;
+    floorMat.polygonOffsetUnits = -1;
+    const floor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w - 0.16, 0.08, d - 0.16)), floorMat);
+    floor.position.y = -0.025;
     floor.receiveShadow = true;
 
     const plinth = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(w + 0.5, 0.16, d + 0.5)),
+      this.tg(new THREE.BoxGeometry(w + 0.5, 0.14, d + 0.5)),
       this.tm(new THREE.MeshStandardMaterial({ color: 0x5d564e, roughness: 0.9 })),
     );
-    plinth.position.set(0, -0.05, 0);
+    plinth.position.set(0, -0.1, 0);
 
     const veranda = new THREE.Mesh(
       this.tg(new THREE.BoxGeometry(w + 0.8, 0.12, 1.9)),
       this.tm(new THREE.MeshStandardMaterial({ color: 0x7b7268, roughness: 0.88 })),
     );
-    veranda.position.set(0, -0.02, hd + 0.95);
+    veranda.position.set(0, -0.06, hd + 0.95);
     veranda.receiveShadow = true;
 
-    const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.5, 0.36, d + 0.5)), wallMat);
-    roof.position.set(0, h + 0.18, 0);
+    const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.5, 0.34, d + 0.5)), wallMat);
+    roof.position.set(0, h + 0.17, 0);
     roof.castShadow = !this.isLowPower;
 
-    const parapetTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.65, 0.32, d + 0.65)), navyTrimMat);
-    parapetTop.position.set(0, h + 0.5, 0);
+    const parapetTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.65, 0.3, d + 0.65)), navyTrimMat);
+    parapetTop.position.set(0, h + 0.495, 0);
     const parapetCrimson = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.68, 0.14, d + 0.68)), crimsonTrimMat);
     parapetCrimson.position.set(0, h + 0.72, 0);
 
-    // Perimeter Walls + Front Windows
+    // Perimeter Walls + Front Windows (side walls trimmed to avoid corner z-fighting)
     const backWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w, h, 0.26)), wallMat);
     backWall.position.set(0, h * 0.5, -hd + 0.13);
-    const leftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d)), wallMat);
+    const leftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d - 0.54)), wallMat);
     leftWall.position.set(-hw + 0.13, h * 0.5, 0);
-    const rightWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d)), wallMat);
+    const rightWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d - 0.54)), wallMat);
     rightWall.position.set(hw - 0.13, h * 0.5, 0);
 
-    // Khaki lower dado stripe around exterior walls
-    const backBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.04, 1.1, 0.29)), khakiBandMat);
-    backBand.position.set(0, 0.55, -hd + 0.13);
-    const leftBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.29, 1.1, d + 0.04)), khakiBandMat);
-    leftBand.position.set(-hw + 0.13, 0.55, 0);
-    const rightBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.29, 1.1, d + 0.04)), khakiBandMat);
-    rightBand.position.set(hw - 0.13, 0.55, 0);
+    // Khaki lower dado stripe around exterior walls (offset outward slightly so never coplanar)
+    const backBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.04, 1.08, 0.04)), khakiBandMat);
+    backBand.position.set(0, 0.54, -hd - 0.02);
+    const leftBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.04, 1.08, d + 0.02)), khakiBandMat);
+    leftBand.position.set(-hw - 0.02, 0.54, 0);
+    const rightBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.04, 1.08, d + 0.02)), khakiBandMat);
+    rightBand.position.set(hw + 0.02, 0.54, 0);
 
     const sideW = hw - doorHalf;
     for (const side of [-1, 1]) {
@@ -453,14 +462,35 @@ export class CivicFacilitiesVisuals {
     interior.add(desk, deskTop, firBook, monitor, deskProxy);
     this.interactProxies.push(deskProxy);
 
-    // 2. Constable Briefing Desk & Steel Arms/Evidence Almirah (rear-left)
+    // 2. Constable Briefing Desk, Wireless Radio Console, Notice Board & Steel Evidence Almirah (rear-left)
     const rearDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.4, 0.78, 0.85)), teakMat);
     rearDesk.position.set(-4.4, 0.39, -4.05);
     const almirah = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.4, 2.2, 0.55)), steelMat);
     almirah.position.set(-6.0, 1.1, -4.5);
     const bench = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.6, 0.46, 0.52)), teakMat);
     bench.position.set(-4.6, 0.23, 3.6);
-    interior.add(rearDesk, almirah, bench);
+    const bench2 = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.4, 0.46, 0.52)), teakMat);
+    bench2.position.set(4.6, 0.23, 3.6);
+    const wirelessBox = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(0.45, 0.22, 0.32)),
+      this.tm(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 })),
+    );
+    wirelessBox.position.set(-1.95, 1.1, 0.45);
+    const rosterBoardTex = this.paintBoard(
+      'B-2 POLICE DUTY ROSTER & DIAL 100',
+      '108 EMERGENCY · LAW & ORDER · PATROL UNITS',
+      'TN-38 P 0100 · P 0102 · P 0104 · P 0106 ACTIVE',
+      '#1e293b',
+      '#38bdf8',
+      '#fde047',
+      '#cbd5e1',
+    );
+    const rosterBoard = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(2.8, 1.1)),
+      this.tm(new THREE.MeshBasicMaterial({ map: rosterBoardTex })),
+    );
+    rosterBoard.position.set(-4.2, 2.25, -hd + 0.32);
+    interior.add(rearDesk, almirah, bench, bench2, wirelessBox, rosterBoard);
 
     // 3. Twin Iron-Barred Lockup Cells (rear-right lx: 1.5..6.8, lz: -5.2..-1.1)
     const cellDivider = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.18, h - 0.1, 4.1)), wallMat);
@@ -579,37 +609,39 @@ export class CivicFacilitiesVisuals {
       }),
     );
 
-    // Floor, Plinth, Ambulance Portico & Roof
-    const floor = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(w - 0.1, d - 0.1)), floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = 0.03;
+    // Floor, Plinth, Ambulance Portico & Roof (non-coplanar to eliminate indoor flicker)
+    floorMat.polygonOffset = true;
+    floorMat.polygonOffsetFactor = -1;
+    floorMat.polygonOffsetUnits = -1;
+    const floor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w - 0.16, 0.08, d - 0.16)), floorMat);
+    floor.position.y = -0.025;
     floor.receiveShadow = true;
 
     const plinth = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(w + 0.6, 0.16, d + 0.6)),
+      this.tg(new THREE.BoxGeometry(w + 0.6, 0.14, d + 0.6)),
       this.tm(new THREE.MeshStandardMaterial({ color: 0x6c7578, roughness: 0.88 })),
     );
-    plinth.position.set(0, -0.05, 0);
+    plinth.position.set(0, -0.1, 0);
 
     const apron = new THREE.Mesh(
       this.tg(new THREE.BoxGeometry(w + 0.9, 0.1, 2.2)),
       this.tm(new THREE.MeshStandardMaterial({ color: 0x869092, roughness: 0.85 })),
     );
-    apron.position.set(0, -0.02, hd + 1.1);
+    apron.position.set(0, -0.06, hd + 1.1);
     apron.receiveShadow = true;
 
-    const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.5, 0.38, d + 0.5)), wallMat);
-    roof.position.set(0, h + 0.19, 0);
+    const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.5, 0.34, d + 0.5)), wallMat);
+    roof.position.set(0, h + 0.17, 0);
     roof.castShadow = !this.isLowPower;
-    const roofBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.65, 0.34, d + 0.65)), tealMat);
-    roofBand.position.set(0, h + 0.52, 0);
+    const roofBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.65, 0.32, d + 0.65)), tealMat);
+    roofBand.position.set(0, h + 0.505, 0);
 
-    // Perimeter Walls + Front Windows + Ambulance Portico Canopy
+    // Perimeter Walls + Front Windows + Ambulance Portico Canopy (trimmed corners)
     const backWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w, h, 0.26)), wallMat);
     backWall.position.set(0, h * 0.5, -hd + 0.13);
-    const leftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d)), wallMat);
+    const leftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d - 0.54)), wallMat);
     leftWall.position.set(-hw + 0.13, h * 0.5, 0);
-    const rightWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d)), wallMat);
+    const rightWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d - 0.54)), wallMat);
     rightWall.position.set(hw - 0.13, h * 0.5, 0);
 
     const sideW = hw - doorHalf;
@@ -908,10 +940,10 @@ export class CivicFacilitiesVisuals {
     sign.position.set(0, 2.38, 0.66);
 
     const proxy = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(1.5, 2.2, 1.5)),
+      this.tg(new THREE.BoxGeometry(2.1, 2.4, 2.1)),
       this.tm(new THREE.MeshBasicMaterial({ visible: false })),
     );
-    proxy.position.set(0, 1.1, 0.25);
+    proxy.position.set(0, 1.2, 0.35);
     proxy.userData.interactKey = `atm_booth:${spec.id}`;
     root.add(base, crown, machine, screen, sign, proxy);
     this.interactProxies.push(proxy);
@@ -938,18 +970,21 @@ export class CivicFacilitiesVisuals {
     const darkMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x202630, roughness: 0.55 }));
     const screenMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0ea5e9, emissiveIntensity: 0.85 }));
 
-    const floor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(rto.width, 0.12, rto.depth)), floorMat);
-    floor.position.y = -0.04;
+    floorMat.polygonOffset = true;
+    floorMat.polygonOffsetFactor = -1;
+    floorMat.polygonOffsetUnits = -1;
+    const floor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(rto.width - 0.12, 0.1, rto.depth - 0.12)), floorMat);
+    floor.position.y = -0.035;
     const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(rto.width + 0.4, 0.28, rto.depth + 0.4)), wallMat);
     roof.position.y = h + 0.14;
-    const roofBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(rto.width + 0.5, 0.36, rto.depth + 0.5)), govtBlueMat);
-    roofBand.position.y = h - 0.1;
+    const roofBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(rto.width + 0.5, 0.32, rto.depth + 0.5)), govtBlueMat);
+    roofBand.position.y = h + 0.445;
 
     const backWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(rto.width, h, 0.28)), wallMat);
     backWall.position.set(0, h * 0.5, -hd + 0.14);
-    const leftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.28, h, rto.depth)), wallMat);
+    const leftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.28, h, rto.depth - 0.58)), wallMat);
     leftWall.position.set(-hw + 0.14, h * 0.5, 0);
-    const rightWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.28, h, rto.depth)), wallMat);
+    const rightWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.28, h, rto.depth - 0.58)), wallMat);
     rightWall.position.set(hw - 0.14, h * 0.5, 0);
 
     const sideW = hw - doorHalf;
@@ -996,13 +1031,41 @@ export class CivicFacilitiesVisuals {
       true,
     );
 
-    // Interior: Parivahan LLR Computer Kiosk + Biometric Camera + RTO Inspector Desk + Road Sign Poster
-    const llrCounter = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.8, 1.02, 0.85)), teakMat);
-    llrCounter.position.set(-3.2, 0.51, -hd + 1.6);
+    // Interior: Parivahan LLR Computer Kiosk + Biometric Camera + Seated Clerks & TN-38 RTO Inspector Officer
+    const deskTopMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0xd6b07a, emissive: 0x3b2a14, emissiveIntensity: 0.22, roughness: 0.52 }),
+    );
+    const tubeMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0xfef9c3, emissive: 0xfff7ed, emissiveIntensity: 0.95 }),
+    );
+    const llrCounter = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.8, 0.96, 0.85)), teakMat);
+    llrCounter.position.set(-3.2, 0.48, -hd + 1.6);
+    const llrCounterTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.9, 0.08, 0.92)), deskTopMat);
+    llrCounterTop.position.set(-3.2, 1.0, -hd + 1.6);
     const kioskPc = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.65, 0.42, 0.05)), screenMat);
     kioskPc.position.set(-3.2, 1.25, -hd + 1.55);
-    const inspDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.8, 0.8, 0.9)), govtBlueMat);
-    inspDesk.position.set(3.6, 0.4, -hd + 1.6);
+    const inspDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.8, 0.76, 0.9)), govtBlueMat);
+    inspDesk.position.set(3.6, 0.38, -hd + 1.6);
+    const inspDeskTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.9, 0.08, 0.95)), deskTopMat);
+    inspDeskTop.position.set(3.6, 0.8, -hd + 1.6);
+    const inspPc = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.6, 0.4, 0.05)), screenMat);
+    inspPc.position.set(3.4, 1.05, -hd + 1.55);
+    const tubeL = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.6, 0.06, 0.14)), tubeMat);
+    tubeL.position.set(-3.2, h - 0.12, -1.2);
+    const tubeR = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.6, 0.06, 0.14)), tubeMat);
+    tubeR.position.set(3.2, h - 0.12, -1.2);
+    root.add(llrCounterTop, inspDeskTop, tubeL, tubeR);
+    const camTripod = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.03, 0.04, 1.35, 8)), darkMat);
+    camTripod.position.set(0.35, 0.68, -hd + 2.35);
+    const camLens = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.18, 0.14, 0.16)), darkMat);
+    camLens.position.set(0.35, 1.38, -hd + 2.35);
+    const docTray = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.45, 0.14, 0.34)), saffronMat);
+    docTray.position.set(4.5, 0.87, -hd + 1.65);
+    const waitBenchL = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.6, 0.46, 0.52)), teakMat);
+    waitBenchL.position.set(-4.8, 0.23, 2.2);
+    const waitBenchR = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.6, 0.46, 0.52)), teakMat);
+    waitBenchR.position.set(4.8, 0.23, 2.2);
+
     const signWallTex = this.paintBoard(
       'INDIAN ROAD SIGNS & MV ACT',
       'STOP · NO ENTRY · L-BOARD · 108 YIELD',
@@ -1018,13 +1081,75 @@ export class CivicFacilitiesVisuals {
     );
     signChart.position.set(-2.5, 2.2, -hd + 0.34);
 
+    // Helper for crisp role badge sprites above RTO Staff
+    const addRtoStaff = (
+      lx: number,
+      lz: number,
+      badge: string,
+      shirtColor: number,
+      seated: boolean,
+      isOfficer: boolean,
+      seed: number,
+    ) => {
+      const rig = isOfficer
+        ? createIndianPoliceOfficerRig(seed)
+        : createArticulatedHuman({
+            targetHeight: 1.66,
+            shirtColor,
+            pantsColor: 0x1e293b,
+            skinColor: seed % 2 === 0 ? 0xb47852 : 0x9c6444,
+            seed,
+          });
+      rig.root.position.set(lx, 0.04, lz);
+      rig.root.rotation.y = 0; // faces +Z counter front!
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 56;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = isOfficer ? 'rgba(22, 66, 110, 0.94)' : 'rgba(20, 32, 46, 0.9)';
+      ctx.fillRect(4, 4, 248, 48);
+      ctx.strokeStyle = isOfficer ? '#facc15' : '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(4, 4, 248, 48);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 19px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badge, 128, 29);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.disposableTexs.push(tex);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+      this.disposableMats.push(mat);
+      const sp = new THREE.Sprite(mat);
+      sp.scale.set(1.45, 0.32, 1);
+      sp.position.set(0, seated ? 1.62 : 1.98, 0);
+      rig.root.add(sp);
+      root.add(rig.root);
+      this.facilityNpcs.push({
+        rig,
+        seated,
+        talking: true,
+        seed,
+        x: rto.centerX,
+        z: rto.centerZ,
+      });
+    };
+
+    // 1. Seated RTO Inspector Officer behind Inspector Desk
+    addRtoStaff(3.6, -hd + 0.95, 'TN-38 RTO OFFICER', 0xb89668, true, true, 801);
+    // 2. Seated Parivahan LLR Form-2 Clerk behind LLR Computer Kiosk
+    addRtoStaff(-3.2, -hd + 0.95, 'LLR FORM-2 CLERK', 0x0284c7, true, false, 802);
+    // 3. Biometric & Document Verification Employee standing beside camera tripod
+    addRtoStaff(-0.35, -hd + 2.15, 'BIOMETRIC VERIFIER', 0x059669, false, false, 803);
+
     const rtoProxy = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(5.6, 1.8, 2.2)),
+      this.tg(new THREE.BoxGeometry(8.6, 2.2, 3.6)),
       this.tm(new THREE.MeshBasicMaterial({ visible: false })),
     );
-    rtoProxy.position.set(-2.2, 1.0, -hd + 1.8);
+    rtoProxy.position.set(0.2, 1.1, -hd + 2.2);
     rtoProxy.userData.interactKey = 'rto_counter:tn38';
-    root.add(llrCounter, kioskPc, inspDesk, signChart, rtoProxy);
+    root.add(llrCounter, kioskPc, inspDesk, inspPc, camTripod, camLens, docTray, waitBenchL, waitBenchR, signChart, rtoProxy);
     this.interactProxies.push(rtoProxy);
     this.addCeilingFan(root, 0, h - 0.35, 0);
 
@@ -1052,34 +1177,24 @@ export class CivicFacilitiesVisuals {
     // H-Track Parking & Start/Stop Markings
     const startBar = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(3.8, 0.28)), whiteLineMat);
     startBar.rotation.x = -Math.PI / 2;
-    startBar.position.set(0, 0.02, 5.7);
+    startBar.position.set(0, 0.02, -4.9);
     const revBox = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(4.4, 0.22)), yellowLineMat);
     revBox.rotation.x = -Math.PI / 2;
-    revBox.position.set(0, 0.02, -4.7);
+    revBox.position.set(0, 0.02, 4.1);
     trackGroup.add(startBar, revBox);
 
-    // 11 Orange Traffic Cones along Figure-8 & H-Bay
+    // 11 Orange Traffic Cones along Figure-8 & H-Bay synced exactly to RTO_CONE_POSITIONS
     const coneMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45 }));
     const coneGeo = this.tg(new THREE.ConeGeometry(0.18, 0.52, 8));
-    for (const cPos of [
-      [-9.5, 0],
-      [-6.0, -3.5],
-      [-6.0, 3.5],
-      [0, 0],
-      [6.0, -3.5],
-      [6.0, 3.5],
-      [9.5, 0],
-      [-3.0, -6.0],
-      [3.0, -6.0],
-      [-3.0, 6.3],
-      [3.0, 6.3],
-    ]) {
+    for (const cPos of RTO_CONE_POSITIONS) {
+      const cx = cPos.x - tt.centerX;
+      const cz = cPos.z - tt.centerZ;
       const cone = new THREE.Mesh(coneGeo, coneMat);
-      cone.position.set(cPos[0], 0.26, cPos[1]);
+      cone.position.set(cx, 0.26, cz);
       const base = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.38, 0.04, 0.38)), darkMat);
-      base.position.set(cPos[0], 0.02, cPos[1]);
+      base.position.set(cx, 0.02, cz);
       const band = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.09, 0.12, 0.12, 8)), whiteLineMat);
-      band.position.set(cPos[0], 0.32, cPos[1]);
+      band.position.set(cx, 0.32, cz);
       trackGroup.add(cone, base, band);
     }
 
@@ -1183,12 +1298,12 @@ export class CivicFacilitiesVisuals {
     this.cellGateOpenProgress += (targetGate - this.cellGateOpenProgress) * Math.min(1, 6 * dt);
     this.cellGateGroup.position.x = 2.35 + this.cellGateOpenProgress * 1.15;
 
-    // Animate double doors
+    // Animate double doors swinging cleanly inward
     for (const d of this.doors.values()) {
-      const targetAngle = d.isOpen ? 1.32 : 0;
+      const targetAngle = d.isOpen ? 1.46 : 0;
       d.angle += (targetAngle - d.angle) * Math.min(1, 7 * dt);
-      d.leftPivot.rotation.y = -d.angle;
-      d.rightPivot.rotation.y = d.angle;
+      d.leftPivot.rotation.y = d.angle;
+      d.rightPivot.rotation.y = -d.angle;
     }
 
     // Distance-cull interior props beyond view distance for silky FPS
@@ -1196,6 +1311,23 @@ export class CivicFacilitiesVisuals {
     for (const item of this.interiorGroups) {
       item.group.visible =
         Math.hypot(item.x - playerX, item.z - playerZ) <= maxInteriorDist;
+    }
+
+    // Animate seated/standing RTO Officer & Clerks cleanly when nearby
+    for (let i = 0; i < this.facilityNpcs.length; i++) {
+      const fn = this.facilityNpcs[i];
+      const visible = Math.hypot(fn.x - playerX, fn.z - playerZ) <= maxInteriorDist;
+      fn.rig.root.visible = visible;
+      if (visible) {
+        animateArticulatedHuman(fn.rig, {
+          isMoving: false,
+          walkCycle: 0,
+          tSec,
+          seated: fn.seated,
+          talking: fn.talking,
+          seed: fn.seed,
+        });
+      }
     }
   }
 

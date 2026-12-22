@@ -366,20 +366,22 @@ export function buildMultiFloorLandmarkColliders(lm: LandmarkFootprintLike): Aab
     const fMinY = f * floorH;
     const fMaxY = (f + 1) * floorH - 0.45;
 
-    // Central stairwell guardrail divider between Flight A & Flight B + side rail protecting open floor drops
+    // Central stairwell guardrail dividers (keeping z = -3.1..-1.9 and +1.9..+3.0 switchback landings completely open!)
     if (f > 0) {
-      cols.push(toWorldBox(0.35, 0.5, -1.95, 1.95, fMinY, fMaxY));
-      cols.push(toWorldBox(3.52, 3.68, -1.95, 1.95, fMinY, fMaxY));
+      cols.push(toWorldBox(0.35, 0.5, -1.9, 1.9, fMinY, fMaxY));
+      cols.push(toWorldBox(3.52, 3.68, -1.9, 1.9, fMinY, fMaxY));
+    }
+    if (f < lm.floors - 1) {
+      cols.push(toWorldBox(1.94, 2.06, -1.8, 1.8, fMinY + 0.15, fMaxY));
     }
 
     if (lm.kind === 'college') {
       if (f === 0) {
-        // Floor 1: Reception desk (left-front), Medical Room (front-right), Admin/Exam partitions (back)
-        cols.push(toWorldBox(-5.8, -2.5, 2.8, 3.6, fMinY, fMaxY)); // Reception counter
-        cols.push(toWorldBox(4.2, hw - 0.4, 2.2, 2.38, fMinY, fMaxY)); // First-aid / Canteen front divider (door at x=3.6..4.2? keep open x=2.6..4.2)
-        // Rear Admin & Exam cell corridor wall with open doorways at [-7.5..-6.2], [-3.8..-2.6], [+5.4..+6.8]
+        // Floor 1: Reception desk (left-front), Medical Room (front-right), Admin/Exam partitions (back at z = -3.1)
+        cols.push(toWorldBox(-5.8, -2.5, 3.2, 3.9, fMinY, fMaxY)); // Reception counter
+        cols.push(toWorldBox(4.2, hw - 0.4, 2.95, 3.12, fMinY, fMaxY)); // First-aid / Canteen front divider
         addCorridorWallWithDoors(
-          -2.2,
+          -3.1,
           [
             [-hw + 0.3, -7.8],
             [-6.0, -4.0],
@@ -390,9 +392,9 @@ export function buildMultiFloorLandmarkColliders(lm: LandmarkFootprintLike): Aab
           fMaxY,
         );
       } else if (f === 1) {
-        // Floor 2: Lab 201, Lab 202, NOC Server (back row) + Hardware Maker Lab & Placement Cell (front row)
+        // Floor 2: Lab 201, Lab 202, NOC Server (back row z=-3.1) + Hardware Maker Lab & Placement Cell (front row z=+3.0)
         addCorridorWallWithDoors(
-          -2.2,
+          -3.1,
           [
             [-hw + 0.3, -6.8],
             [-5.0, 0.2],
@@ -403,7 +405,7 @@ export function buildMultiFloorLandmarkColliders(lm: LandmarkFootprintLike): Aab
           fMaxY,
         );
         addCorridorWallWithDoors(
-          2.25,
+          3.0,
           [
             [-hw + 0.3, -6.8],
             [-5.0, 0.0],
@@ -413,12 +415,12 @@ export function buildMultiFloorLandmarkColliders(lm: LandmarkFootprintLike): Aab
           fMinY,
           fMaxY,
         );
-        // Lab computer desk islands (low waist-height colliders keeping walkways clear)
-        cols.push(toWorldBox(-8.5, -4.0, -4.8, -3.9, fMinY, fMinY + 1.5));
-        cols.push(toWorldBox(-2.0, 2.5, -4.8, -3.9, fMinY, fMinY + 1.5));
+        // Lab computer desk islands (clear of doorways and walkways)
+        cols.push(toWorldBox(-8.5, -4.0, -5.1, -4.2, fMinY, fMinY + 1.5));
+        cols.push(toWorldBox(-2.0, 2.5, -5.1, -4.2, fMinY, fMinY + 1.5));
       } else if (f === 2) {
         // Floor 3: 10 Separate UG/PG Degree Classrooms + HoD & Student Club Room
-        // Back Row: B.COM, B.COM.CA, B.SC.CS, BCA, BBA, MCA (6 rooms across -hw..+hw)
+        // Back Row at z = -3.1: B.COM, B.COM.CA, B.SC.CS, BCA, BBA, MCA (6 rooms across -hw..+hw)
         const stepX = (lm.width - 0.6) / 6;
         const northWallSegments: [number, number][] = [];
         for (let r = 0; r < 6; r++) {
@@ -427,14 +429,14 @@ export function buildMultiFloorLandmarkColliders(lm: LandmarkFootprintLike): Aab
           const mid = (rx1 + rx2) * 0.5;
           northWallSegments.push([rx1, mid - 0.65], [mid + 0.65, rx2]);
           if (r > 0) {
-            cols.push(toWorldBox(rx1 - 0.08, rx1 + 0.08, -hd + 0.3, -2.2, fMinY, fMaxY));
+            cols.push(toWorldBox(rx1 - 0.08, rx1 + 0.08, -hd + 0.3, -3.1, fMinY, fMaxY));
           }
         }
-        addCorridorWallWithDoors(-2.2, northWallSegments, fMinY, fMaxY);
+        addCorridorWallWithDoors(-3.1, northWallSegments, fMinY, fMaxY);
 
-        // Front Row: M.COM, MBA Smart, M.SC.CS, M.SC.IT, HoD Cabins (5 rooms cleanly avoiding staircase entrance!)
+        // Front Row at z = +3.0: M.COM, MBA Smart, M.SC.CS, M.SC.IT, HoD Cabins (stairwell landing completely clear!)
         addCorridorWallWithDoors(
-          2.3,
+          3.0,
           [
             [-hw + 0.3, -8.2],
             [-6.7, -4.6],
@@ -447,17 +449,17 @@ export function buildMultiFloorLandmarkColliders(lm: LandmarkFootprintLike): Aab
         );
       } else {
         // Floor 4: Central Library stacks, Seminar Hall stage & Board Room
-        cols.push(toWorldBox(-hw + 1.8, -hw + 2.4, -hd + 1.4, -2.6, fMinY, fMinY + 2.1)); // Library shelf 1
-        cols.push(toWorldBox(-hw + 4.4, -hw + 5.0, -hd + 1.4, -2.6, fMinY, fMinY + 2.1)); // Library shelf 2
+        cols.push(toWorldBox(-hw + 1.8, -hw + 2.4, -hd + 1.4, -3.3, fMinY, fMinY + 2.1)); // Library shelf 1
+        cols.push(toWorldBox(-hw + 4.4, -hw + 5.0, -hd + 1.4, -3.3, fMinY, fMinY + 2.1)); // Library shelf 2
         cols.push(toWorldBox(4.5, hw - 1.2, -hd + 0.4, -hd + 1.7, fMinY, fMinY + 1.4)); // Seminar stage
       }
     } else {
-      // 5-Floor IT Office Interiors
+      // 5-Floor IT Office Interiors (generous 1.2m+ stair landings on every floor)
       if (f === 0) {
-        // Floor 1: Reception counter (front-left), Client Meeting Suites (back-left), HR/Accounts (back-right), Pantry (front-right)
-        cols.push(toWorldBox(-5.8, -2.6, 2.7, 3.6, fMinY, fMaxY));
+        // Floor 1: Reception counter (front-left), Client Meeting Suites & HR (back z = -3.1)
+        cols.push(toWorldBox(-5.8, -2.6, 3.2, 4.0, fMinY, fMaxY));
         addCorridorWallWithDoors(
-          -2.2,
+          -3.1,
           [
             [-hw + 0.3, -6.5],
             [-4.8, 0.2],
@@ -470,7 +472,7 @@ export function buildMultiFloorLandmarkColliders(lm: LandmarkFootprintLike): Aab
       } else if (f === 1) {
         // Floor 2: Engineering Bays + QA Lab + NOC Server Room + IT Helpdesk
         addCorridorWallWithDoors(
-          -2.2,
+          -3.1,
           [
             [-hw + 0.3, -5.8],
             [-4.1, 4.2],
@@ -479,12 +481,12 @@ export function buildMultiFloorLandmarkColliders(lm: LandmarkFootprintLike): Aab
           fMinY,
           fMaxY,
         );
-        cols.push(toWorldBox(-8.2, -4.4, 3.2, 4.1, fMinY, fMinY + 1.4)); // Eng dual-monitor island
-        cols.push(toWorldBox(4.5, 8.2, 3.2, 4.1, fMinY, fMinY + 1.4)); // QA test rig bench
+        cols.push(toWorldBox(-8.2, -4.4, 3.4, 4.3, fMinY, fMinY + 1.4)); // Eng dual-monitor island
+        cols.push(toWorldBox(4.5, 8.2, 3.4, 4.3, fMinY, fMinY + 1.4)); // QA test rig bench
       } else if (f === 2) {
         // Floor 3: Art Bay + Narrative Corner + Dark Screening Theatre + Audio Foley Booth + Mocap
         addCorridorWallWithDoors(
-          -2.2,
+          -3.1,
           [
             [-hw + 0.3, -4.2],
             [-2.5, 4.6],
@@ -496,7 +498,7 @@ export function buildMultiFloorLandmarkColliders(lm: LandmarkFootprintLike): Aab
       } else if (f === 3) {
         // Floor 4: Leadership Cabins + All-Hands Town Hall + Playtest Mirror Room + Recreation Lounge
         addCorridorWallWithDoors(
-          -2.2,
+          -3.1,
           [
             [-hw + 0.3, -6.2],
             [-4.6, 0.4],
@@ -506,11 +508,11 @@ export function buildMultiFloorLandmarkColliders(lm: LandmarkFootprintLike): Aab
           fMinY,
           fMaxY,
         );
-        cols.push(toWorldBox(-7.4, -5.4, 3.4, 4.6, fMinY, fMinY + 1.2)); // Table tennis table
+        cols.push(toWorldBox(-7.4, -5.4, 3.5, 4.7, fMinY, fMinY + 1.2)); // Table tennis table
       } else {
         // Floor 5: Creator Streaming Studio + Analytics Cluster + Rooftop Terrace Divider
         addCorridorWallWithDoors(
-          -2.2,
+          -3.1,
           [
             [-hw + 0.3, -5.5],
             [-3.9, 5.2],

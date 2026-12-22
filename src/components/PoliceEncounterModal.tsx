@@ -97,7 +97,7 @@ export const PoliceEncounterModal: React.FC<PoliceEncounterModalProps> = ({
             >
               <span>Go to Jail</span>
               <span className="font-mono-num text-xs text-[#ffd6d6]">
-                {encounter.jailSeconds}s Lockup (B-2 Cell)
+                Police Jeep → B-2 Cell ({encounter.jailSeconds}s)
               </span>
             </button>
           </div>

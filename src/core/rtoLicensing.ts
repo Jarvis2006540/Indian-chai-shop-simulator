@@ -31,19 +31,19 @@ export const INDIAN_RTO_OFFICE: RtoOfficeSpec = {
   subtitle: 'Parivahan LLR · Driving Licence Track · RC & PUC Desk',
   district: 'industrial_district',
   centerX: -72.0,
-  centerZ: -26.0,
+  centerZ: -25.5,
   width: 14.0,
   depth: 9.0,
   facingYaw: 0,
   replacesBlockId: 'blk_ind_1',
   testTrack: {
     centerX: -72.0,
-    centerZ: -8.5,
+    centerZ: -13.5,
     width: 24.0,
-    depth: 17.5,
+    depth: 11.5,
   },
   counterPos: {
-    ...localToWorldPoint(-72.0, -26.0, 0, -2.5, -1.6),
+    ...localToWorldPoint(-72.0, -25.5, 0, -2.5, -1.6),
     yaw: 0,
   },
 };
@@ -119,24 +119,24 @@ export interface RtoTrackCheckpoint {
 }
 
 export const RTO_TRACK_CHECKPOINTS: readonly RtoTrackCheckpoint[] = [
-  { index: 0, label: 'Figure-8 West Loop Entry', x: -78.0, z: -8.5, radius: 3.1 },
-  { index: 1, label: 'Figure-8 Cross & East Loop', x: -66.0, z: -8.5, radius: 3.1 },
-  { index: 2, label: 'H-Track Reverse / Parallel Zone', x: -72.0, z: -13.2, radius: 3.1 },
-  { index: 3, label: 'STOP Line Finish Box', x: -72.0, z: -2.8, radius: 3.0 },
+  { index: 0, label: 'Figure-8 West Loop Entry', x: -78.0, z: -13.5, radius: 3.1 },
+  { index: 1, label: 'Figure-8 Cross & East Loop', x: -66.0, z: -13.5, radius: 3.1 },
+  { index: 2, label: 'H-Track Reverse / Parallel Zone', x: -72.0, z: -17.2, radius: 3.1 },
+  { index: 3, label: 'STOP Line Finish Box', x: -72.0, z: -9.5, radius: 3.0 },
 ];
 
 export const RTO_CONE_POSITIONS: readonly { x: number; z: number }[] = [
-  { x: -81.5, z: -8.5 },
-  { x: -78.0, z: -12.0 },
-  { x: -78.0, z: -5.0 },
-  { x: -72.0, z: -8.5 },
-  { x: -66.0, z: -12.0 },
-  { x: -66.0, z: -5.0 },
-  { x: -62.5, z: -8.5 },
-  { x: -75.0, z: -14.5 },
-  { x: -69.0, z: -14.5 },
-  { x: -75.0, z: -2.2 },
-  { x: -69.0, z: -2.2 },
+  { x: -81.5, z: -13.5 },
+  { x: -78.0, z: -16.8 },
+  { x: -78.0, z: -10.2 },
+  { x: -72.0, z: -13.5 },
+  { x: -66.0, z: -16.8 },
+  { x: -66.0, z: -10.2 },
+  { x: -62.5, z: -13.5 },
+  { x: -76.5, z: -18.2 },
+  { x: -67.5, z: -18.2 },
+  { x: -75.0, z: -8.6 },
+  { x: -69.0, z: -8.6 },
 ];
 
 export function getRtoOfficeColliders(): AabbCollider[] {
@@ -161,6 +161,7 @@ export function getRtoOfficeColliders(): AabbCollider[] {
 }
 
 export interface RtoSnapshot {
+  applicantName: string;
   hasLlr: boolean;
   llrNumber: string | null;
   hasPermanentDl: boolean;
@@ -183,6 +184,7 @@ export interface RtoSnapshot {
 
 export class RtoLicensingSystem {
   private readonly gm: GameManager;
+  private applicantName = 'Kovai Citizen';
   private hasLlr = false;
   private llrNumber: string | null = null;
   private hasPermanentDl = false;
@@ -203,6 +205,7 @@ export class RtoLicensingSystem {
   }
 
   public reset(): void {
+    this.applicantName = 'Kovai Citizen';
     this.hasLlr = false;
     this.llrNumber = null;
     this.hasPermanentDl = false;
@@ -212,9 +215,18 @@ export class RtoLicensingSystem {
     this.activeTest = null;
   }
 
+  public setApplicantName(name: string): string {
+    const cleaned = name.trim().replace(/\s+/g, ' ').slice(0, 32);
+    if (cleaned.length >= 2) {
+      this.applicantName = cleaned;
+    }
+    return this.applicantName;
+  }
+
   public getSnapshot(): RtoSnapshot {
     const cp = this.activeTest ? RTO_TRACK_CHECKPOINTS[this.activeTest.checkpointIdx] : null;
     return {
+      applicantName: this.applicantName,
       hasLlr: this.hasLlr,
       llrNumber: this.llrNumber,
       hasPermanentDl: this.hasPermanentDl,
@@ -239,13 +251,23 @@ export class RtoLicensingSystem {
     };
   }
 
-  public submitLlrQuiz(answers: readonly number[]): {
+  public submitLlrQuiz(
+    answers: readonly number[],
+    applicantName?: string,
+  ): {
     passed: boolean;
     score: number;
     message: string;
   } {
+    if (applicantName !== undefined) {
+      const trimmed = applicantName.trim();
+      if (trimmed.length < 2) {
+        return { passed: false, score: 0, message: 'Please enter your Full Name (at least 2 letters) at the RTO counter.' };
+      }
+      this.setApplicantName(trimmed);
+    }
     if (this.hasLlr) {
-      return { passed: true, score: 5, message: `You already hold Learner's Licence (${this.llrNumber}).` };
+      return { passed: true, score: 5, message: `Learner's Licence (${this.llrNumber}) active for ${this.applicantName}.` };
     }
     const fee = 200;
     if (!this.gm.economy.canAfford(fee)) {
@@ -269,7 +291,7 @@ export class RtoLicensingSystem {
       return {
         passed: true,
         score,
-        message: `Passed (${score}/5)! Learner's Licence ${this.llrNumber} issued. Complete the Practical Track Test for Permanent DL!`,
+        message: `Passed (${score}/5)! Learner's Licence ${this.llrNumber} issued to ${this.applicantName}. Proceed to Practical Track Test!`,
       };
     }
 
@@ -291,8 +313,8 @@ export class RtoLicensingSystem {
       return {
         ok: false,
         spawnX: -72,
-        spawnZ: -17,
-        spawnYaw: Math.PI,
+        spawnZ: -18.2,
+        spawnYaw: 0,
         message: "Pass the Learner's Licence (LLR) Rules Quiz first (Form 2) before taking the Driving Test.",
       };
     }
@@ -300,8 +322,8 @@ export class RtoLicensingSystem {
       return {
         ok: false,
         spawnX: -72,
-        spawnZ: -17,
-        spawnYaw: Math.PI,
+        spawnZ: -18.2,
+        spawnYaw: 0,
         message: `You already hold Permanent Smart Card DL (${this.dlNumber})!`,
       };
     }
@@ -311,8 +333,8 @@ export class RtoLicensingSystem {
       return {
         ok: false,
         spawnX: -72,
-        spawnZ: -17,
-        spawnYaw: Math.PI,
+        spawnZ: -18.2,
+        spawnYaw: 0,
         message: `Need ₹${fee} for Permanent Driving Licence Test (Form 4).`,
       };
     }
@@ -331,9 +353,9 @@ export class RtoLicensingSystem {
     return {
       ok: true,
       spawnX: -72.0,
-      spawnZ: -17.0,
-      spawnYaw: Math.PI,
-      message: `TN-38 Practical Test Started! Drive cleanly through all 4 checkpoints without hitting 3+ cones!`,
+      spawnZ: -18.2,
+      spawnYaw: 0,
+      message: `TN-38 Practical Test Started (${this.applicantName})! Drive south onto the Figure-8 track cleanly!`,
     };
   }
 
@@ -392,7 +414,7 @@ export class RtoLicensingSystem {
         return {
           completed: true,
           passed: true,
-          message: `CONGRATULATIONS! TN-38 Smart Card DL (${this.dlNumber}) issued for MCWG + LMV (+65 XP, +5 Rep)!`,
+          message: `CONGRATULATIONS ${this.applicantName}! TN-38 Smart Card DL (${this.dlNumber}) issued for MCWG + LMV (+65 XP)!`,
         };
       }
       const nextCp = RTO_TRACK_CHECKPOINTS[t.checkpointIdx];

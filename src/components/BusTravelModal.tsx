@@ -25,7 +25,7 @@ export const BusTravelModal: React.FC<BusTravelModalProps> = ({
   if (!open) return null;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Kovai Town Bus Transit" onClick={onClose}>
       <div
         className="station-modal"
         style={{ maxWidth: 480 }}
@@ -43,6 +43,11 @@ export const BusTravelModal: React.FC<BusTravelModalProps> = ({
 
         <p style={{ fontSize: 12, opacity: 0.85, margin: '8px 0 12px' }}>
           Board any TNSTC Kovai Town Bus across the city. Flat express ticket: <strong>₹{ticketFare}</strong>.
+          {cashBalance < ticketFare && (
+            <span style={{ display: 'block', marginTop: 4, color: '#fca5a5', fontWeight: 600 }}>
+              Insufficient cash (need ₹{ticketFare} — withdraw from Kovai Co-op Bank ATM).
+            </span>
+          )}
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

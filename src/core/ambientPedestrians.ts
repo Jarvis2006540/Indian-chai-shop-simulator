@@ -4,6 +4,7 @@ import {
   getTrafficSignalPhase,
 } from './cityMapLayout';
 import { LIVING_HOUSES } from './livingHouses';
+import { resolveCircleVsVehicleObb, type VehicleKind } from './vehicles';
 import type { GameManager } from './Services';
 
 export type AmbientPedestrianState =
@@ -61,6 +62,8 @@ export interface TrafficVehicleObstacle {
   x: number;
   z: number;
   speed: number;
+  yaw?: number;
+  kind?: VehicleKind;
 }
 
 export interface PedestrianTrafficContext {
@@ -75,10 +78,10 @@ const WAIT_AT_CROSSWALK_MIN = 0.9;
 const WAIT_AT_CROSSWALK_MAX = 2.6;
 const IDLE_AT_POI_MIN = 2.5;
 const IDLE_AT_POI_MAX = 6.5;
-const SPAWN_DISTANCE_MIN = 18;
-const SPAWN_DISTANCE_MAX = 135;
-const DESPAWN_DISTANCE = 170;
-const HARD_MAX_PEDESTRIANS = 72;
+const SPAWN_DISTANCE_MIN = 8;
+const SPAWN_DISTANCE_MAX = 115;
+const DESPAWN_DISTANCE = 160;
+const HARD_MAX_PEDESTRIANS = 96;
 const CROSSWALK_SPEED_MULT = 1.32;
 const FLEE_SPEED_MULT = 2.25;
 
@@ -107,15 +110,14 @@ function buildCityPedestrianGraph(): Waypoint[] {
     }
   };
 
-  // Grand Avenue E-W (x from -96 across North Bridge 40..84 to 130)
-  // Bridge approach funnel nodes at x=39 and x=85 align pedestrians onto the dedicated bridge sidewalks (z=6.0 / 14.0)
-  const grandXs = [-96, -70, -51, -41, -24, -10, 0, 10, 26, 36, 39, 52, 62, 72, 85, 88, 99, 114, 124];
-  const grandCrossSet = new Set([3, 5, 8, 16, 18]); // x = -41, -10, 26, 99, 124
+  // Grand Avenue E-W (widened 8.8m carriageway z=5.6..14.4, North Bridge 40..84 sidewalks at z=4.95 / 15.05)
+  const grandXs = [-96, -70, -52.2, -39.8, -24, -10, 0, 10, 25, 36, 39, 52, 62, 72, 85, 88, 100.5, 114, 121.8];
+  const grandCrossSet = new Set([3, 5, 8, 16, 18]); // x = -39.8, -10, 25, 100.5, 121.8
   const grandNorth = grandXs.map((x, idx) => {
     const onBridgeApproach = x >= 39 && x <= 85;
     return addNode(
       x,
-      onBridgeApproach ? 6.0 : 5.35,
+      onBridgeApproach ? 4.95 : 4.25,
       grandCrossSet.has(idx) ? 'crosswalk' : 'sidewalk',
       grandCrossSet.has(idx) ? 'ew' : undefined,
     );
@@ -124,7 +126,7 @@ function buildCityPedestrianGraph(): Waypoint[] {
     const onBridgeApproach = x >= 39 && x <= 85;
     return addNode(
       x,
-      onBridgeApproach ? 14.0 : 14.65,
+      onBridgeApproach ? 15.05 : 15.75,
       grandCrossSet.has(idx) ? 'crosswalk' : 'sidewalk',
       grandCrossSet.has(idx) ? 'ew' : undefined,
     );
@@ -137,14 +139,14 @@ function buildCityPedestrianGraph(): Waypoint[] {
     connect(grandNorth[idx], grandSouth[idx]);
   }
 
-  // South College Road E-W (z = 49.35 / 58.65, South Bridge x: 40..84 dedicated sidewalks at z = 50.0 / 58.0)
-  const southXs = [-96, -51, -41, -20, 10, 26, 36, 39, 52, 62, 72, 85, 88, 99, 124];
+  // South College Road E-W (widened 10.0m carriageway z=49..59, sidewalks at z=48.0 / 60.6; bridge x=40..84 at z=48.4 / 59.6)
+  const southXs = [-96, -52.2, -39.8, -20, 10, 25, 36, 39, 52, 62, 72, 85, 88, 100.5, 121.8];
   const southCrossSet = new Set([2, 5, 13, 14]);
   const southNorth = southXs.map((x, idx) => {
     const onBridgeApproach = x >= 39 && x <= 85;
     return addNode(
       x,
-      onBridgeApproach ? 50.0 : 49.35,
+      onBridgeApproach ? 48.4 : 48.0,
       southCrossSet.has(idx) ? 'crosswalk' : 'sidewalk',
       southCrossSet.has(idx) ? 'ew' : undefined,
     );
@@ -153,7 +155,7 @@ function buildCityPedestrianGraph(): Waypoint[] {
     const onBridgeApproach = x >= 39 && x <= 85;
     return addNode(
       x,
-      onBridgeApproach ? 58.0 : 58.65,
+      onBridgeApproach ? 59.6 : 60.6,
       southCrossSet.has(idx) ? 'crosswalk' : 'sidewalk',
       southCrossSet.has(idx) ? 'ew' : undefined,
     );
@@ -166,29 +168,29 @@ function buildCityPedestrianGraph(): Waypoint[] {
     connect(southNorth[idx], southSouth[idx]);
   }
 
-  // North Ring Avenue West (-46..31) & East (94..128) at z = -33.4
-  const nWestXs = [-41, -16, 12, 26];
-  const northWest = nWestXs.map((x) => addNode(x, -33.4, 'sidewalk'));
+  // North Ring Avenue West (-46..31) & East (94..128) along widened z = -31.8 sidewalk
+  const nWestXs = [-39.8, -16, 12, 25];
+  const northWest = nWestXs.map((x) => addNode(x, -31.8, 'sidewalk'));
   linkChain(northWest);
 
-  const nEastXs = [88, 99, 124];
-  const northEast = nEastXs.map((x) => addNode(x, -33.4, 'sidewalk'));
+  const nEastXs = [88, 100.5, 121.8];
+  const northEast = nEastXs.map((x) => addNode(x, -31.8, 'sidewalk'));
   linkChain(northEast);
 
   // North-South Avenue Sidewalks linking North Ring <-> Grand Ave <-> South College Rd
-  // 1) RS Puram West Ave (west edge x = -51, east edge x = -41)
-  const nsRsMidNorth = addNode(-41, -14, 'sidewalk');
+  // 1) RS Puram West Ave (east sidewalk x = -39.8)
+  const nsRsMidNorth = addNode(-39.8, -14, 'sidewalk');
   connect(northWest[0], nsRsMidNorth);
   connect(nsRsMidNorth, grandNorth[3]);
-  const nsRsMidSouth = addNode(-41, 32, 'sidewalk');
+  const nsRsMidSouth = addNode(-39.8, 32, 'sidewalk');
   connect(grandSouth[3], nsRsMidSouth);
   connect(nsRsMidSouth, southNorth[2]);
 
-  // 2) Canal West Promenade (x = 26)
-  const nsCanMidNorth = addNode(26, -14, 'sidewalk');
+  // 2) Canal West Promenade (x = 25)
+  const nsCanMidNorth = addNode(25, -14, 'sidewalk');
   connect(northWest[3], nsCanMidNorth);
   connect(nsCanMidNorth, grandNorth[8]);
-  const nsCanMidSouth = addNode(26, 32, 'sidewalk');
+  const nsCanMidSouth = addNode(25, 32, 'sidewalk');
   connect(grandSouth[8], nsCanMidSouth);
   connect(nsCanMidSouth, southNorth[5]);
 
@@ -200,34 +202,37 @@ function buildCityPedestrianGraph(): Waypoint[] {
   connect(grandSouth[15], nsDtMidSouth);
   connect(nsDtMidSouth, southNorth[12]);
 
-  // 4) Transport Hub East Avenue (x = 124)
-  const nsTrMidNorth = addNode(124, -14, 'sidewalk');
+  // 4) Transport Hub East Avenue (x = 121.8)
+  const nsTrMidNorth = addNode(121.8, -14, 'sidewalk');
   connect(northEast[2], nsTrMidNorth);
   connect(nsTrMidNorth, grandNorth[18]);
-  const nsTrMidSouth = addNode(124, 32, 'sidewalk');
+  const nsTrMidSouth = addNode(121.8, 32, 'sidewalk');
   connect(grandSouth[18], nsTrMidSouth);
   connect(nsTrMidSouth, southNorth[14]);
 
   // City POIs: Chai Empire Patio, Civic Bookshop, Medicals, Bus Stop, College Archway, Downtown Plaza
-  const chaiFront = addNode(0, 4.1, 'plaza');
+  const chaiFront = addNode(0, 3.8, 'plaza');
   connect(grandNorth[6], chaiFront);
 
-  const booksFront = addNode(-24, 3.3, 'building_entrance');
+  const booksFront = addNode(-24, 3.2, 'building_entrance');
   connect(grandNorth[4], booksFront);
 
-  const medicalsFront = addNode(26, 16.3, 'building_entrance');
+  const medicalsFront = addNode(25, 17.1, 'building_entrance');
   connect(grandSouth[8], medicalsFront);
 
-  const busStop = addNode(-56.5, 15.2, 'bus_stop', undefined, 'bus_stop', 'Clock Arch Bus Stop');
+  const busStop = addNode(-56.5, 16.0, 'bus_stop', undefined, 'bus_stop', 'Clock Arch Bus Stop');
   connect(grandSouth[1], busStop);
   connect(grandSouth[2], busStop);
 
-  const theatrePlaza = addNode(-72.0, 16.0, 'plaza', undefined, 'shop', 'Shanthi Cinemas 70mm');
-  connect(grandSouth[0], theatrePlaza);
-  connect(grandSouth[1], theatrePlaza);
+  const theatreWalk = addNode(-135.0, 15.75, 'sidewalk');
+  connect(grandSouth[0], theatreWalk);
+  const theatrePlaza = addNode(-135.0, 18.0, 'plaza', undefined, 'shop', 'Shanthi Cinemas 70mm');
+  connect(theatreWalk, theatrePlaza);
 
-  const rtoPlaza = addNode(-72.0, -32.2, 'plaza', undefined, 'office', 'TN-38 Coimbatore RTO');
-  connect(northWest[0], rtoPlaza);
+  const rtoSide = addNode(-54.0, -20.5, 'sidewalk');
+  connect(nsRsMidNorth, rtoSide);
+  const rtoPlaza = addNode(-72.0, -20.5, 'plaza', undefined, 'office', 'TN-38 Coimbatore RTO');
+  connect(rtoSide, rtoPlaza);
 
   // Connect living houses along South College Rd & North Ring Ave so citizens visit their homes
   for (const house of LIVING_HOUSES) {
@@ -243,33 +248,33 @@ function buildCityPedestrianGraph(): Waypoint[] {
   }
 
   // PSG College of Arts & Science + Bus Bay
-  const psgGate = addNode(-20, 61.5, 'plaza', undefined, 'college', 'PSG College of Arts & Science');
-  const psgBusBay = addNode(-20, 59.5, 'bus_stop', undefined, 'bus_stop', 'PSG College Bus Bay');
+  const psgGate = addNode(-20, 62.6, 'plaza', undefined, 'college', 'PSG College of Arts & Science');
+  const psgBusBay = addNode(-20, 60.6, 'bus_stop', undefined, 'bus_stop', 'PSG College Bus Bay');
   connect(southSouth[3], psgBusBay);
   connect(psgBusBay, psgGate);
 
-  // University Town Avenue (z = 119.5 south sidewalk -> Hindustan College & Sri Ramakrishna College)
-  const univXs = [-126, -96, -71, -41, -16, 6, 26];
-  const univStrip = univXs.map((x) => addNode(x, 119.5, 'sidewalk'));
+  // University Town Avenue (z = 120.6 south sidewalk -> Hindustan College & Sri Ramakrishna College)
+  const univXs = [-126, -96, -71, -39.8, -16, 6, 25];
+  const univStrip = univXs.map((x) => addNode(x, 120.6, 'sidewalk'));
   linkChain(univStrip);
   connect(southSouth[0], univStrip[1]);
   connect(southSouth[2], univStrip[3]);
   connect(southSouth[5], univStrip[6]);
 
-  const ramakrishnaGate = addNode(-71, 122.0, 'plaza', undefined, 'college', 'Sri Ramakrishna College');
+  const ramakrishnaGate = addNode(-71, 122.4, 'plaza', undefined, 'college', 'Sri Ramakrishna College');
   connect(univStrip[2], ramakrishnaGate);
-  const hindustanBusStop = addNode(-16, 119.5, 'bus_stop', undefined, 'bus_stop', 'Hindustan College Bus Stop');
+  const hindustanBusStop = addNode(-16, 120.6, 'bus_stop', undefined, 'bus_stop', 'Hindustan College Bus Stop');
   connect(univStrip[4], hindustanBusStop);
-  const hindustanGate = addNode(6, 122.0, 'plaza', undefined, 'college', 'Hindustan College of Arts & Science');
+  const hindustanGate = addNode(6, 122.4, 'plaza', undefined, 'college', 'Hindustan College of Arts & Science');
   connect(univStrip[5], hindustanGate);
-  const kuniyamuthurGate = addNode(-126, 122.0, 'plaza', undefined, 'college', 'Kovai Arts & Tech');
+  const kuniyamuthurGate = addNode(-126, 122.4, 'plaza', undefined, 'college', 'Kovai Arts & Tech');
   connect(univStrip[0], kuniyamuthurGate);
 
-  // IT Corridor East Sidewalk (x = 133.2 -> TCS, Infosys, Google & IT Shuttle Stop)
-  const itZs = [-129, -108, -78, -42, -14, 16, 48];
+  // IT Corridor East Sidewalk (x = 134.6 -> TCS, Infosys, Google & IT Shuttle Stop)
+  const itZs = [-129, -108.6, -78, -42, -14, 15.75, 48];
   const itCorridorWalk = itZs.map((z, idx) =>
     addNode(
-      133.2,
+      134.6,
       z,
       idx === 4 ? 'bus_stop' : 'sidewalk',
       undefined,
@@ -289,12 +294,12 @@ function buildCityPedestrianGraph(): Waypoint[] {
   connect(itCorridorWalk[2], infosysPlaza);
   connect(itCorridorWalk[0], googlePlaza);
 
-  // Gandhipuram Commercial Hub & Bus Stand (z = -107.6 -> Cross-Cut & Brookefields Shopping)
-  const gandhiXs = [-71, -41, -26, -10, 26];
+  // Gandhipuram Commercial Hub & Bus Stand (z = -108.6 -> Cross-Cut & Brookefields Shopping)
+  const gandhiXs = [-71, -39.8, -26, -10, 25];
   const gandhiWalk = gandhiXs.map((x, idx) =>
     addNode(
       x,
-      -107.6,
+      -108.6,
       idx === 2 ? 'bus_stop' : 'sidewalk',
       undefined,
       idx === 2 ? 'bus_stop' : undefined,
@@ -310,22 +315,22 @@ function buildCityPedestrianGraph(): Waypoint[] {
   connect(gandhiWalk[0], brookefieldsMall);
 
   // Transport Hub Terminus Bus Bay
-  const terminusBusStop = addNode(110, 59.5, 'bus_stop', undefined, 'bus_stop', 'Kovai Terminus Platform 1');
+  const terminusBusStop = addNode(110, 60.6, 'bus_stop', undefined, 'bus_stop', 'Kovai Terminus Platform 1');
   connect(southSouth[13], terminusBusStop);
 
-  const downtownPlaza = addNode(104, 17.0, 'plaza', undefined, 'office', 'Race Course Plaza');
+  const downtownPlaza = addNode(104, 17.5, 'plaza', undefined, 'office', 'Race Course Plaza');
   connect(grandSouth[16], downtownPlaza);
 
   // Kovai City Police Station (B-2 RS Puram West Ave) & Indian Hospitals plazas
-  const policeFront = addNode(-39.5, -20.5, 'plaza', undefined, 'office', 'Kovai City Police Station');
+  const policeFront = addNode(-38.0, -20.5, 'plaza', undefined, 'office', 'Kovai City Police Station');
   connect(northWest[0], policeFront);
   connect(nsRsMidNorth, policeFront);
 
-  const generalHospitalFront = addNode(111.0, 3.8, 'plaza', undefined, 'office', 'Kovai General Hospital');
+  const generalHospitalFront = addNode(111.0, 3.6, 'plaza', undefined, 'office', 'Kovai General Hospital');
   connect(grandNorth[16], generalHospitalFront);
   connect(grandNorth[17], generalHospitalFront);
 
-  const medicalCenterFront = addNode(-68.0, 61.8, 'plaza', undefined, 'office', 'Sri Kovai Medical Hospital');
+  const medicalCenterFront = addNode(-68.0, 62.2, 'plaza', undefined, 'office', 'Sri Kovai Medical Hospital');
   connect(southSouth[0], medicalCenterFront);
   connect(southSouth[1], medicalCenterFront);
 
@@ -424,6 +429,7 @@ export class AmbientPedestrianSystem {
   private spawnTimer = 0;
   private simTimeSec = 0;
   private maxPedestriansCap = 24;
+  private activeVehicles: readonly TrafficVehicleObstacle[] = [];
   private readonly playerPos = { x: 0, z: 0 };
   private playerYaw = 0;
   private isInitialized = false;
@@ -455,7 +461,7 @@ export class AmbientPedestrianSystem {
   public initialize(): void {
     if (this.isInitialized) return;
     this.isInitialized = true;
-    const initialCount = Math.min(this.maxPedestriansCap, 22);
+    const initialCount = Math.min(this.maxPedestriansCap, HARD_MAX_PEDESTRIANS);
     for (let i = 0; i < initialCount; i++) {
       this.trySpawnPedestrian(i % 3 === 0);
     }
@@ -533,14 +539,19 @@ export class AmbientPedestrianSystem {
   ): void {
     if (dt <= 0) return;
     this.simTimeSec = traffic.simTimeSec ?? (this.simTimeSec + dt);
+    this.activeVehicles = traffic.vehicles ?? [];
     this.playerPos.x = playerX;
     this.playerPos.z = playerZ;
     this.playerYaw = playerYaw;
 
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = 2.0 + Math.random() * 2.5;
-      this.trySpawnPedestrian();
+      this.spawnTimer = 0.45 + Math.random() * 0.55;
+      const deficit = Math.max(0, this.maxPedestriansCap - this.agents.size);
+      const batch = Math.min(3, deficit);
+      for (let b = 0; b < batch; b++) {
+        this.trySpawnPedestrian(false);
+      }
     }
 
     const toRemove: string[] = [];
@@ -578,6 +589,39 @@ export class AmbientPedestrianSystem {
     }
 
     this.applyPedestrianSeparation(dt);
+    this.resolveAllAgentsOutOfVehicles();
+  }
+
+  private resolveAllAgentsOutOfVehicles(): void {
+    if (this.activeVehicles.length === 0) return;
+    for (const agent of this.agents.values()) {
+      for (const v of this.activeVehicles) {
+        const res = resolveCircleVsVehicleObb(agent.x, agent.z, 0.44, {
+          x: v.x,
+          z: v.z,
+          yaw: v.yaw ?? 0,
+          kind: v.kind ?? 'auto_rickshaw',
+        });
+        if (res.collided) {
+          agent.x = res.x;
+          agent.z = res.z;
+        }
+      }
+    }
+  }
+
+  private isBlockedByAnyObstacle(x: number, z: number, radius: number): boolean {
+    if (this.spatialIndex?.isBlockedCircle(x, z, radius)) return true;
+    for (const v of this.activeVehicles) {
+      const res = resolveCircleVsVehicleObb(x, z, radius + 0.08, {
+        x: v.x,
+        z: v.z,
+        yaw: v.yaw ?? 0,
+        kind: v.kind ?? 'auto_rickshaw',
+      });
+      if (res.collided) return true;
+    }
+    return false;
   }
 
   private trySpawnPedestrian(preferBusStop = false): void {
@@ -789,33 +833,33 @@ export class AmbientPedestrianSystem {
   private advancePositionSafely(agent: AmbientPedestrianAgent, stepX: number, stepZ: number, dt = 0.016): void {
     const nextX = agent.x + stepX;
     const nextZ = agent.z + stepZ;
-    if (!this.spatialIndex) {
+    if (!this.spatialIndex && this.activeVehicles.length === 0) {
       agent.x = nextX;
       agent.z = nextZ;
       return;
     }
     const prevX = agent.x;
     const prevZ = agent.z;
-    if (!this.spatialIndex.isBlockedCircle(nextX, nextZ, 0.35)) {
+    if (!this.isBlockedByAnyObstacle(nextX, nextZ, 0.35)) {
       agent.x = nextX;
       agent.z = nextZ;
       this.stuckTimers.set(agent.id, 0);
       return;
     }
-    if (!this.spatialIndex.isBlockedCircle(nextX, agent.z, 0.35)) {
+    if (!this.isBlockedByAnyObstacle(nextX, agent.z, 0.35)) {
       agent.x = nextX;
-    } else if (!this.spatialIndex.isBlockedCircle(agent.x, nextZ, 0.35)) {
+    } else if (!this.isBlockedByAnyObstacle(agent.x, nextZ, 0.35)) {
       agent.z = nextZ;
     } else {
-      // Try orthogonal sidestep around bridge curb / canal edge or pylon
+      // Try orthogonal sidestep around bridge curb, canal edge, pylon, or stopped vehicle
       const stepMag = Math.hypot(stepX, stepZ);
       if (stepMag > 1e-4) {
         const perpX = (-stepZ / stepMag) * stepMag;
         const perpZ = (stepX / stepMag) * stepMag;
-        if (!this.spatialIndex.isBlockedCircle(agent.x + perpX, agent.z + perpZ, 0.35)) {
+        if (!this.isBlockedByAnyObstacle(agent.x + perpX, agent.z + perpZ, 0.35)) {
           agent.x += perpX;
           agent.z += perpZ;
-        } else if (!this.spatialIndex.isBlockedCircle(agent.x - perpX, agent.z - perpZ, 0.35)) {
+        } else if (!this.isBlockedByAnyObstacle(agent.x - perpX, agent.z - perpZ, 0.35)) {
           agent.x -= perpX;
           agent.z -= perpZ;
         }
@@ -831,23 +875,23 @@ export class AmbientPedestrianSystem {
     const stuckFor = (this.stuckTimers.get(agent.id) ?? 0) + dt;
     this.stuckTimers.set(agent.id, stuckFor);
     if (stuckFor > 0.5) {
-      // Guide cleanly onto the target bridge/sidewalk lane if snagged on a canal parapet or pylon
+      // Guide cleanly onto the target bridge/sidewalk lane if snagged on a canal parapet, pylon, or stopped vehicle
       const wpTarget = CITY_PEDESTRIAN_WAYPOINTS[agent.targetWaypoint];
       if (wpTarget) {
         const pullX = Math.sign(wpTarget.x - agent.x) * Math.min(0.18, Math.abs(wpTarget.x - agent.x));
         const pullZ = Math.sign(wpTarget.z - agent.z) * Math.min(0.18, Math.abs(wpTarget.z - agent.z));
-        if ((pullX !== 0 || pullZ !== 0) && !this.spatialIndex.isBlockedCircle(agent.x + pullX, agent.z + pullZ, 0.35)) {
+        if ((pullX !== 0 || pullZ !== 0) && !this.isBlockedByAnyObstacle(agent.x + pullX, agent.z + pullZ, 0.35)) {
           agent.x += pullX;
           agent.z += pullZ;
           this.stuckTimers.set(agent.id, 0);
           return;
         }
-        if (pullZ !== 0 && !this.spatialIndex.isBlockedCircle(agent.x, agent.z + pullZ, 0.35)) {
+        if (pullZ !== 0 && !this.isBlockedByAnyObstacle(agent.x, agent.z + pullZ, 0.35)) {
           agent.z += pullZ;
           this.stuckTimers.set(agent.id, 0);
           return;
         }
-        if (stuckFor > 1.2) {
+        if (stuckFor > 1.2 && !this.isBlockedByAnyObstacle(wpTarget.x, wpTarget.z, 0.35)) {
           agent.x = wpTarget.x;
           agent.z = wpTarget.z;
           this.stuckTimers.set(agent.id, 0);
@@ -936,9 +980,9 @@ export class AmbientPedestrianSystem {
   }
 
   private isOnRoadAsphalt(x: number, z: number): boolean {
-    const onGrand = Math.abs(z - 10) < 3.45 && Math.abs(x) <= 135;
-    const onSouth = Math.abs(z - 54) < 3.45 && Math.abs(x) <= 135;
-    const onNorthRing = Math.abs(z + 38) < 3.45 && (x <= 34 || x >= 90);
+    const onGrand = Math.abs(z - 10) < 4.35 && Math.abs(x) <= 135;
+    const onSouth = Math.abs(z - 54) < 4.95 && Math.abs(x) <= 135;
+    const onNorthRing = Math.abs(z + 38) < 4.95 && (x <= 34 || x >= 90);
     return onGrand || onSouth || onNorthRing;
   }
 

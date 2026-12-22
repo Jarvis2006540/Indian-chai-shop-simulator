@@ -107,7 +107,7 @@ const SettingsControls: React.FC<SettingsControlsProps> = ({
 
     <div className="pt-2 border-t border-white/10">
       <div className="flex items-center justify-between text-xs text-[#e4d2b8] mb-1.5">
-        <span>Graphics Quality</span>
+        <span>Graphics Quality (Min 30–35+ FPS Locked)</span>
         <span className="font-semibold text-[#95d6c6]">{qualityLabel}</span>
       </div>
       <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Graphics Quality Preset">

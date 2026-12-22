@@ -24,6 +24,7 @@ import { mergeStaticMeshesWithVertexColors } from './meshBatcher';
 interface InteriorOccupantNpc {
   rig: ArticulatedHumanInstance;
   root: THREE.Group;
+  badgeSprite?: THREE.Sprite;
   floorIdx: number;
   baseX: number;
   baseY: number;
@@ -106,6 +107,32 @@ export class CampusInteriorsManager {
     tex.needsUpdate = true;
     this.disposableTexs.push(tex);
     return tex;
+  }
+
+  private createRoleBadgeSprite(role: string, badgeBg = '#0f2537', accent = '#fde68a'): THREE.Sprite {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 56;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = badgeBg;
+    ctx.fillRect(4, 4, 248, 48);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(4, 4, 248, 48);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(role.slice(0, 22), 128, 29);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    this.disposableTexs.push(tex);
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+    this.disposableMats.push(mat);
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(1.25, 0.28, 1);
+    return sprite;
   }
 
   private addPlaque(
@@ -358,29 +385,40 @@ export class CampusInteriorsManager {
       interiorGroup.add(sLeft, sRight, sFront, sBack);
     }
 
-    // 3. Central Switchback Staircases (Flights A & B) + Student/Staff Lift Lobby + Rear Service Stairs
+    // 3. Central Switchback Staircases (Flights A & B) + Aligned Angled Handrails + Guardrails
     const numTreads = 14;
+    const runLen = STAIR_MAX_Z - STAIR_MIN_Z;
+    const railLen = Math.hypot(floorH, runLen);
+    const railPitch = Math.atan2(floorH, runLen);
     for (let f = 0; f < floors - 1; f++) {
       const fy0 = getCampusFloorY(f);
       const isFlightA = f % 2 === 0;
       const stairCenterX = isFlightA ? (STAIR_A_MIN_X + STAIR_A_MAX_X) * 0.5 : (STAIR_B_MIN_X + STAIR_B_MAX_X) * 0.5;
       const stepW = 1.32;
-      const treadD = (STAIR_MAX_Z - STAIR_MIN_Z) / numTreads;
+      const treadD = runLen / numTreads;
       for (let t = 0; t < numTreads; t++) {
         const frac = (t + 0.5) / numTreads;
         const tz = isFlightA
-          ? STAIR_MAX_Z - frac * (STAIR_MAX_Z - STAIR_MIN_Z)
-          : STAIR_MIN_Z + frac * (STAIR_MAX_Z - STAIR_MIN_Z);
+          ? STAIR_MAX_Z - frac * runLen
+          : STAIR_MIN_Z + frac * runLen;
         const stepH = (t + 1) * (floorH / numTreads);
         const tread = new THREE.Mesh(this.tg(new THREE.BoxGeometry(stepW, 0.14, treadD + 0.04)), wallMat);
         tread.position.set(stairCenterX, fy0 + stepH - 0.07, tz);
         interiorGroup.add(tread);
       }
-      // Stair railing
-      const rail = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.06, 0.9, 3.85)), steelMat);
-      rail.position.set(isFlightA ? STAIR_A_MIN_X - 0.06 : STAIR_B_MAX_X + 0.06, fy0 + floorH * 0.5 + 0.45, 0);
-      rail.rotation.x = isFlightA ? -0.75 : 0.75;
-      interiorGroup.add(rail);
+      // Clean aligned sloped handrails + vertical end stanchions flanking the flight
+      const outerRailX = isFlightA ? STAIR_A_MIN_X - 0.05 : STAIR_B_MAX_X + 0.05;
+      const innerRailX = isFlightA ? STAIR_A_MAX_X + 0.05 : STAIR_B_MIN_X - 0.05;
+      for (const rx of [outerRailX, innerRailX]) {
+        const handrail = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.06, 0.07, railLen)), steelMat);
+        handrail.position.set(rx, fy0 + floorH * 0.5 + 0.85, 0);
+        handrail.rotation.x = isFlightA ? railPitch : -railPitch;
+        const postStart = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.06, 0.88, 0.06)), steelMat);
+        postStart.position.set(rx, fy0 + 0.44, isFlightA ? STAIR_MAX_Z : STAIR_MIN_Z);
+        const postEnd = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.06, 0.88, 0.06)), steelMat);
+        postEnd.position.set(rx, fy0 + floorH + 0.44, isFlightA ? STAIR_MIN_Z : STAIR_MAX_Z);
+        interiorGroup.add(handrail, postStart, postEnd);
+      }
     }
 
     // Elevator Shaft & Interactive Lift Doors on Every Floor (`lift:<lm.id>:<floorNumber>`)
@@ -483,6 +521,8 @@ export class CampusInteriorsManager {
       yaw: number,
       shirtColor: number,
       opts?: {
+        roleLabel?: string;
+        badgeBg?: string;
         seated?: boolean;
         talking?: boolean;
         workingAction?: 'brew' | 'sweep' | 'serve' | 'idle';
@@ -498,15 +538,26 @@ export class CampusInteriorsManager {
         shirtColor,
         pantsColor: opts?.isNightSecurity ? 0x1e293b : 0x283244,
         skinColor: npcs.length % 2 === 0 ? 0xa9724e : 0xc98d66,
-        accessory: lm.kind === 'college' && !opts?.talking && !opts?.isNightSecurity ? 'bag' : 'none',
+        accessory: lm.kind === 'college' && !opts?.talking && !opts?.isNightSecurity && !opts?.roleLabel?.includes('Prof') && !opts?.roleLabel?.includes('Principal') ? 'bag' : 'none',
         seed: opts?.seed ?? npcs.length + 11,
       });
       rig.root.position.set(x, fy, z);
       rig.root.rotation.y = yaw;
+      let badgeSprite: THREE.Sprite | undefined;
+      if (opts?.roleLabel) {
+        badgeSprite = this.createRoleBadgeSprite(
+          opts.roleLabel,
+          opts.badgeBg ?? (lm.kind === 'college' ? '#1e293b' : '#0f2537'),
+          '#fde68a',
+        );
+        badgeSprite.position.set(0, opts.seated ? 1.58 : 1.98, 0);
+        rig.root.add(badgeSprite);
+      }
       npcsGroup.add(rig.root);
       npcs.push({
         rig,
         root: rig.root,
+        badgeSprite,
         floorIdx,
         baseX: x,
         baseY: fy,
@@ -546,7 +597,7 @@ export class CampusInteriorsManager {
       interiorGroup.add(schedMesh);
 
       const recCounter = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.1, 1.02, 0.72)), woodMat);
-      recCounter.position.set(-4.1, fy0 + 0.51, 3.2);
+      recCounter.position.set(-4.1, fy0 + 0.51, 3.55);
       const trophyShelf = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.8, 1.85, 0.42)), woodMat);
       trophyShelf.position.set(-7.6, fy0 + 0.95, 5.8);
       for (const tx of [-8.0, -7.6, -7.2]) {
@@ -556,82 +607,89 @@ export class CampusInteriorsManager {
       }
       interiorGroup.add(recCounter, trophyShelf);
 
-      // Rear Partition: Principal, Vice Principal, Accounts, Exam Cell
-      addPartitionWall(-hw + 0.3, -4.0, -2.2, fy0, -6.9);
-      addPartitionWall(-4.0, 2.2, -2.2, fy0, -3.1);
-      addPartitionWall(2.2, hw - 0.3, -2.2, fy0, 6.1);
+      // Rear Partition at z = -3.1: Principal, Vice Principal, Accounts, Exam Cell
+      addPartitionWall(-hw + 0.3, -4.0, -3.1, fy0, -6.9);
+      addPartitionWall(-4.0, 2.2, -3.1, fy0, -3.1);
+      addPartitionWall(2.2, hw - 0.3, -3.1, fy0, 6.1);
 
       const pDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.0, 0.78, 0.9)), woodMat);
-      pDesk.position.set(-7.2, fy0 + 0.39, -4.6);
+      pDesk.position.set(-7.2, fy0 + 0.39, -5.0);
       const examRack = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.6, 2.1, 0.55)), steelMat);
       examRack.position.set(7.4, fy0 + 1.05, -5.8);
       interiorGroup.add(pDesk, examRack);
 
-      this.addPlaque(interiorGroup, 'PRINCIPAL & ADMIN', 'Registrar · Accounts · Admissions', -6.8, fy0 + 2.6, -2.08, 0);
-      this.addPlaque(interiorGroup, 'EXAM CELL & RECORDS', 'Restricted · Question Papers & Vault', 6.1, fy0 + 2.6, -2.08, 0, 1.75, 0.36, '#4c1d1d', '#f87171');
+      this.addPlaque(interiorGroup, 'PRINCIPAL & ADMIN', 'Registrar · Accounts · Admissions', -6.8, fy0 + 2.6, -2.98, 0);
+      this.addPlaque(interiorGroup, 'EXAM CELL & RECORDS', 'Restricted · Question Papers & Vault', 6.1, fy0 + 2.6, -2.98, 0, 1.75, 0.36, '#4c1d1d', '#f87171');
 
-      // Right Front: First-Aid / Medical Room & Canteen / Xerox
-      addPartitionWall(4.2, hw - 0.3, 2.28, fy0, 5.2);
+      // Right Front at z = +3.0: First-Aid / Medical Room & Canteen / Xerox
+      addPartitionWall(4.2, hw - 0.3, 3.0, fy0, 5.2);
       const medBed = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.95, 0.55, 1.9)), medMat);
-      medBed.position.set(hw - 1.6, fy0 + 0.28, 4.4);
+      medBed.position.set(hw - 1.6, fy0 + 0.28, 4.6);
       const redCross = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.45, 0.45, 0.08)), redMat);
-      redCross.position.set(hw - 0.4, fy0 + 1.9, 4.4);
+      redCross.position.set(hw - 0.4, fy0 + 1.9, 4.6);
       const xeroxMachine = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.9, 0.98, 0.75)), medMat);
       xeroxMachine.position.set(hw - 3.6, fy0 + 0.49, 5.4);
       interiorGroup.add(medBed, redCross, xeroxMachine);
-      this.addPlaque(interiorGroup, 'FIRST-AID & XEROX', 'Nurse Desk · Stationery & ID Print', 5.4, fy0 + 2.6, 2.18, Math.PI, 1.75, 0.36, '#134e4a', '#5eead4');
+      this.addPlaque(interiorGroup, 'FIRST-AID & XEROX', 'Nurse Desk · Stationery & ID Print', 5.4, fy0 + 2.6, 2.9, Math.PI, 1.75, 0.36, '#134e4a', '#5eead4');
 
-      // Ground Floor NPCs (Receptionist, Nurse, Night Guard, Students)
-      addNpc(0, -4.1, 2.55, 0, 0x0f766e, { talking: true, seed: 101 });
-      addNpc(0, hw - 2.6, 4.5, -1.2, 0xf8fafc, { talking: true, seed: 102 }); // Nurse
-      addNpc(0, -1.8, 4.2, 0.3, 0x1e3a8a, { patrolAxis: 'x', patrolSpan: 1.6, isNightSecurity: true, seed: 103 }); // Guard
-      addNpc(0, -0.8, 2.2, 2.8, 0x2563eb, { patrolAxis: 'z', patrolSpan: 1.4, seed: 104 });
+      // Ground Floor NPCs: Principal, Vice Principal, Receptionist, Nurse, Night Guard & Students
+      addNpc(0, -7.2, -5.7, 0, 0x7c2d12, { roleLabel: 'PRINCIPAL', badgeBg: '#78350f', seated: true, talking: true, seed: 100 });
+      addNpc(0, -2.8, -5.2, 0, 0x334155, { roleLabel: 'VICE PRINCIPAL', seated: true, seed: 105 });
+      addNpc(0, -4.1, 2.8, 0, 0x0f766e, { roleLabel: 'RECEPTIONIST', talking: true, seed: 101 });
+      addNpc(0, hw - 2.6, 4.6, -1.2, 0xf8fafc, { roleLabel: 'CAMPUS NURSE', talking: true, seed: 102 });
+      addNpc(0, -1.8, 4.5, 0.3, 0x1e3a8a, { roleLabel: 'SECURITY GUARD', patrolAxis: 'x', patrolSpan: 1.6, isNightSecurity: true, seed: 103 });
+      addNpc(0, -0.6, 1.4, 2.8, 0x2563eb, { roleLabel: 'STUDENT (B.COM)', patrolAxis: 'z', patrolSpan: 1.1, seed: 104 });
+      addNpc(0, -5.2, 5.4, Math.PI, 0xd97706, { roleLabel: 'STUDENT (BCA)', talking: true, seed: 106 });
 
       // --- FLOOR 2: Computer Labs 201 & 202, NOC Server Room, Hardware/Maker Lab, Placement Cell & Technician ---
       const fy1 = getCampusFloorY(1);
-      addPartitionWall(-hw + 0.3, -1.0, -2.2, fy1, -5.9);
-      addPartitionWall(-1.0, 5.2, -2.2, fy1, 1.1);
-      addPartitionWall(5.2, hw - 0.3, -2.2, fy1, 7.0);
-      addPartitionWall(-hw + 0.3, 0.5, 2.25, fy1, -5.9);
-      addPartitionWall(0.5, hw - 0.3, 2.25, fy1, 6.7);
+      addPartitionWall(-hw + 0.3, -1.0, -3.1, fy1, -5.9);
+      addPartitionWall(-1.0, 5.2, -3.1, fy1, 1.1);
+      addPartitionWall(5.2, hw - 0.3, -3.1, fy1, 7.0);
+      addPartitionWall(-hw + 0.3, 0.5, 3.0, fy1, -5.9);
+      addPartitionWall(0.5, hw - 0.3, 3.0, fy1, 6.7);
 
       // Lab 201 & Lab 202 rows of desktop PCs facing projector smartboards
       for (const labCx of [-6.2, 0.4]) {
         const smartBoard = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.6, 1.2, 0.08)), screenMat);
         smartBoard.position.set(labCx, fy1 + 1.85, -hd + 0.38);
         const deskRow = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.1, 0.74, 0.7)), woodMat);
-        deskRow.position.set(labCx, fy1 + 0.37, -4.35);
+        deskRow.position.set(labCx, fy1 + 0.37, -4.65);
         interiorGroup.add(smartBoard, deskRow);
         for (const px of [-1.4, -0.45, 0.5, 1.4]) {
           const pc = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.45, 0.3, 0.05)), screenMat);
-          pc.position.set(labCx + px, fy1 + 0.92, -4.5);
+          pc.position.set(labCx + px, fy1 + 0.92, -4.8);
           interiorGroup.add(pc);
         }
       }
       // Server NOC racks (back-right)
       for (const sx of [6.4, 7.5, 8.6]) {
         const rack = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.75, 2.3, 0.8)), darkMat);
-        rack.position.set(sx, fy1 + 1.15, -4.8);
+        rack.position.set(sx, fy1 + 1.15, -5.0);
         const led = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.62, 0.14, 0.84)), screenMat);
-        led.position.set(sx, fy1 + 1.8, -4.8);
+        led.position.set(sx, fy1 + 1.8, -5.0);
         interiorGroup.add(rack, led);
       }
       // Hardware Lab workbench + Placement desk (front row)
       const makerBench = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.2, 0.82, 0.85)), steelMat);
-      makerBench.position.set(-5.8, fy1 + 0.41, 4.6);
+      makerBench.position.set(-5.8, fy1 + 0.41, 4.8);
       const placeTable = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.8, 0.76, 1.1)), woodMat);
-      placeTable.position.set(6.8, fy1 + 0.38, 4.6);
+      placeTable.position.set(6.8, fy1 + 0.38, 4.8);
       interiorGroup.add(makerBench, placeTable);
 
-      this.addPlaque(interiorGroup, 'LAB 201 · UG CS', '40 Desktop PCs · LAN & AC', -5.9, fy1 + 2.6, -2.08);
-      this.addPlaque(interiorGroup, 'LAB 202 · PG MCA/IT', 'Projector Smartboard · LAN', 1.1, fy1 + 2.6, -2.08);
-      this.addPlaque(interiorGroup, 'NETWORK & SERVER NOC', 'Campus Firewall · UPS · Tech Room', 7.0, fy1 + 2.6, -2.08);
-      this.addPlaque(interiorGroup, 'HARDWARE & MAKER LAB', 'Soldering · Microcontrollers', -5.9, fy1 + 2.6, 2.15, Math.PI);
-      this.addPlaque(interiorGroup, 'PLACEMENT & TECH CELL', 'Recruiter Interviews · Spares', 6.7, fy1 + 2.6, 2.15, Math.PI);
+      this.addPlaque(interiorGroup, 'LAB 201 · UG CS', '40 Desktop PCs · LAN & AC', -5.9, fy1 + 2.6, -2.98);
+      this.addPlaque(interiorGroup, 'LAB 202 · PG MCA/IT', 'Projector Smartboard · LAN', 1.1, fy1 + 2.6, -2.98);
+      this.addPlaque(interiorGroup, 'NETWORK & SERVER NOC', 'Campus Firewall · UPS · Tech Room', 7.0, fy1 + 2.6, -2.98);
+      this.addPlaque(interiorGroup, 'HARDWARE & MAKER LAB', 'Soldering · Microcontrollers', -5.9, fy1 + 2.6, 2.9, Math.PI);
+      this.addPlaque(interiorGroup, 'PLACEMENT & TECH CELL', 'Recruiter Interviews · Spares', 6.7, fy1 + 2.6, 2.9, Math.PI);
 
-      addNpc(1, -6.2, -3.7, Math.PI, 0x3b82f6, { seated: true, seed: 201 });
-      addNpc(1, 0.2, -3.7, Math.PI, 0x10b981, { seated: true, seed: 202 });
-      addNpc(1, -5.8, 3.9, 0, 0xf59e0b, { workingAction: 'brew', seed: 203 });
+      addNpc(1, -6.2, -5.6, 0, 0x0f766e, { roleLabel: 'LAB LECTURER', talking: true, seed: 200 });
+      addNpc(1, -6.2, -3.9, Math.PI, 0x3b82f6, { roleLabel: 'STUDENT (B.SC.CS)', seated: true, seed: 201 });
+      addNpc(1, -4.8, -3.9, Math.PI, 0xec4899, { roleLabel: 'STUDENT (BCA)', seated: true, seed: 204 });
+      addNpc(1, 0.2, -3.9, Math.PI, 0x10b981, { roleLabel: 'STUDENT (MCA)', seated: true, seed: 202 });
+      addNpc(1, 1.5, -3.9, Math.PI, 0x8b5cf6, { roleLabel: 'STUDENT (M.SC.IT)', seated: true, seed: 205 });
+      addNpc(1, -5.8, 4.1, 0, 0xf59e0b, { roleLabel: 'LAB TECHNICIAN', workingAction: 'brew', seed: 203 });
+      addNpc(1, 6.8, 5.4, Math.PI, 0x1e40af, { roleLabel: 'PLACEMENT HEAD', seated: true, talking: true, seed: 206 });
 
       // --- FLOOR 3: 10 Separate UG & PG Degree Classrooms + Smart Classroom + Staff/HoD + Student Club ---
       const fy2 = getCampusFloorY(2);
@@ -641,10 +699,10 @@ export class CampusInteriorsManager {
         const rx1 = -hw + 0.3 + r * stepX;
         const rx2 = rx1 + stepX;
         const cx = (rx1 + rx2) * 0.5;
-        addPartitionWall(rx1, rx2, -2.2, fy2, cx, 1.3);
+        addPartitionWall(rx1, rx2, -3.1, fy2, cx, 1.3);
         if (r > 0) {
-          const div = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.12, floorH - 0.25, hd - 2.3)), wallMat);
-          div.position.set(rx1, fy2 + (floorH - 0.25) * 0.5, (-hd + 0.3 - 2.2) * 0.5);
+          const div = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.12, floorH - 0.25, hd - 3.2)), wallMat);
+          div.position.set(rx1, fy2 + (floorH - 0.25) * 0.5, (-hd + 0.3 - 3.1) * 0.5);
           interiorGroup.add(div);
         }
         const course = COLLEGE_DEGREE_COURSES[r];
@@ -654,7 +712,7 @@ export class CampusInteriorsManager {
           `${course.level} · Room ${301 + r}`,
           cx,
           fy2 + 2.62,
-          -2.08,
+          -2.98,
           0,
           Math.min(2.6, stepX - 0.35),
           0.36,
@@ -664,14 +722,20 @@ export class CampusInteriorsManager {
         const gb = new THREE.Mesh(this.tg(new THREE.BoxGeometry(stepX * 0.65, 1.05, 0.06)), boardGreenMat);
         gb.position.set(cx, fy2 + 1.85, -hd + 0.38);
         const bench = new THREE.Mesh(this.tg(new THREE.BoxGeometry(stepX * 0.66, 0.72, 0.55)), woodMat);
-        bench.position.set(cx, fy2 + 0.36, -4.4);
+        bench.position.set(cx, fy2 + 0.36, -4.6);
         interiorGroup.add(gb, bench);
+        // Teacher + Student inside degree classrooms
         if (r % 2 === 0) {
-          addNpc(2, cx, -3.7, Math.PI, r === 0 ? 0x2563eb : 0x7c3aed, { seated: true, seed: 300 + r });
+          addNpc(2, cx + 0.35, -5.6, 0, 0x0d9488, { roleLabel: `PROF · ${course.code}`, talking: true, seed: 330 + r });
         }
+        addNpc(2, cx - 0.2, -3.95, Math.PI, r % 2 === 0 ? 0x2563eb : 0x7c3aed, {
+          roleLabel: `${course.code} STUDENT`,
+          seated: true,
+          seed: 300 + r,
+        });
       }
 
-      // South Row (Remaining 4 PG rooms: M.COM, MBA Smart, M.SC.CS, M.SC.IT + HoD & Dept Staff Room + Club)
+      // South Row at z = +3.0 (Remaining 4 PG rooms: M.COM, MBA Smart, M.SC.CS, M.SC.IT + HoD & Dept Staff Room)
       const southRooms: { x1: number; x2: number; title: string; sub: string; smart?: boolean }[] = [
         { x1: -hw + 0.3, x2: -6.0, title: 'M.COM (PG)', sub: 'Room 307 · Commerce' },
         { x1: -6.0, x2: -1.6, title: 'MBA · SMART ROOM', sub: 'Room 308 · Hybrid Flat Panel', smart: true },
@@ -682,10 +746,10 @@ export class CampusInteriorsManager {
       for (let i = 0; i < southRooms.length; i++) {
         const sr = southRooms[i];
         const cx = (sr.x1 + sr.x2) * 0.5;
-        addPartitionWall(sr.x1, sr.x2, 2.3, fy2, cx, 1.3);
+        addPartitionWall(sr.x1, sr.x2, 3.0, fy2, cx, 1.3);
         if (i > 0) {
-          const div = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.12, floorH - 0.25, hd - 2.4)), wallMat);
-          div.position.set(sr.x1, fy2 + (floorH - 0.25) * 0.5, (hd - 0.2 + 2.3) * 0.5);
+          const div = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.12, floorH - 0.25, hd - 3.1)), wallMat);
+          div.position.set(sr.x1, fy2 + (floorH - 0.25) * 0.5, (hd - 0.2 + 3.0) * 0.5);
           interiorGroup.add(div);
         }
         this.addPlaque(
@@ -694,7 +758,7 @@ export class CampusInteriorsManager {
           sr.sub,
           cx,
           fy2 + 2.62,
-          2.18,
+          2.9,
           Math.PI,
           Math.min(2.8, sr.x2 - sr.x1 - 0.3),
           0.36,
@@ -707,25 +771,28 @@ export class CampusInteriorsManager {
         );
         board.position.set(cx, fy2 + 1.85, hd - 0.38);
         const dsk = new THREE.Mesh(this.tg(new THREE.BoxGeometry((sr.x2 - sr.x1) * 0.65, 0.72, 0.55)), woodMat);
-        dsk.position.set(cx, fy2 + 0.36, 4.4);
+        dsk.position.set(cx, fy2 + 0.36, 4.6);
         interiorGroup.add(board, dsk);
       }
-      addNpc(2, -3.8, 3.8, 0, 0x0d9488, { talking: true, seed: 311 }); // MBA Professor
-      addNpc(2, 7.6, 4.0, Math.PI, 0x64748b, { talking: true, seed: 312 }); // HoD
+      addNpc(2, -3.8, 3.9, 0, 0x0d9488, { roleLabel: 'MBA PROFESSOR', talking: true, seed: 311 });
+      addNpc(2, -3.8, 5.1, Math.PI, 0xec4899, { roleLabel: 'MBA STUDENT', seated: true, seed: 313 });
+      addNpc(2, 4.2, 5.1, Math.PI, 0x3b82f6, { roleLabel: 'M.SC.IT STUDENT', seated: true, seed: 314 });
+      addNpc(2, 7.6, 4.1, Math.PI, 0x475569, { roleLabel: 'HOD · DEPT HEAD', talking: true, seed: 312 });
+      addNpc(2, -2.5, 0.8, 1.5, 0x16a34a, { roleLabel: 'STUDENT (B.COM.CA)', patrolAxis: 'x', patrolSpan: 2.2, seed: 315 });
 
       // --- FLOOR 4 (Top): Central Library, Seminar Hall / Mini Auditorium, Conference Board Room, Terrace ---
       const fy3 = getCampusFloorY(3);
       // Left: Central Library Shelves + Study Tables + OPAC PCs
       for (const sx of [-hw + 2.1, -hw + 4.7]) {
-        const shelf = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.55, 2.05, 4.2)), woodMat);
-        shelf.position.set(sx, fy3 + 1.02, -4.1);
+        const shelf = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.55, 2.05, 3.4)), woodMat);
+        shelf.position.set(sx, fy3 + 1.02, -4.6);
         interiorGroup.add(shelf);
       }
       const libDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.4, 0.75, 1.1)), woodMat);
-      libDesk.position.set(-6.0, fy3 + 0.38, 4.2);
+      libDesk.position.set(-6.0, fy3 + 0.38, 4.4);
       for (const px of [-7.0, -6.0, -5.0]) {
         const opac = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.42, 0.3, 0.04)), screenMat);
-        opac.position.set(px, fy3 + 0.92, 4.2);
+        opac.position.set(px, fy3 + 0.92, 4.4);
         interiorGroup.add(opac);
       }
       // Right: Seminar Hall / Auditorium Stage, Podium, Giant Screen, Tiered Seating + Board Room
@@ -741,13 +808,17 @@ export class CampusInteriorsManager {
         interiorGroup.add(seatRow);
       }
       const boardTable = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.4, 0.76, 1.4)), woodMat);
-      boardTable.position.set(6.2, fy3 + 0.38, 4.2);
+      boardTable.position.set(6.2, fy3 + 0.38, 4.4);
       interiorGroup.add(libDesk, stage, podium, semiScreen, boardTable);
 
       this.addPlaque(interiorGroup, 'CENTRAL LIBRARY', 'Books · Quiet Study · OPAC PCs', -6.2, fy3 + 2.85, -0.5, 0);
       this.addPlaque(interiorGroup, 'SEMINAR HALL & BOARD ROOM', 'Mini Auditorium · Rooftop Breakout', 6.4, fy3 + 2.85, -0.5, 0);
-      addNpc(3, -6.0, 3.3, 0, 0x7c2d12, { seated: true, seed: 401 });
-      addNpc(3, 6.8, -hd + 2.2, 0, 0x1d4ed8, { talking: true, seed: 402 }); // Speaker
+      addNpc(3, -8.0, 3.6, 0, 0x0f766e, { roleLabel: 'LIBRARIAN', talking: true, seed: 400 });
+      addNpc(3, -6.0, 3.5, 0, 0x7c2d12, { roleLabel: 'STUDENT (READING)', seated: true, seed: 401 });
+      addNpc(3, -5.0, 3.5, 0, 0x2563eb, { roleLabel: 'STUDENT (PG)', seated: true, seed: 403 });
+      addNpc(3, 6.8, -hd + 2.2, 0, 0x1d4ed8, { roleLabel: 'SEMINAR SPEAKER', talking: true, seed: 402 });
+      addNpc(3, 5.5, -2.5, Math.PI, 0xd97706, { roleLabel: 'STUDENT AUDIENCE', seated: true, seed: 404 });
+      addNpc(3, 7.8, -2.5, Math.PI, 0x7c3aed, { roleLabel: 'STUDENT AUDIENCE', seated: true, seed: 405 });
     } else if (lm.kind === 'it_office') {
       // --- FLOOR 1: Reception & Trailer LED Wall, Client Meeting Suites, HR/Finance, Interview Pods, Pantry Café ---
       const fy0 = getCampusFloorY(0);
@@ -762,74 +833,81 @@ export class CampusInteriorsManager {
         this.tg(new THREE.PlaneGeometry(2.6, 1.05)),
         this.tm(new THREE.MeshBasicMaterial({ map: statusSignTex })),
       );
-      trailerWall.position.set(-4.3, fy0 + 2.1, 2.95);
+      trailerWall.position.set(-4.3, fy0 + 2.1, 3.35);
       trailerWall.userData.noMerge = true;
       const recDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.0, 1.02, 0.8)), accentMat);
-      recDesk.position.set(-4.3, fy0 + 0.51, 3.15);
+      recDesk.position.set(-4.3, fy0 + 0.51, 3.55);
       interiorGroup.add(trailerWall, recDesk);
 
-      addPartitionWall(-hw + 0.3, -1.0, -2.2, fy0, -5.6);
-      addPartitionWall(-1.0, hw - 0.3, -2.2, fy0, 4.6);
+      addPartitionWall(-hw + 0.3, -1.0, -3.1, fy0, -5.6);
+      addPartitionWall(-1.0, hw - 0.3, -3.1, fy0, 4.6);
       const clientTable = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.2, 0.76, 1.2)), woodMat);
-      clientTable.position.set(-5.6, fy0 + 0.38, -4.5);
+      clientTable.position.set(-5.6, fy0 + 0.38, -4.8);
       const vcTv = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.8, 1.0, 0.06)), screenMat);
       vcTv.position.set(-5.6, fy0 + 1.85, -hd + 0.4);
       const pantryBar = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.8, 1.0, 0.75)), woodMat);
-      pantryBar.position.set(6.5, fy0 + 0.5, 4.6);
+      pantryBar.position.set(6.5, fy0 + 0.5, 4.8);
       interiorGroup.add(clientTable, vcTv, pantryBar);
 
-      this.addPlaque(interiorGroup, 'CLIENT MEETING SUITES', 'Soundproof VC · NDA Lounge', -5.6, fy0 + 2.6, -2.08);
-      this.addPlaque(interiorGroup, 'HR · FINANCE · PODS', 'Onboarding & Legal Contracts', 4.6, fy0 + 2.6, -2.08);
-      this.addPlaque(interiorGroup, 'PANTRY & CAFÉ LOUNGE', 'Ground Break Dining Zone', 6.5, fy0 + 2.6, 2.18, Math.PI);
+      this.addPlaque(interiorGroup, 'CLIENT MEETING SUITES', 'Soundproof VC · NDA Lounge', -5.6, fy0 + 2.6, -2.98);
+      this.addPlaque(interiorGroup, 'HR · FINANCE · PODS', 'Onboarding & Legal Contracts', 4.6, fy0 + 2.6, -2.98);
+      this.addPlaque(interiorGroup, 'PANTRY & CAFÉ LOUNGE', 'Ground Break Dining Zone', 6.5, fy0 + 2.6, 2.9, Math.PI);
 
-      addNpc(0, -4.3, 2.5, 0, 0x0284c7, { talking: true, seed: 501 });
-      addNpc(0, -1.9, 4.5, 0.2, 0x0f172a, { isNightSecurity: true, seed: 502 });
-      addNpc(0, 6.2, 3.8, Math.PI, 0x059669, { workingAction: 'serve', seed: 503 });
+      addNpc(0, -4.3, 2.8, 0, 0x0284c7, { roleLabel: 'FRONT DESK · OPS', talking: true, seed: 501 });
+      addNpc(0, 4.6, -4.6, 0, 0xbe185d, { roleLabel: 'HR MANAGER', seated: true, talking: true, seed: 504 });
+      addNpc(0, 6.4, -4.6, Math.PI, 0x7c3aed, { roleLabel: 'HR RECRUITER', talking: true, seed: 505 });
+      addNpc(0, -5.6, -5.6, 0, 0x1e40af, { roleLabel: 'CLIENT LEAD', seated: true, seed: 506 });
+      addNpc(0, -1.9, 4.6, 0.2, 0x0f172a, { roleLabel: 'SECURITY GUARD', isNightSecurity: true, seed: 502 });
+      addNpc(0, 6.2, 4.0, Math.PI, 0x059669, { roleLabel: 'PANTRY BARISTA', workingAction: 'serve', seed: 503 });
 
       // --- FLOOR 2: Engineering Dual-Monitor Bays, QA Lab, Server/NOC, IT Helpdesk & Sprint Huddle ---
       const fy1 = getCampusFloorY(1);
-      addPartitionWall(-hw + 0.3, 4.6, -2.2, fy1, -2.4);
-      addPartitionWall(4.6, hw - 0.3, -2.2, fy1, 6.8);
+      addPartitionWall(-hw + 0.3, 4.6, -3.1, fy1, -2.4);
+      addPartitionWall(4.6, hw - 0.3, -3.1, fy1, 6.8);
       // Dev Bays (front-left)
       const devDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.0, 0.76, 0.9)), woodMat);
-      devDesk.position.set(-6.2, fy1 + 0.38, 3.6);
+      devDesk.position.set(-6.2, fy1 + 0.38, 3.85);
       for (const mx of [-7.4, -6.2, -5.0]) {
         const mon = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.65, 0.38, 0.04)), screenMat);
-        mon.position.set(mx, fy1 + 1.0, 3.55);
+        mon.position.set(mx, fy1 + 1.0, 3.8);
         interiorGroup.add(mon);
       }
       // QA Lab + Console VR Mat (front-right)
       const qaDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.6, 0.76, 0.9)), steelMat);
-      qaDesk.position.set(6.2, fy1 + 0.38, 3.6);
+      qaDesk.position.set(6.2, fy1 + 0.38, 3.85);
       // NOC Server Racks (back-right)
       for (const sx of [6.0, 7.2, 8.4]) {
         const rack = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.75, 2.35, 0.85)), darkMat);
-        rack.position.set(sx, fy1 + 1.18, -4.6);
+        rack.position.set(sx, fy1 + 1.18, -4.8);
         const led = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.6, 0.16, 0.88)), screenMat);
-        led.position.set(sx, fy1 + 1.85, -4.6);
+        led.position.set(sx, fy1 + 1.85, -4.8);
         interiorGroup.add(rack, led);
       }
       interiorGroup.add(devDesk, qaDesk);
-      this.addPlaque(interiorGroup, 'GAME ENG & BACKEND', 'Dual-Monitor Bays · UPS · Huddle', -5.8, fy1 + 2.6, 2.18, Math.PI);
-      this.addPlaque(interiorGroup, 'QA & CONSOLE TEST LAB', 'PS5/Xbox/Switch Kits · Mobile & VR', 6.2, fy1 + 2.6, 2.18, Math.PI);
-      this.addPlaque(interiorGroup, 'SERVER & NOC ROOM', 'Build Racks · NAS · IT Helpdesk', 6.8, fy1 + 2.6, -2.08, 0, 1.85, 0.36, '#0f172a', '#22d3ee');
+      this.addPlaque(interiorGroup, 'GAME ENG & BACKEND', 'Dual-Monitor Bays · UPS · Huddle', -5.8, fy1 + 2.6, 2.9, Math.PI);
+      this.addPlaque(interiorGroup, 'QA & CONSOLE TEST LAB', 'PS5/Xbox/Switch Kits · Mobile & VR', 6.2, fy1 + 2.6, 2.9, Math.PI);
+      this.addPlaque(interiorGroup, 'SERVER & NOC ROOM', 'Build Racks · NAS · IT Helpdesk', 6.8, fy1 + 2.6, -2.98, 0, 1.85, 0.36, '#0f172a', '#22d3ee');
 
-      addNpc(1, -6.2, 4.35, Math.PI, 0x2563eb, { seated: true, seed: 511 });
-      addNpc(1, 6.2, 4.35, Math.PI, 0x16a34a, { seated: true, seed: 512 });
-      addNpc(1, 7.2, -3.5, 0, 0x475569, { isNightSecurity: true, seed: 513 });
+      addNpc(1, -7.4, 4.6, Math.PI, 0x2563eb, { roleLabel: 'SR. DEVELOPER', seated: true, seed: 511 });
+      addNpc(1, -6.1, 4.6, Math.PI, 0x0284c7, { roleLabel: 'BACKEND DEV', seated: true, seed: 514 });
+      addNpc(1, -4.9, 4.6, Math.PI, 0x4f46e5, { roleLabel: 'ENGINE DEV', seated: true, seed: 515 });
+      addNpc(1, -2.2, 1.0, 1.5, 0x0f766e, { roleLabel: 'TECH LEAD', patrolAxis: 'x', patrolSpan: 2.2, talking: true, seed: 516 });
+      addNpc(1, 5.4, 4.6, Math.PI, 0x16a34a, { roleLabel: 'QA ENGINEER', seated: true, seed: 512 });
+      addNpc(1, 6.9, 4.6, Math.PI, 0x15803d, { roleLabel: 'QA TESTER', seated: true, seed: 517 });
+      addNpc(1, 7.2, -3.9, 0, 0x475569, { roleLabel: 'NOC SYSADMIN', isNightSecurity: true, seed: 513 });
 
       // --- FLOOR 3: 2D/3D Art Bay (Pen Displays), Narrative Corner, Daily Dailies Theatre, Foley Audio Booth, Mocap ---
       const fy2 = getCampusFloorY(2);
-      addPartitionWall(-hw + 0.3, 4.6, -2.2, fy2, -2.8);
-      addPartitionWall(4.6, hw - 0.3, -2.2, fy2, 6.6);
+      addPartitionWall(-hw + 0.3, 4.6, -3.1, fy2, -2.8);
+      addPartitionWall(4.6, hw - 0.3, -3.1, fy2, 6.6);
       // Pen Display Art Bay + Storyboards
       const artDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.8, 0.78, 0.9)), darkMat);
-      artDesk.position.set(-6.0, fy2 + 0.39, -4.4);
+      artDesk.position.set(-6.0, fy2 + 0.39, -4.6);
       const dailiesScreen = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.8, 1.75, 0.08)), screenMat);
       dailiesScreen.position.set(1.5, fy2 + 1.8, -hd + 0.38);
       // Soundproof Foley Mic + Acoustic Wall (back-right)
       const foleyGlass = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.1, 2.2, 3.2)), glassPartitionMat);
-      foleyGlass.position.set(4.6, fy2 + 1.1, -4.4);
+      foleyGlass.position.set(4.6, fy2 + 1.1, -4.6);
       foleyGlass.userData.noMerge = true;
       // Mocap Green-Screen Corner (front-right)
       const mocapWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.2, 2.8, 0.12)), greenScreenMat);
@@ -838,46 +916,48 @@ export class CampusInteriorsManager {
       mocapFloor.position.set(6.6, fy2 + 0.03, hd - 2.0);
       interiorGroup.add(artDesk, dailiesScreen, foleyGlass, mocapWall, mocapFloor);
 
-      this.addPlaque(interiorGroup, 'ART · VFX & REVIEW THEATRE', 'Pen Displays · 4K Daily Dailies', -2.8, fy2 + 2.6, -2.08);
-      this.addPlaque(interiorGroup, 'AUDIO & FOLEY BOOTH', 'Acoustic Mix · VO Mic Studio', 6.6, fy2 + 2.6, -2.08, 0, 1.75, 0.36, '#3b0764', '#e879f9');
-      this.addPlaque(interiorGroup, 'MOCAP & DESIGN CORNER', 'Green-Screen · Storyboards', 6.6, fy2 + 2.6, 2.18, Math.PI);
-      addNpc(2, -6.0, -3.7, Math.PI, 0x9333ea, { seated: true, seed: 521 });
-      addNpc(2, 6.6, -4.2, 0, 0xec4899, { talking: true, seed: 522 });
+      this.addPlaque(interiorGroup, 'ART · VFX & REVIEW THEATRE', 'Pen Displays · 4K Daily Dailies', -2.8, fy2 + 2.6, -2.98);
+      this.addPlaque(interiorGroup, 'AUDIO & FOLEY BOOTH', 'Acoustic Mix · VO Mic Studio', 6.6, fy2 + 2.6, -2.98, 0, 1.75, 0.36, '#3b0764', '#e879f9');
+      this.addPlaque(interiorGroup, 'MOCAP & DESIGN CORNER', 'Green-Screen · Storyboards', 6.6, fy2 + 2.6, 2.9, Math.PI);
+      addNpc(2, -6.5, -3.9, Math.PI, 0x9333ea, { roleLabel: '3D / VFX ARTIST', seated: true, seed: 521 });
+      addNpc(2, -5.0, -3.9, Math.PI, 0x7e22ce, { roleLabel: 'UI/UX DESIGNER', seated: true, seed: 523 });
+      addNpc(2, 6.6, -4.6, 0, 0xec4899, { roleLabel: 'AUDIO ENGINEER', talking: true, seed: 522 });
 
       // --- FLOOR 4: Leadership Cabins, All-Hands Town Hall, Playtest Mirror Room, Recreation Zone ---
       const fy3 = getCampusFloorY(3);
-      addPartitionWall(-hw + 0.3, -1.0, -2.2, fy3, -5.6);
-      addPartitionWall(-1.0, hw - 0.3, -2.2, fy3, 4.4);
+      addPartitionWall(-hw + 0.3, -1.0, -3.1, fy3, -5.6);
+      addPartitionWall(-1.0, hw - 0.3, -3.1, fy3, 4.4);
       const townLed = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.6, 2.1, 0.08)), screenMat);
       townLed.position.set(6.2, fy3 + 1.85, -hd + 0.38);
       const ttTable = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.2, 0.78, 1.3)), this.tm(new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4 })));
-      ttTable.position.set(-6.4, fy3 + 0.39, 4.0);
+      ttTable.position.set(-6.4, fy3 + 0.39, 4.2);
       const beanbag = new THREE.Mesh(this.tg(new THREE.SphereGeometry(0.55, 10, 8)), sofaMat);
       beanbag.scale.y = 0.55;
-      beanbag.position.set(6.4, fy3 + 0.28, 4.4);
+      beanbag.position.set(6.4, fy3 + 0.28, 4.5);
       interiorGroup.add(townLed, ttTable, beanbag);
 
-      this.addPlaque(interiorGroup, 'STUDIO LEADERSHIP', 'Director · Exec Producer Cabins', -5.6, fy3 + 2.6, -2.08);
-      this.addPlaque(interiorGroup, 'ALL-HANDS & PLAYTEST', 'Town Hall LED · One-Way Mirror', 4.4, fy3 + 2.6, -2.08);
-      this.addPlaque(interiorGroup, 'RECREATION & LOUNGE', 'Table Tennis · Console · Nap Pods', -6.2, fy3 + 2.6, 2.18, Math.PI);
-      addNpc(3, -5.6, -4.4, 0, 0x0f172a, { talking: true, seed: 531 });
-      addNpc(3, -7.8, 4.0, Math.PI / 2, 0x10b981, { workingAction: 'idle', seed: 532 });
+      this.addPlaque(interiorGroup, 'STUDIO LEADERSHIP', 'Director · Exec Producer Cabins', -5.6, fy3 + 2.6, -2.98);
+      this.addPlaque(interiorGroup, 'ALL-HANDS & PLAYTEST', 'Town Hall LED · One-Way Mirror', 4.4, fy3 + 2.6, -2.98);
+      this.addPlaque(interiorGroup, 'RECREATION & LOUNGE', 'Table Tennis · Console · Nap Pods', -6.2, fy3 + 2.6, 2.9, Math.PI);
+      addNpc(3, -5.6, -4.6, 0, 0x0f172a, { roleLabel: 'ENG MANAGER', talking: true, seed: 531 });
+      addNpc(3, -7.8, -4.6, 0, 0x312e81, { roleLabel: 'STUDIO DIRECTOR', seated: true, talking: true, seed: 533 });
+      addNpc(3, -7.8, 4.2, Math.PI / 2, 0x10b981, { roleLabel: 'DEV (BREAK TIME)', workingAction: 'idle', seed: 532 });
 
       // --- FLOOR 5 (Top): Creator RGB Streaming Studio, Data Analytics, Flex Bays & Rooftop Terrace ---
       const fy4 = getCampusFloorY(4);
-      addPartitionWall(-hw + 0.3, hw - 0.3, -2.2, fy4, -4.6);
+      addPartitionWall(-hw + 0.3, hw - 0.3, -3.1, fy4, -4.6);
       const streamDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.6, 0.78, 0.85)), darkMat);
-      streamDesk.position.set(-5.6, fy4 + 0.39, -4.5);
+      streamDesk.position.set(-5.6, fy4 + 0.39, -4.7);
       const ringLight = new THREE.Mesh(this.tg(new THREE.TorusGeometry(0.28, 0.035, 8, 18)), rgbMat);
-      ringLight.position.set(-5.6, fy4 + 1.48, -4.9);
+      ringLight.position.set(-5.6, fy4 + 1.48, -5.1);
       const cafeTable = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.85, 0.85, 0.76, 12)), woodMat);
-      cafeTable.position.set(6.2, fy4 + 0.38, 4.2);
+      cafeTable.position.set(6.2, fy4 + 0.38, 4.4);
       interiorGroup.add(streamDesk, ringLight, cafeTable);
 
-      this.addPlaque(interiorGroup, 'CREATOR STREAM & ANALYTICS', 'RGB Esports Studio · LiveOps', -4.6, fy4 + 2.6, -2.08, 0, 1.9, 0.36, '#3b0764', '#f472b6');
-      this.addPlaque(interiorGroup, 'ROOFTOP TERRACE & FLEX', 'Launch Parties · Contractor Bays', 5.8, fy4 + 2.6, 2.18, Math.PI);
-      addNpc(4, -5.6, -3.7, Math.PI, 0xe11d48, { seated: true, seed: 541 });
-      addNpc(4, 5.2, 4.2, Math.PI / 2, 0x38bdf8, { talking: true, seed: 542 });
+      this.addPlaque(interiorGroup, 'CREATOR STREAM & ANALYTICS', 'RGB Esports Studio · LiveOps', -4.6, fy4 + 2.6, -2.98, 0, 1.9, 0.36, '#3b0764', '#f472b6');
+      this.addPlaque(interiorGroup, 'ROOFTOP TERRACE & FLEX', 'Launch Parties · Contractor Bays', 5.8, fy4 + 2.6, 2.9, Math.PI);
+      addNpc(4, -5.6, -3.9, Math.PI, 0xe11d48, { roleLabel: 'CREATOR · LIVEOPS', seated: true, seed: 541 });
+      addNpc(4, 5.2, 4.4, Math.PI / 2, 0x38bdf8, { roleLabel: 'MARKETING LEAD', talking: true, seed: 542 });
     }
 
     // Batch static shell & interior geometry cleanly
@@ -967,6 +1047,10 @@ export class CampusInteriorsManager {
         const npcActive = sched.isOpen ? !npc.isNightSecurity || npc.floorIdx === 0 : Boolean(npc.isNightSecurity);
         npc.root.visible = npcActive;
         if (!npcActive) continue;
+
+        if (npc.badgeSprite) {
+          npc.badgeSprite.visible = dist <= 16;
+        }
 
         let isMoving = false;
         let walkCycle = 0;

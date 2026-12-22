@@ -717,10 +717,10 @@ export class CityBuildingsVisuals {
       this.disposableGeos.push(...batch.createdGeos);
 
       const busProxy = new THREE.Mesh(
-        this.tg(new THREE.BoxGeometry(3.6, 2.4, 1.8)),
+        this.tg(new THREE.BoxGeometry(4.4, 2.7, 2.4)),
         this.tm(new THREE.MeshBasicMaterial({ visible: false })),
       );
-      busProxy.position.set(0, 1.2, 0.25);
+      busProxy.position.set(0, 1.3, 0.35);
       busProxy.userData.interactKey = `bus_stop:${bs.id}`;
       busProxy.userData.busStopId = bs.id;
       g.add(busProxy);
