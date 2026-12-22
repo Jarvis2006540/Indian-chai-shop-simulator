@@ -236,31 +236,33 @@ export class LivingHousesVisuals {
       }),
     );
 
-    // 1. Foundation Plinth, Front Porch & Granite Entrance Steps (z = 4.9..5.55)
-    const plinth = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.3, 0.14, d + 0.3)), this.graniteMat);
-    plinth.position.set(0, 0.01, 0);
+    // 1. Foundation Plinth (top +0.04, strictly below f1Y=0.08), Separate Front Porch, and Solid Interior 1st-Floor Slab
+    const plinth = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.3, 0.12, d + 0.3)), this.graniteMat);
+    plinth.position.set(0, -0.02, 0);
     plinth.receiveShadow = true;
 
-    const porch = new THREE.Mesh(this.tg(new THREE.BoxGeometry(7.9, 0.14, 1.3)), this.graniteMat);
-    porch.position.set(0, 0.01, hd + 0.62);
+    const porch = new THREE.Mesh(this.tg(new THREE.BoxGeometry(7.9, 0.12, 1.24)), this.graniteMat);
+    porch.position.set(0, 0.02, hd + 0.64);
     porch.receiveShadow = true;
 
     for (let s = 0; s < 3; s++) {
       const step = new THREE.Mesh(
-        this.tg(new THREE.BoxGeometry(2.4, 0.05, 0.22)),
+        this.tg(new THREE.BoxGeometry(2.4, 0.045, 0.22)),
         this.graniteMat,
       );
-      step.position.set(0, 0.015 + (2 - s) * 0.025, hd + 1.28 + s * 0.22);
+      step.position.set(0, 0.012 + (2 - s) * 0.022, hd + 1.29 + s * 0.22);
       g.add(step);
     }
 
-    const floor1Mesh = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(w - 0.16, d - 0.16)), floor1Mat);
-    floor1Mesh.rotation.x = -Math.PI / 2;
-    floor1Mesh.position.set(0, f1Y, 0);
+    const floor1Mesh = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(w - 0.44, 0.04, d - 0.44)),
+      floor1Mat,
+    );
+    floor1Mesh.position.set(0, f1Y - 0.02, 0);
     floor1Mesh.receiveShadow = true;
 
-    // 2. Exterior Perimeter Walls (Ground + 2nd Floor)
-    const backWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w, roofY, 0.22)), wallMat);
+    // 2. Non-Overlapping Exterior Perimeter Walls (Ground + 2nd Floor, back & front inset cleanly inside ±3.98)
+    const backWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w - 0.44, roofY, 0.22)), wallMat);
     backWall.position.set(0, roofY * 0.5, -hd + 0.11);
     backWall.castShadow = !this.isLowPower;
     backWall.receiveShadow = true;
@@ -275,90 +277,81 @@ export class LivingHousesVisuals {
     rightWall.castShadow = !this.isLowPower;
     rightWall.receiveShadow = true;
 
-    // Front Wall — 1st Floor with center Main Doorway (-0.65..+0.65) + 2 framed windows
+    // Front Wall — 1st Floor with center Main Doorway (-0.65..+0.65) + 2 framed windows (spans cleanly inside ±3.98)
     const doorHalf = 0.65;
-    const frontSideW = hw - doorHalf;
+    const innerEdge = hw - 0.22; // 3.98
+    const frontSideW = innerEdge - doorHalf; // 3.33
     for (const side of [-1, 1]) {
       const fx = side * (doorHalf + frontSideW * 0.5);
       const low = new THREE.Mesh(this.tg(new THREE.BoxGeometry(frontSideW, 0.96, 0.22)), wallMat);
       low.position.set(fx, f1Y + 0.48, hd - 0.11);
       const top = new THREE.Mesh(this.tg(new THREE.BoxGeometry(frontSideW, wallH1 - 2.38, 0.22)), wallMat);
       top.position.set(fx, f1Y + 2.38 + (wallH1 - 2.38) * 0.5, hd - 0.11);
-      const pillarL = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.7, 1.42, 0.22)), wallMat);
-      pillarL.position.set(side * (doorHalf + 0.35), f1Y + 1.67, hd - 0.11);
-      const pillarR = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.75, 1.42, 0.22)), wallMat);
-      pillarR.position.set(side * (hw - 0.38), f1Y + 1.67, hd - 0.11);
-      const win = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.4, 1.28, 0.06)), windowMat);
+      const pillarL = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.05, 1.42, 0.22)), wallMat);
+      pillarL.position.set(side * (doorHalf + 0.525), f1Y + 1.67, hd - 0.11);
+      const pillarR = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.88, 1.42, 0.22)), wallMat);
+      pillarR.position.set(side * (innerEdge - 0.44), f1Y + 1.67, hd - 0.11);
+      const win = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.36, 1.28, 0.04)), windowMat);
       win.position.set(side * 2.4, f1Y + 1.66, hd - 0.11);
       win.userData.noMerge = true;
-      const sill = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.56, 0.09, 0.32)), trimMat);
-      sill.position.set(side * 2.4, f1Y + 0.98, hd - 0.05);
+      const sill = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.52, 0.08, 0.26)), trimMat);
+      sill.position.set(side * 2.4, f1Y + 0.98, hd - 0.04);
       g.add(low, top, pillarL, pillarR, win, sill);
 
       // Porch columns supporting 2nd-floor balcony
-      const pCol = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.24, wallH1, 0.24)), wallMat);
-      pCol.position.set(side * 3.6, f1Y + wallH1 * 0.5, hd + 1.02);
-      const pBase = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.32, 0.28, 0.32)), trimMat);
-      pBase.position.set(side * 3.6, f1Y + 0.14, hd + 1.02);
+      const pCol = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.24, wallH1 - 0.12, 0.24)), wallMat);
+      pCol.position.set(side * 3.6, f1Y + (wallH1 - 0.12) * 0.5, hd + 1.02);
+      const pBase = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.32, 0.26, 0.32)), trimMat);
+      pBase.position.set(side * 3.6, f1Y + 0.13, hd + 1.02);
       g.add(pCol, pBase);
     }
     const frontHeader1 = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf * 2, wallH1 - 2.38, 0.22)), wallMat);
     frontHeader1.position.set(0, f1Y + 2.38 + (wallH1 - 2.38) * 0.5, hd - 0.11);
 
-    // Front Wall — 2nd Floor with open balcony doorway (-1.65..-0.35) & large window
-    const f2LeftW = hw - 1.65; // 2.55
+    // Front Wall — 2nd Floor with open balcony doorway (-1.65..-0.35) & large window (strictly within ±3.98)
+    const f2LeftW = innerEdge - 1.65; // 2.33
     const f2Left = new THREE.Mesh(this.tg(new THREE.BoxGeometry(f2LeftW, wallH2, 0.22)), wallMat);
-    f2Left.position.set(-hw + f2LeftW * 0.5, f2Y + wallH2 * 0.5, hd - 0.11);
+    f2Left.position.set(-innerEdge + f2LeftW * 0.5, f2Y + wallH2 * 0.5, hd - 0.11);
     const f2DoorHeader = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.3, wallH2 - 2.25, 0.22)), wallMat);
     f2DoorHeader.position.set(-1.0, f2Y + 2.25 + (wallH2 - 2.25) * 0.5, hd - 0.11);
-    const f2RightLow = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.55, 0.96, 0.22)), wallMat);
-    f2RightLow.position.set(1.925, f2Y + 0.48, hd - 0.11);
-    const f2RightTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.55, wallH2 - 2.25, 0.22)), wallMat);
-    f2RightTop.position.set(1.925, f2Y + 2.25 + (wallH2 - 2.25) * 0.5, hd - 0.11);
-    const f2PierL = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.95, 1.3, 0.22)), wallMat);
-    f2PierL.position.set(0.12, f2Y + 1.6, hd - 0.11);
-    const f2PierR = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.2, 1.3, 0.22)), wallMat);
-    f2PierR.position.set(3.6, f2Y + 1.6, hd - 0.11);
-    const f2Win = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.35, 1.26, 0.06)), windowMat);
-    f2Win.position.set(1.82, f2Y + 1.6, hd - 0.11);
+    const f2RightW = innerEdge - -0.35; // 4.33
+    const f2RightLow = new THREE.Mesh(this.tg(new THREE.BoxGeometry(f2RightW, 0.96, 0.22)), wallMat);
+    f2RightLow.position.set(-0.35 + f2RightW * 0.5, f2Y + 0.48, hd - 0.11);
+    const f2RightTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(f2RightW, wallH2 - 2.25, 0.22)), wallMat);
+    f2RightTop.position.set(-0.35 + f2RightW * 0.5, f2Y + 2.25 + (wallH2 - 2.25) * 0.5, hd - 0.11);
+    const f2PierL = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.95, 1.29, 0.22)), wallMat);
+    f2PierL.position.set(0.125, f2Y + 1.605, hd - 0.11);
+    const f2PierR = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.0, 1.29, 0.22)), wallMat);
+    f2PierR.position.set(innerEdge - 0.5, f2Y + 1.605, hd - 0.11);
+    const f2Win = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.34, 1.24, 0.04)), windowMat);
+    f2Win.position.set(1.79, f2Y + 1.6, hd - 0.11);
     f2Win.userData.noMerge = true;
 
-    // 3. 2nd-Floor Structural Slab with Exact Stairwell Cutout + Street Balcony
-    // Main West/Center 2nd-floor slab (x: -4.1..2.35, z: -3.6..3.65)
+    // 3. 2nd-Floor Structural Slab with Exact Stairwell Cutout + Street Balcony (zero coplanar overlays!)
     const slabThickness = 0.2;
-    const slabMain = new THREE.Mesh(this.tg(new THREE.BoxGeometry(6.45, slabThickness, 7.25)), trimMat);
-    slabMain.position.set(-0.875, f2Y - slabThickness * 0.5, 0.02);
+    const slabMain = new THREE.Mesh(this.tg(new THREE.BoxGeometry(6.28, slabThickness, 6.96)), floor2Mat);
+    slabMain.position.set(-0.84, f2Y - slabThickness * 0.5, 0);
     slabMain.receiveShadow = true;
-    const floor2Overlay = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(6.42, 7.2)), floor2Mat);
-    floor2Overlay.rotation.x = -Math.PI / 2;
-    floor2Overlay.position.set(-0.875, f2Y + 0.004, 0.02);
-    floor2Overlay.receiveShadow = true;
 
-    // Rear 2nd-floor Landing at top of stairs (x: 2.35..4.1, z: -3.6..-2.4)
-    const landingSlab = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.75, slabThickness, 1.22)), trimMat);
-    landingSlab.position.set(3.225, f2Y - slabThickness * 0.5, -2.99);
-    const landingOverlay = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(1.72, 1.2)), floor2Mat);
-    landingOverlay.rotation.x = -Math.PI / 2;
-    landingOverlay.position.set(3.225, f2Y + 0.004, -2.99);
+    // Rear 2nd-floor Landing at top of stairs (x: 2.30..3.98, z: -3.48..-2.25)
+    const landingSlab = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.68, slabThickness, 1.23)), floor2Mat);
+    landingSlab.position.set(3.14, f2Y - slabThickness * 0.5, -2.865);
 
-    // Front 2nd-floor Balcony Terrace (x: -4.05..2.35, z: 3.65..4.75) + Railing
-    const balconySlab = new THREE.Mesh(this.tg(new THREE.BoxGeometry(6.4, slabThickness, 1.15)), trimMat);
-    balconySlab.position.set(-0.85, f2Y - slabThickness * 0.5, hd + 0.56);
-    const balconyTop = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(6.35, 1.12)), floor1Mat);
-    balconyTop.rotation.x = -Math.PI / 2;
-    balconyTop.position.set(-0.85, f2Y + 0.004, hd + 0.56);
+    // Front 2nd-floor Balcony Terrace (x: -4.05..2.35, z: 3.70..4.80) + Railing
+    const balconySlab = new THREE.Mesh(this.tg(new THREE.BoxGeometry(6.4, slabThickness, 1.1)), floor1Mat);
+    balconySlab.position.set(-0.85, f2Y - slabThickness * 0.5, hd + 0.55);
     const frontRail = new THREE.Mesh(this.tg(new THREE.BoxGeometry(6.4, 0.1, 0.1)), this.darkTeakMat);
-    frontRail.position.set(-0.85, f2Y + 0.92, hd + 1.08);
+    frontRail.position.set(-0.85, f2Y + 0.92, hd + 1.06);
     const frontRailWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(6.4, 0.42, 0.08)), wallMat);
-    frontRailWall.position.set(-0.85, f2Y + 0.21, hd + 1.08);
+    frontRailWall.position.set(-0.85, f2Y + 0.21, hd + 1.06);
     for (let rx = -3.9; rx <= 2.2; rx += 0.68) {
       const baluster = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.024, 0.024, 0.5, 6)), this.brassMat);
-      baluster.position.set(rx, f2Y + 0.64, hd + 1.08);
+      baluster.position.set(rx, f2Y + 0.64, hd + 1.06);
       g.add(baluster);
     }
     for (const sx of [-3.98, 2.28]) {
-      const sideRail = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.1, 0.92, 1.12)), this.darkTeakMat);
-      sideRail.position.set(sx, f2Y + 0.46, hd + 0.56);
+      const sideRail = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.1, 0.92, 1.08)), this.darkTeakMat);
+      sideRail.position.set(sx, f2Y + 0.46, hd + 0.54);
       g.add(sideRail);
     }
 
@@ -393,18 +386,18 @@ export class LivingHousesVisuals {
     );
     stairHandrail.position.set(HOUSE_STAIR_MIN_X, (f1Y + f2Y) * 0.5 + 0.85, (HOUSE_STAIR_START_Z + HOUSE_STAIR_END_Z) * 0.5);
     stairHandrail.rotation.x = Math.atan2(stairRise, stairRun);
-    // 2nd-floor stairwell guardrails (prevent falling off stairwell on floor 2)
-    const wellRailSide = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.1, 0.9, 5.05)), this.darkTeakMat);
-    wellRailSide.position.set(2.3, f2Y + 0.45, 0.12);
+    // 2nd-floor stairwell guardrails (open at z < -2.15 so player walks off landing smoothly!)
+    const wellRailSide = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.1, 0.9, 4.8)), this.darkTeakMat);
+    wellRailSide.position.set(2.3, f2Y + 0.45, 0.25);
     const wellRailEnd = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.72, 0.9, 0.1)), this.darkTeakMat);
     wellRailEnd.position.set(3.18, f2Y + 0.45, 2.62);
 
-    // 5. Roof Crown (Terracotta pitched eaves or flat parapet with Syntex water tank)
-    const roofSlab = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.5, 0.24, d + 0.5)), trimMat);
+    // 5. Roof Crown (Inset neatly to avoid overlapping side walls)
+    const roofSlab = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.44, 0.24, d + 0.44)), trimMat);
     roofSlab.position.set(0, roofY + 0.12, 0);
     roofSlab.castShadow = !this.isLowPower;
-    const roofParapet = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.2, 0.36, d + 0.2)), wallMat);
-    roofParapet.position.set(0, roofY + 0.42, 0);
+    const roofParapet = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.16, 0.34, d + 0.16)), wallMat);
+    roofParapet.position.set(0, roofY + 0.41, 0);
     if (spec.style === 'heritage_terracotta' || spec.style === 'pastel_peach') {
       const pitchRoof = new THREE.Mesh(this.tg(new THREE.ConeGeometry(6.3, 1.45, 4)), trimMat);
       pitchRoof.rotation.y = Math.PI / 4;
@@ -508,9 +501,9 @@ export class LivingHousesVisuals {
     const interiorGroup = new THREE.Group();
     interiorGroup.userData.noMerge = true;
 
-    // 1st Floor Living Room (Sofa, Coffee Table, Rug, TV Console)
-    const rug1 = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.8, 0.018, 2.2)), quiltMat);
-    rug1.position.set(-1.6, f1Y + 0.01, 1.6);
+    // 1st Floor Living Room (Sofa, Coffee Table, Rug above slab)
+    const rug1 = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.8, 0.014, 2.2)), quiltMat);
+    rug1.position.set(-1.6, f1Y + 0.018, 1.6);
     const sofaBase = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.86, 0.42, 1.9)), this.darkTeakMat);
     sofaBase.position.set(-3.42, f1Y + 0.21, 1.65);
     const sofaCushion = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.76, 0.16, 1.8)), sofaMat);
@@ -537,31 +530,31 @@ export class LivingHousesVisuals {
       interiorGroup.add(chair);
     }
 
-    // 2nd Floor Partition Wall (z = +0.9, doorway -0.55..+0.55)
-    const partL = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.45, wallH2, 0.18)), wallMat);
-    partL.position.set(-2.275, f2Y + wallH2 * 0.5, 0.9);
-    const partR = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.75, wallH2, 0.18)), wallMat);
-    partR.position.set(1.425, f2Y + wallH2 * 0.5, 0.9);
-    const partHdr = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.1, wallH2 - 2.22, 0.18)), wallMat);
-    partHdr.position.set(0, f2Y + 2.22 + (wallH2 - 2.22) * 0.5, 0.9);
+    // 2nd Floor Partition Wall (z = +0.9, doorway -0.55..+0.55, strictly clear of left wall & stair rail)
+    const partL = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.4, wallH2 - 0.1, 0.18)), wallMat);
+    partL.position.set(-2.25, f2Y + (wallH2 - 0.1) * 0.5, 0.9);
+    const partR = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.68, wallH2 - 0.1, 0.18)), wallMat);
+    partR.position.set(1.39, f2Y + (wallH2 - 0.1) * 0.5, 0.9);
+    const partHdr = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.1, wallH2 - 2.32, 0.18)), wallMat);
+    partHdr.position.set(0, f2Y + 2.22 + (wallH2 - 2.32) * 0.5, 0.9);
 
-    // 2nd Floor Master Bedroom: Teak Bed, Pillows, Quilt, Wardrobe, Study Lamp
-    const bedFrame = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.1, 0.36, 1.8)), this.darkTeakMat);
-    bedFrame.position.set(-2.45, f2Y + 0.18, -2.4);
+    // 2nd Floor Master Bedroom: Teak Bed (non-overlapping layers), Wardrobe moved clear of stair landing exit!
+    const bedFrame = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.1, 0.34, 1.8)), this.darkTeakMat);
+    bedFrame.position.set(-2.45, f2Y + 0.17, -2.4);
     const headboard = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.14, 0.92, 1.86)), this.darkTeakMat);
     headboard.position.set(-3.45, f2Y + 0.46, -2.4);
-    const mattress = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.94, 0.18, 1.66)), this.mattressMat);
-    mattress.position.set(-2.4, f2Y + 0.45, -2.4);
-    const blanket = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.32, 0.2, 1.68)), quiltMat);
-    blanket.position.set(-2.08, f2Y + 0.46, -2.4);
+    const mattress = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.94, 0.14, 1.66)), this.mattressMat);
+    mattress.position.set(-2.4, f2Y + 0.41, -2.4);
+    const blanket = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.34, 0.06, 1.72)), quiltMat);
+    blanket.position.set(-2.06, f2Y + 0.51, -2.4);
     for (const pz of [-2.82, -1.98]) {
-      const pillow = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.38, 0.12, 0.56)), this.pillowMat);
-      pillow.position.set(-3.16, f2Y + 0.58, pz);
+      const pillow = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.38, 0.11, 0.56)), this.pillowMat);
+      pillow.position.set(-3.14, f2Y + 0.54, pz);
       interiorGroup.add(pillow);
     }
 
-    const wardrobe = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.95, 2.05, 0.72)), this.darkTeakMat);
-    wardrobe.position.set(1.5, f2Y + 1.025, -3.0);
+    const wardrobe = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.95, 2.05, 0.68)), this.darkTeakMat);
+    wardrobe.position.set(-0.05, f2Y + 1.025, -3.1);
 
     // Interactive Bed Proxy (allows player to sleep in bed at Home to complete the day!)
     const bedKey = `housebed:${spec.id}`;
@@ -640,11 +633,8 @@ export class LivingHousesVisuals {
       f2PierR,
       f2Win,
       slabMain,
-      floor2Overlay,
       landingSlab,
-      landingOverlay,
       balconySlab,
-      balconyTop,
       frontRail,
       frontRailWall,
       stairHandrail,

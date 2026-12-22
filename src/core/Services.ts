@@ -25,6 +25,7 @@ import type {
   IProgressionService,
   IngredientData,
   LoanOffer,
+  PlayerNeedsSnapshot,
   ProgressionSnapshot,
   RecipeData,
   SalesRecord,
@@ -1149,6 +1150,8 @@ export class GameManager {
   private payrollProvider: (() => { totalWages: number; activeCount: number }) | null = null;
   private sleepToCompleteDayEnabled = false;
   private shopClosedForNight = false;
+  private playerHunger = 88;
+  private playerHydration = 86;
 
   constructor(options?: {
     config?: ShopConfig;
@@ -1198,11 +1201,68 @@ export class GameManager {
       };
     }
     this.shopClosedForNight = false;
+    this.playerHunger = Math.max(this.playerHunger, 76);
+    this.playerHydration = Math.max(this.playerHydration, 74);
     const summary = this.endDay();
     return {
       ok: true,
       message: `Good night! Day ${summary.day} settled cleanly.`,
       summary,
+    };
+  }
+
+  public getPlayerNeeds(): PlayerNeedsSnapshot {
+    const hunger = Math.round(this.playerHunger);
+    const hydration = Math.round(this.playerHydration);
+    let statusLabel: PlayerNeedsSnapshot['statusLabel'] = 'Energized';
+    if (hunger < 22 && hydration < 22) {
+      statusLabel = 'Exhausted';
+    } else if (hydration < 30 && hydration <= hunger) {
+      statusLabel = 'Thirsty';
+    } else if (hunger < 30) {
+      statusLabel = 'Hungry';
+    } else if (hunger < 55 || hydration < 55) {
+      statusLabel = 'Peckish';
+    }
+    return { hunger, hydration, statusLabel };
+  }
+
+  public consumeMealOrDrink(opts: {
+    label: string;
+    priceRs: number;
+    hungerRestore: number;
+    hydrationRestore: number;
+  }): { ok: boolean; message: string; needs: PlayerNeedsSnapshot } {
+    const clock = this.time.getSnapshot();
+    if (opts.priceRs > 0 && !this.economy.canAfford(opts.priceRs)) {
+      return {
+        ok: false,
+        message: `Need ₹${opts.priceRs} for ${opts.label}.`,
+        needs: this.getPlayerNeeds(),
+      };
+    }
+    if (opts.priceRs > 0) {
+      this.economy.debit(
+        opts.priceRs,
+        `Meal & Drink: ${opts.label}`,
+        clock.day,
+        clock.formattedTime,
+        'Other',
+      );
+    }
+    this.playerHunger = Math.min(100, Math.max(0, this.playerHunger + opts.hungerRestore));
+    this.playerHydration = Math.min(100, Math.max(0, this.playerHydration + opts.hydrationRestore));
+    const needs = this.getPlayerNeeds();
+    this.progression.addXp(5, `Refreshment: ${opts.label}`);
+    this.events.publish('playerNeedsChanged', needs);
+    this.events.publish('notification', {
+      message: `${opts.label} enjoyed! Hunger ${needs.hunger}% · Water ${needs.hydration}%`,
+      tone: 'success',
+    });
+    return {
+      ok: true,
+      message: `Enjoyed ${opts.label}! Hunger ${needs.hunger}%, Water ${needs.hydration}%.`,
+      needs,
     };
   }
 
@@ -1240,8 +1300,11 @@ export class GameManager {
     });
     this.lastDaySummary = null;
     this.shopClosedForNight = false;
+    this.playerHunger = 88;
+    this.playerHydration = 86;
     this.setState('Playing');
     this.events.publish('timeTick', this.time.getSnapshot());
+    this.events.publish('playerNeedsChanged', this.getPlayerNeeds());
   }
 
   public resumeOrStart(): void {
@@ -1280,7 +1343,24 @@ export class GameManager {
 
   public update(realDtSeconds: number): void {
     if (this.state !== 'Playing') return;
+    const prevMinute = this.time.getSnapshot().minuteOfDay;
     const result = this.time.advance(realDtSeconds);
+    const nextMinute = this.time.getSnapshot().minuteOfDay;
+    const deltaGameMinutes =
+      nextMinute >= prevMinute ? nextMinute - prevMinute : nextMinute + 1440 - prevMinute;
+    if (deltaGameMinutes > 0) {
+      const prevNeeds = this.getPlayerNeeds();
+      this.playerHunger = Math.max(5, this.playerHunger - deltaGameMinutes * 0.068);
+      this.playerHydration = Math.max(5, this.playerHydration - deltaGameMinutes * 0.095);
+      const nextNeeds = this.getPlayerNeeds();
+      if (
+        nextNeeds.hunger !== prevNeeds.hunger ||
+        nextNeeds.hydration !== prevNeeds.hydration ||
+        nextNeeds.statusLabel !== prevNeeds.statusLabel
+      ) {
+        this.events.publish('playerNeedsChanged', nextNeeds);
+      }
+    }
     if (result.minuteChanged) {
       this.events.publish('timeTick', this.time.getSnapshot());
     }
@@ -1418,6 +1498,8 @@ export class GameManager {
       return;
     }
     this.shopClosedForNight = false;
+    this.playerHunger = Math.max(this.playerHunger, 76);
+    this.playerHydration = Math.max(this.playerHydration, 74);
     this.time.startNextDay();
     this.economy.markNewDayOpening();
     this.progression.resetDailyCounters();
@@ -1427,6 +1509,7 @@ export class GameManager {
     this.events.publish('shopClosingForNight', { day: snap.day, closedForNight: false });
     this.events.publish('dayChanged', { day: snap.day });
     this.events.publish('timeTick', snap);
+    this.events.publish('playerNeedsChanged', this.getPlayerNeeds());
   }
 
   public getLastLoadedSaveData(): GameSaveData | null {
@@ -1455,6 +1538,8 @@ export class GameManager {
       cash: this.economy.getBalance(),
       xp: prog.xp,
       reputation: prog.reputation,
+      playerHunger: Math.round(this.playerHunger),
+      playerHydration: Math.round(this.playerHydration),
       stockByIngredientId: this.inventory.getAllStock(),
       equipmentTiers,
       economyJson: this.economy.serializeSaveData(),
@@ -1486,6 +1571,14 @@ export class GameManager {
     this.economy.loadSaveData(data.economyJson);
     this.economy.loadBalance(data.cash);
     this.progression.loadState(data.xp, data.reputation);
+    this.playerHunger =
+      typeof data.playerHunger === 'number'
+        ? Math.max(0, Math.min(100, data.playerHunger))
+        : 88;
+    this.playerHydration =
+      typeof data.playerHydration === 'number'
+        ? Math.max(0, Math.min(100, data.playerHydration))
+        : 86;
     this.inventory.loadStockMap(data.stockByIngredientId ?? {});
     for (const eq of this.equipment) {
       const savedTier = data.equipmentTiers?.[eq.id];
@@ -1497,6 +1590,7 @@ export class GameManager {
     this.lastDaySummary = null;
     this.events.publish('timeTick', this.time.getSnapshot());
     this.events.publish('progressionChanged', this.progression.getSnapshot());
+    this.events.publish('playerNeedsChanged', this.getPlayerNeeds());
     return true;
   }
 }

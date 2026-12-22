@@ -17,7 +17,9 @@ export type VehicleKind =
   | 'tata_ace'
   | 'bolero_pikup'
   | 'ashok_leyland_lorry'
-  | 'town_bus';
+  | 'town_bus'
+  | 'ambulance'
+  | 'police_jeep';
 
 export interface VehicleWheelSpec {
   id: string;
@@ -53,6 +55,8 @@ export const VEHICLE_HALF_EXTENTS: Record<VehicleKind, { hw: number; hl: number 
   bolero_pikup: { hw: 0.98, hl: 2.38 },
   ashok_leyland_lorry: { hw: 1.24, hl: 3.45 },
   town_bus: { hw: 1.28, hl: 4.20 },
+  ambulance: { hw: 0.92, hl: 2.15 },
+  police_jeep: { hw: 0.95, hl: 2.25 },
 };
 
 /**
@@ -272,6 +276,52 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehiclePhysicsSpec> = {
     chaseDistance: 9.6,
     chaseHeight: 4.2,
   },
+  ambulance: {
+    kind: 'ambulance',
+    displayName: '108 Indian Ambulance',
+    category: 'Emergency Medical Van',
+    plateNumber: 'TN 38 G 1080',
+    maxForwardSpeed: 20.5,
+    maxReverseSpeed: 6.2,
+    accel: 12.8,
+    brakeDecel: 22.0,
+    coastDrag: 2.2,
+    turnRate: 1.95,
+    maxSteerRad: 0.56,
+    wheels: [
+      { id: 'fl', radius: 0.30, steerable: true },
+      { id: 'fr', radius: 0.30, steerable: true },
+      { id: 'rl', radius: 0.30, steerable: false },
+      { id: 'rr', radius: 0.30, steerable: false },
+    ],
+    collisionRadius: 1.42,
+    eyeOffset: { x: 0.34, y: 1.46, z: 0.95 },
+    chaseDistance: 6.4,
+    chaseHeight: 2.95,
+  },
+  police_jeep: {
+    kind: 'police_jeep',
+    displayName: 'TN Police Patrol Jeep',
+    category: 'Kovai Law Enforcement',
+    plateNumber: 'TN 38 G 0100',
+    maxForwardSpeed: 21.0,
+    maxReverseSpeed: 6.5,
+    accel: 13.0,
+    brakeDecel: 22.5,
+    coastDrag: 2.2,
+    turnRate: 1.92,
+    maxSteerRad: 0.54,
+    wheels: [
+      { id: 'fl', radius: 0.35, steerable: true },
+      { id: 'fr', radius: 0.35, steerable: true },
+      { id: 'rl', radius: 0.35, steerable: false },
+      { id: 'rr', radius: 0.35, steerable: false },
+    ],
+    collisionRadius: 1.48,
+    eyeOffset: { x: 0.36, y: 1.50, z: 0.55 },
+    chaseDistance: 6.8,
+    chaseHeight: 3.1,
+  },
 };
 
 export interface TrafficPoint {
@@ -337,6 +387,32 @@ export interface DrivableVehicleState {
   trafficCruiseSpeed: number;
   bodyColorHex: number;
   radius: number;
+  sirenActive?: boolean;
+  ambulanceDispatch?: {
+    phase: 'to_patient' | 'loading' | 'to_hospital' | 'unloading';
+    patientId: string;
+    patientName: string;
+    targetX: number;
+    targetZ: number;
+    hospitalId: string;
+    hospitalX: number;
+    hospitalZ: number;
+    timer: number;
+  } | null;
+}
+
+export interface VehicleAccidentEvent {
+  x: number;
+  z: number;
+  impactSpeed: number;
+  hitPedestrianId?: string;
+  hitVehicleId?: string;
+}
+
+export interface AmbulanceAdmissionEvent {
+  patientId: string;
+  patientName: string;
+  hospitalId: string;
 }
 
 export interface VehicleControlInput {
@@ -353,7 +429,7 @@ export interface VehicleCollisionQuery {
   isBlockedAt?: (x: number, z: number, radius: number) => boolean;
   sampleGroundY?: (x: number, z: number) => number;
   simTimeSec?: number;
-  pedestrians?: readonly { x: number; z: number }[];
+  pedestrians?: readonly { id?: string; x: number; z: number }[];
 }
 
 function lerpAngle(a: number, b: number, t: number): number {
@@ -367,6 +443,9 @@ export class DrivableVehicleSystem {
   private readonly vehicles = new Map<string, DrivableVehicleState>();
   private activeVehicleId: string | null = null;
   private simTimeSec = 0;
+  private accidentCooldown = 0;
+  private readonly pendingAccidents: VehicleAccidentEvent[] = [];
+  private readonly pendingAdmissions: AmbulanceAdmissionEvent[] = [];
 
   constructor() {
     this.reset();
@@ -376,6 +455,9 @@ export class DrivableVehicleSystem {
     this.vehicles.clear();
     this.activeVehicleId = null;
     this.simTimeSec = 0;
+    this.accidentCooldown = 0;
+    this.pendingAccidents.length = 0;
+    this.pendingAdmissions.length = 0;
 
     // 1. Parked Player & Neighborhood Vehicles around the Chai Shop & Coimbatore Open World
     const parkedConfigs: Array<{
@@ -476,6 +558,33 @@ export class DrivableVehicleSystem {
         z: 14.55,
         yaw: Math.PI,
         colorHex: 0x2b7566,
+      },
+      {
+        id: 'veh_police_jeep_b2',
+        label: 'TN Police Patrol Jeep (TN 38 G 0100)',
+        kind: 'police_jeep',
+        x: -36.5,
+        z: 14.9,
+        yaw: Math.PI / 2,
+        colorHex: 0xf4f4f6,
+      },
+      {
+        id: 'veh_hosp_amb_1',
+        label: '108 Emergency Ambulance (TN 38 G 1080)',
+        kind: 'ambulance',
+        x: 103.5,
+        z: 4.5,
+        yaw: Math.PI / 2,
+        colorHex: 0xffffff,
+      },
+      {
+        id: 'veh_hosp_amb_2',
+        label: '108 Trauma Ambulance (TN 38 G 1081)',
+        kind: 'ambulance',
+        x: -60.5,
+        z: 64.0,
+        yaw: -Math.PI / 2,
+        colorHex: 0xffffff,
       },
     ];
 
@@ -678,6 +787,18 @@ export class DrivableVehicleSystem {
         driver: 'man_kurta_2',
         colorHex: 0x1e6b54,
       },
+      {
+        id: 'traffic_ambulance_1',
+        label: '108 Indian Ambulance (TN 38 G 1082)',
+        kind: 'ambulance',
+        routeIdx: 0,
+        targetWp: 1,
+        x: 24,
+        z: 8.25,
+        speed: 6.2,
+        driver: 'man_shaven',
+        colorHex: 0xffffff,
+      },
     ];
 
     for (const t of trafficConfigs) {
@@ -797,6 +918,8 @@ export class DrivableVehicleSystem {
     v.occupiedByPlayer = true;
     v.hasNpcDriver = false;
     v.isTraffic = false;
+    v.ambulanceDispatch = null;
+    v.sirenActive = false;
     v.speed = 0;
     v.brakeLightOn = false;
     this.activeVehicleId = v.id;
@@ -975,6 +1098,64 @@ export class DrivableVehicleSystem {
     return desired;
   }
 
+  public consumeAccidentEvents(): VehicleAccidentEvent[] {
+    if (this.pendingAccidents.length === 0) return [];
+    const out = this.pendingAccidents.slice();
+    this.pendingAccidents.length = 0;
+    return out;
+  }
+
+  public consumeAmbulanceAdmissions(): AmbulanceAdmissionEvent[] {
+    if (this.pendingAdmissions.length === 0) return [];
+    const out = this.pendingAdmissions.slice();
+    this.pendingAdmissions.length = 0;
+    return out;
+  }
+
+  public dispatchAmbulanceTo(
+    patientId: string,
+    patientName: string,
+    targetX: number,
+    targetZ: number,
+    hospitalId: string,
+    hospitalX: number,
+    hospitalZ: number,
+  ): DrivableVehicleState | null {
+    // Prefer the patrolling 108 ambulance (if not player-occupied & idle), else hospital bay ambulance
+    const candidates = [
+      this.vehicles.get('traffic_ambulance_1'),
+      this.vehicles.get('veh_hosp_amb_1'),
+      this.vehicles.get('veh_hosp_amb_2'),
+    ].filter((v): v is DrivableVehicleState => Boolean(v && !v.occupiedByPlayer));
+
+    const idle = candidates.find((c) => !c.ambulanceDispatch) ?? candidates[0];
+    if (!idle) return null;
+
+    idle.isTraffic = true;
+    idle.hasNpcDriver = true;
+    idle.sirenActive = true;
+    idle.doorsOpen = false;
+    idle.ambulanceDispatch = {
+      phase: 'to_patient',
+      patientId,
+      patientName,
+      targetX,
+      targetZ,
+      hospitalId,
+      hospitalX,
+      hospitalZ,
+      timer: 0,
+    };
+    return idle;
+  }
+
+  public isAmbulanceBusy(patientId: string): boolean {
+    for (const v of this.vehicles.values()) {
+      if (v.ambulanceDispatch?.patientId === patientId) return true;
+    }
+    return false;
+  }
+
   public update(
     dt: number,
     playerInput: VehicleControlInput | null,
@@ -982,6 +1163,7 @@ export class DrivableVehicleSystem {
   ): void {
     const stepDt = Math.max(0.001, Math.min(dt, 0.08));
     this.simTimeSec = collision.simTimeSec ?? (this.simTimeSec + stepDt);
+    this.accidentCooldown = Math.max(0, this.accidentCooldown - stepDt);
     const bounds = collision.bounds ?? OPEN_WORLD_BOUNDS;
 
     for (const v of this.vehicles.values()) {
@@ -990,7 +1172,11 @@ export class DrivableVehicleSystem {
         const topSpeed = spec.maxForwardSpeed * (playerInput.boost ? 1.18 : 1.0);
         const throttle = Math.max(-1, Math.min(1, playerInput.throttle));
         const steerTarget = Math.max(-1, Math.min(1, playerInput.steer));
-        v.steerInput += (steerTarget - v.steerInput) * Math.min(1, 10 * stepDt);
+        const steerBlend = (steerTarget === 0 ? 14.0 : 9.5) * stepDt;
+        v.steerInput += (steerTarget - v.steerInput) * Math.min(1, steerBlend);
+        if (steerTarget === 0 && Math.abs(v.steerInput) < 0.005) {
+          v.steerInput = 0;
+        }
 
         if (playerInput.brake) {
           const decel = spec.brakeDecel * stepDt;
@@ -1012,9 +1198,11 @@ export class DrivableVehicleSystem {
           if (Math.abs(v.speed) < 0.05) v.speed = 0;
         }
 
-        const speedNorm = Math.min(1, Math.abs(v.speed) / 3.5);
+        const absSpeed = Math.abs(v.speed);
+        const speedNorm = absSpeed < 0.2 ? 0 : Math.min(1, Math.max(0.28, absSpeed / 2.2));
+        const highSpeedStability = 1 - 0.22 * Math.min(1, absSpeed / Math.max(1, topSpeed));
         const turnSign = v.speed >= -0.1 ? 1 : -1;
-        v.yaw -= v.steerInput * spec.turnRate * speedNorm * turnSign * stepDt;
+        v.yaw -= v.steerInput * spec.turnRate * speedNorm * highSpeedStability * turnSign * stepDt;
 
         const targetLean =
           v.kind === 'tvs_xl100'
@@ -1032,6 +1220,8 @@ export class DrivableVehicleSystem {
         nz = Math.max(bounds.minZ + v.radius, Math.min(bounds.maxZ - v.radius, nz));
 
         let hitWall = false;
+        let hitOtherVehicleId: string | undefined;
+        const impactSpeed = Math.abs(v.speed);
         for (let pass = 0; pass < 2; pass++) {
           for (let i = 0; i < collision.colliders.length; i++) {
             const res = resolveCircleVsAabb(nx, nz, v.radius, collision.colliders[i]);
@@ -1048,8 +1238,43 @@ export class DrivableVehicleSystem {
               nx = res.x;
               nz = res.z;
               hitWall = true;
+              hitOtherVehicleId = other.id;
             }
           }
+        }
+
+        // Check pedestrian impact for accident reporting
+        if (impactSpeed > 2.2 && collision.pedestrians && this.accidentCooldown <= 0) {
+          for (let pi = 0; pi < collision.pedestrians.length; pi++) {
+            const p = collision.pedestrians[pi];
+            const pedRes = resolveCircleVsVehicleObb(p.x, p.z, 0.42, {
+              x: nx,
+              z: nz,
+              yaw: v.yaw,
+              kind: v.kind,
+            });
+            if (pedRes.collided) {
+              this.accidentCooldown = 2.6;
+              this.pendingAccidents.push({
+                x: p.x,
+                z: p.z,
+                impactSpeed,
+                hitPedestrianId: p.id,
+              });
+              v.speed *= 0.45;
+              break;
+            }
+          }
+        }
+
+        if (hitOtherVehicleId && impactSpeed > 4.0 && this.accidentCooldown <= 0) {
+          this.accidentCooldown = 2.6;
+          this.pendingAccidents.push({
+            x: nx,
+            z: nz,
+            impactSpeed,
+            hitVehicleId: hitOtherVehicleId,
+          });
         }
 
         if (collision.isBlockedAt?.(nx, nz, v.radius)) {
@@ -1074,6 +1299,88 @@ export class DrivableVehicleSystem {
         if (collision.sampleGroundY) {
           const gy = collision.sampleGroundY(v.x, v.z);
           v.y += (gy - v.y) * Math.min(1, 14 * stepDt);
+        }
+      } else if (v.ambulanceDispatch) {
+        const disp = v.ambulanceDispatch;
+        v.sirenActive = true;
+        if (disp.phase === 'to_patient' || disp.phase === 'to_hospital') {
+          const destX = disp.phase === 'to_patient' ? disp.targetX : disp.hospitalX;
+          const destZ = disp.phase === 'to_patient' ? disp.targetZ : disp.hospitalZ;
+          // Route cleanly via Grand Ave / Canal Bridges if crossing the canal
+          let aimX = destX;
+          let aimZ = destZ;
+          const crossesCanal = (v.x < 40 && destX > 84) || (v.x > 84 && destX < 40);
+          const onBridge = v.x >= 38 && v.x <= 86;
+          if (crossesCanal && !onBridge) {
+            const useSouthBridge = Math.abs(v.z - 54) < Math.abs(v.z - 10);
+            const bridgeZ = useSouthBridge ? 54.0 : 10.0;
+            const entryX = v.x < 40 ? 39.0 : 85.0;
+            if (Math.hypot(v.x - entryX, v.z - bridgeZ) > 3.0) {
+              aimX = entryX;
+              aimZ = bridgeZ;
+            }
+          } else if (onBridge) {
+            aimZ = Math.abs(v.z - 54) < Math.abs(v.z - 10) ? 54.0 : 10.0;
+          }
+
+          const dx = aimX - v.x;
+          const dz = aimZ - v.z;
+          const dist = Math.hypot(dx, dz);
+          const destDist = Math.hypot(destX - v.x, destZ - v.z);
+
+          if (destDist <= 4.2) {
+            v.speed = 0;
+            v.brakeLightOn = true;
+            v.doorsOpen = true;
+            disp.phase = disp.phase === 'to_patient' ? 'loading' : 'unloading';
+            disp.timer = 2.6;
+          } else if (dist > 0.2) {
+            const targetYaw = Math.atan2(dx, dz);
+            v.yaw = lerpAngle(v.yaw, targetYaw, 6.5 * stepDt);
+            const desired = Math.min(9.5, Math.max(4.5, destDist * 0.9));
+            v.speed += (desired - v.speed) * Math.min(1, 5.0 * stepDt);
+            v.brakeLightOn = false;
+            const stepDist = v.speed * stepDt;
+            const nx = v.x + Math.sin(v.yaw) * stepDist;
+            const nz = v.z + Math.cos(v.yaw) * stepDist;
+            if (!collision.isBlockedAt?.(nx, nz, v.radius * 0.8)) {
+              v.x = nx;
+              v.z = nz;
+            } else {
+              // Slide along X or Z so ambulance navigates smoothly around corners
+              if (!collision.isBlockedAt?.(nx, v.z, v.radius * 0.8)) v.x = nx;
+              else if (!collision.isBlockedAt?.(v.x, nz, v.radius * 0.8)) v.z = nz;
+              else {
+                v.x = nx;
+                v.z = nz;
+              }
+            }
+            v.wheelSpin += stepDist / 0.24;
+          }
+        } else {
+          v.speed = 0;
+          v.brakeLightOn = true;
+          disp.timer -= stepDt;
+          if (disp.timer <= 0) {
+            v.doorsOpen = false;
+            if (disp.phase === 'loading') {
+              disp.phase = 'to_hospital';
+            } else {
+              this.pendingAdmissions.push({
+                patientId: disp.patientId,
+                patientName: disp.patientName,
+                hospitalId: disp.hospitalId,
+              });
+              v.ambulanceDispatch = null;
+              v.sirenActive = false;
+              if (v.id !== 'traffic_ambulance_1') {
+                v.isTraffic = false;
+              }
+            }
+          }
+        }
+        if (collision.sampleGroundY) {
+          v.y = collision.sampleGroundY(v.x, v.z);
         }
       } else if (v.isTraffic) {
         const route = TRAFFIC_LOOPS[v.trafficRouteIdx % TRAFFIC_LOOPS.length];

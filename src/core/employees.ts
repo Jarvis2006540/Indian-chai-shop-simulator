@@ -1858,6 +1858,14 @@ export class EmployeeAISystem {
     return false;
   }
 
+  public setEmployeePosition(employeeId: string, x: number, z: number): void {
+    const emp = this.employees.find((e) => e.id === employeeId);
+    if (emp && emp.state === 'WalkingToTask') {
+      emp.x = x;
+      emp.z = z;
+    }
+  }
+
   private toSnapshot(emp: InternalEmployee, hour: number, hasManager: boolean): EmployeeSnapshot {
     const meta = EMPLOYEE_ROLES[emp.role];
     const home = getAssignedHouseForNpc(emp.name);

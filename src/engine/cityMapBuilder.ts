@@ -33,6 +33,7 @@ export class CityMapLayer {
   public readonly colliders: AabbCollider[] = [];
   public readonly streetLampPositions: { x: number; y: number; z: number }[] = [];
   public readonly branchInteractProxies: THREE.Mesh[] = [];
+  public readonly landmarkDoorProxies: THREE.Mesh[] = [];
 
   private readonly openWorldCity: OpenWorldCityVisuals;
   private readonly canalWater: CanalWaterSystem;
@@ -58,6 +59,8 @@ export class CityMapLayer {
         maxX: b.maxX + 0.16,
         minZ: b.minZ - 0.16,
         maxZ: b.maxZ + 0.16,
+        minY: b.minY,
+        maxY: b.maxY,
       });
     }
     this.colliders.push(
@@ -66,14 +69,31 @@ export class CityMapLayer {
     );
     this.streetLampPositions.push(...this.openWorldCity.streetLampPositions);
     this.branchInteractProxies.push(...this.cityBuildings.branchInteractProxies);
+    this.landmarkDoorProxies.push(...this.cityBuildings.landmarkDoorProxies);
 
     if (onLoaded) {
       queueMicrotask(() => onLoaded(this.colliders));
     }
   }
 
+  public appendClosedLandmarkDoorColliders(out: AabbCollider[]): void {
+    this.cityBuildings.appendClosedLandmarkDoorColliders(out);
+  }
+
+  public getLandmarkDoor(doorKey: string) {
+    return this.cityBuildings.landmarkDoors.get(doorKey) ?? null;
+  }
+
+  public toggleLandmarkDoor(doorKey: string) {
+    return this.cityBuildings.toggleLandmarkDoor(doorKey);
+  }
+
   public syncBranchStaffCounts(counts: Partial<Record<DistrictId, number>>): void {
     this.cityBuildings.syncBranchStaffCounts(counts);
+  }
+
+  public appendClosedVenueDoorColliders(out: AabbCollider[]): void {
+    this.cityBuildings.appendClosedVenueDoorColliders(out);
   }
 
   public appendActiveKioskColliders(
@@ -99,10 +119,11 @@ export class CityMapLayer {
     playerZ = 6.75,
     unlockedDistricts: readonly DistrictId[] = ['central_market'],
     sunDir: THREE.Vector3 = DEFAULT_SUN_DIR,
+    minuteOfDay = 480,
   ): void {
     this.openWorldCity.update(tSec, sunElevation, weather.rainIntensity, qualityTier);
     this.canalWater.update(tSec, sunDir, skyColorHex, fogColorHex, fogDensity, weather, qualityTier);
-    this.cityBuildings.update(playerX, playerZ, sunElevation, qualityTier, unlockedDistricts, tSec);
+    this.cityBuildings.update(playerX, playerZ, sunElevation, qualityTier, unlockedDistricts, tSec, minuteOfDay);
   }
 
   public dispose(): void {

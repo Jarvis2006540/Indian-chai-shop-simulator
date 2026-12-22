@@ -27,15 +27,24 @@ import {
   tryInstantiateCoimbatoreHuman,
   type CoimbatoreRigInstance,
 } from './coimbatoreHumanRig';
-import { mountCoimbatorePropGlb } from './shopInteriorPropsBuilder';
+import {
+  addIlluminatedChiller,
+  addShopProductRack,
+  mountCoimbatorePropGlb,
+  type PropTrackers,
+} from './shopInteriorPropsBuilder';
 import type { ProceduralTextureSet } from './textures';
 
 interface ProximityVenue {
+  spec: EnterableCivicVenueSpec;
   centerX: number;
   centerZ: number;
   facingYaw: number;
   interiorGroup: THREE.Group;
   doorPivot: THREE.Group;
+  shutterCurtain: THREE.Group;
+  doorwayCollider: AabbCollider;
+  openProgress: number;
   doorOpen: boolean;
   doorAngle: number;
   fanPivot: THREE.Group;
@@ -46,7 +55,25 @@ interface ProximityVenue {
   coimbatoreUrl: string;
   clerkWorldX: number;
   clerkWorldZ: number;
+  clerkLocalX: number;
+  clerkLocalZ: number;
+  clerkLocalYaw: number;
+  clerkWalkCycle: number;
+  clerkPatrolIdx: number;
+  clerkPauseTimer: number;
   seed: number;
+}
+
+export interface LandmarkDoorHandle {
+  doorKey: string;
+  landmarkId: string;
+  title: string;
+  leftPivot: THREE.Group;
+  rightPivot: THREE.Group;
+  isOpen: boolean;
+  currentAngle: number;
+  collider: AabbCollider;
+  proxyMesh: THREE.Mesh;
 }
 
 export class CityBuildingsVisuals {
@@ -54,6 +81,8 @@ export class CityBuildingsVisuals {
   public readonly colliders: AabbCollider[] = [];
   public readonly doorProxies: THREE.Mesh[] = [];
   public readonly branchInteractProxies: THREE.Mesh[] = [];
+  public readonly landmarkDoorProxies: THREE.Mesh[] = [];
+  public readonly landmarkDoors = new Map<string, LandmarkDoorHandle>();
 
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
   private readonly disposableMats: THREE.Material[] = [];
@@ -348,7 +377,52 @@ export class CityBuildingsVisuals {
         metalness: 0.65,
       }),
     );
+    const lobbyGlassMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xaad4eb,
+        emissive: 0x264b68,
+        emissiveIntensity: 0.25,
+        roughness: 0.12,
+        metalness: 0.2,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      }),
+    );
     const whitePillarMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xf4eee2, roughness: 0.72 }));
+    const tileLobbyMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0xdfd4c2, map: textures.floorColor, roughness: 0.62 }),
+    );
+    const itFloorMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0x2d3640, roughness: 0.36, metalness: 0.24 }),
+    );
+    const teakWoodMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0x7b4c2a, map: textures.teakColor, roughness: 0.72 }),
+    );
+    const steelFrameMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0x3c464f, roughness: 0.4, metalness: 0.72 }),
+    );
+    const monitorScreenMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0x89d6ff,
+        emissive: 0x2f9ce6,
+        emissiveIntensity: 0.85,
+        roughness: 0.2,
+      }),
+    );
+    const boardMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0x1c4a35, roughness: 0.82 }),
+    );
+    const chairMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x252b34, roughness: 0.65 }));
+    const ceilingLightMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xfff5de,
+        emissive: 0xffdea0,
+        emissiveIntensity: 0.95,
+        roughness: 0.3,
+      }),
+    );
+    const proxyMat = this.tm(new THREE.MeshBasicMaterial({ visible: false }));
 
     for (const lm of CAMPUS_AND_OFFICE_LANDMARKS) {
       const lg = new THREE.Group();
@@ -359,7 +433,11 @@ export class CityBuildingsVisuals {
 
       const hw = lm.width * 0.5;
       const hd = lm.depth * 0.5;
-      const totalH = lm.floors * lm.floorHeight;
+      const lobbyH = 3.65;
+      const totalH = Math.max(lobbyH + 3.2, lm.floors * lm.floorHeight);
+      const upperH = totalH - lobbyH;
+      const doorHalf = 1.6;
+      const wallT = 0.28;
 
       const facadeMat = this.tm(
         new THREE.MeshStandardMaterial({
@@ -377,47 +455,206 @@ export class CityBuildingsVisuals {
         }),
       );
 
-      // Base podium
-      const plinth = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width + 0.6, 0.5, lm.depth + 0.6)), stoneMat);
-      plinth.position.y = 0.2;
-      lg.add(plinth);
+      // 1. Clean Ground Lobby Floor Slab (top at y = 0.08m, matching sampleCityGroundElevation)
+      const lobbyFloor = new THREE.Mesh(
+        this.tg(new THREE.BoxGeometry(lm.width, 0.12, lm.depth)),
+        lm.kind === 'it_office' ? itFloorMat : tileLobbyMat,
+      );
+      lobbyFloor.position.set(0, 0.02, 0);
+      lobbyFloor.receiveShadow = true;
 
+      // Exterior Welcome Entry Apron Step
+      const entryApron = new THREE.Mesh(this.tg(new THREE.BoxGeometry(5.6, 0.08, 1.4)), stoneMat);
+      entryApron.position.set(0, 0.03, hd + 0.7);
+
+      // 2. Hollow 1st-Floor Perimeter Shell with wide 3.2m Double Entrance Doorway
+      const backW1 = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width - wallT * 2, lobbyH, wallT)), facadeMat);
+      backW1.position.set(0, lobbyH * 0.5 + 0.08, -hd + wallT * 0.5);
+      const leftW1 = new THREE.Mesh(this.tg(new THREE.BoxGeometry(wallT, lobbyH, lm.depth)), facadeMat);
+      leftW1.position.set(-hw + wallT * 0.5, lobbyH * 0.5 + 0.08, 0);
+      const rightW1 = new THREE.Mesh(this.tg(new THREE.BoxGeometry(wallT, lobbyH, lm.depth)), facadeMat);
+      rightW1.position.set(hw - wallT * 0.5, lobbyH * 0.5 + 0.08, 0);
+
+      const sideDoorW = hw - wallT - doorHalf;
+      for (const side of [-1, 1]) {
+        const fx = side * (doorHalf + sideDoorW * 0.5);
+        const lowFront = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideDoorW, 0.9, wallT)), facadeMat);
+        lowFront.position.set(fx, 0.08 + 0.45, hd - wallT * 0.5);
+        const glassFront = new THREE.Mesh(
+          this.tg(new THREE.BoxGeometry(sideDoorW - 0.3, lobbyH - 1.25, 0.08)),
+          lobbyGlassMat,
+        );
+        glassFront.position.set(fx, 0.08 + 0.9 + (lobbyH - 1.25) * 0.5, hd - wallT * 0.5);
+        glassFront.userData.noMerge = true;
+        const lintel = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideDoorW, 0.35, wallT)), accentMat);
+        lintel.position.set(fx, lobbyH - 0.1, hd - wallT * 0.5);
+        lg.add(lowFront, glassFront, lintel);
+      }
+      const doorTransom = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf * 2, 0.72, wallT)), accentMat);
+      doorTransom.position.set(0, lobbyH - 0.28, hd - wallT * 0.5);
+
+      // Ceiling slab separating open lobby from upper architectural mass
+      const lobbyCeiling = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width - 0.2, 0.22, lm.depth - 0.2)), facadeMat);
+      lobbyCeiling.position.set(0, lobbyH + 0.14, 0);
+      lg.add(lobbyFloor, entryApron, backW1, leftW1, rightW1, doorTransom, lobbyCeiling);
+
+      // Ceiling LED lights inside lobby
+      for (const lx of [-hw * 0.45, 0, hw * 0.45]) {
+        const panel = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.5, 0.06, 0.65)), ceilingLightMat);
+        panel.position.set(lx, lobbyH + 0.01, 0);
+        lg.add(panel);
+      }
+
+      // 3. Real Walkable Interior Furniture (College Classroom/Hall vs IT Office Cubicles vs Mall Showcases)
+      if (lm.kind === 'college') {
+        // Green Blackboard & Raised Teaching Dais on Back Wall
+        const podium = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.2, 0.26, 1.3)), stoneMat);
+        podium.position.set(0, 0.21, -hd + 1.5);
+        const lectern = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.8, 1.05, 0.6)), teakWoodMat);
+        lectern.position.set(0, 0.85, -hd + 1.65);
+        const blackboard = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.8, 1.65, 0.08)), boardMat);
+        blackboard.position.set(0, 1.9, -hd + 0.36);
+        const boardFrame = new THREE.Mesh(this.tg(new THREE.BoxGeometry(5.0, 1.78, 0.06)), teakWoodMat);
+        boardFrame.position.set(0, 1.9, -hd + 0.33);
+        lg.add(podium, lectern, blackboard, boardFrame);
+
+        // Two Wing Columns of Student Desks & Benches leaving center aisle (-2.2..+2.2) completely walkable
+        for (const sideX of [-1, 1]) {
+          const deskCenterX = sideX * Math.max(4.4, hw * 0.52);
+          for (const rz of [-1.2, 0.2, 1.6]) {
+            const desk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.2, 0.76, 0.55)), teakWoodMat);
+            desk.position.set(deskCenterX, 0.46, rz);
+            const bench = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.1, 0.44, 0.34)), chairMat);
+            bench.position.set(deskCenterX, 0.3, rz + 0.54);
+            lg.add(desk, bench);
+          }
+        }
+      } else if (lm.kind === 'it_office') {
+        // Lobby Security & Badge Reception Desk (left-front inside door)
+        const recDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.6, 1.02, 0.85)), accentMat);
+        recDesk.position.set(-hw + 3.2, 0.59, hd - 2.9);
+        const recScreen = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.55, 0.34, 0.04)), monitorScreenMat);
+        recScreen.position.set(-hw + 3.2, 1.28, hd - 2.9);
+        lg.add(recDesk, recScreen);
+
+        // IT Engineer Cubicle Pods with Dual Glowing Monitors (flanking central aisle)
+        for (const sideX of [-1, 1]) {
+          const bayX = sideX * Math.max(4.6, hw * 0.52);
+          for (const pz of [-2.1, -0.7, 0.65]) {
+            const podDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.6, 0.76, 0.8)), teakWoodMat);
+            podDesk.position.set(bayX, 0.46, pz);
+            const divider = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.65, 0.46, 0.06)), steelFrameMat);
+            divider.position.set(bayX, 1.06, pz);
+            for (const mx of [-0.95, 0.0, 0.95]) {
+              const mon = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.52, 0.34, 0.04)), monitorScreenMat);
+              mon.position.set(bayX + mx, 1.04, pz - 0.16);
+              const chair = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.45, 0.78, 0.45)), chairMat);
+              chair.position.set(bayX + mx, 0.47, pz + 0.54);
+              lg.add(mon, chair);
+            }
+            lg.add(podDesk, divider);
+          }
+        }
+        // Back wall company logo glass accent
+        const backAccent = new THREE.Mesh(this.tg(new THREE.BoxGeometry(6.5, 2.1, 0.08)), glassCurtainMat);
+        backAccent.position.set(0, 1.85, -hd + 0.36);
+        lg.add(backAccent);
+      } else {
+        // Retail Shopping Mall & Showroom interior counters
+        for (const sideX of [-1, 1]) {
+          const cX = sideX * Math.max(4.6, hw * 0.54);
+          const showcase = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.6, 1.05, 4.4)), teakWoodMat);
+          showcase.position.set(cX, 0.6, 0);
+          const glassTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.5, 0.38, 4.2)), lobbyGlassMat);
+          glassTop.position.set(cX, 1.32, 0);
+          lg.add(showcase, glassTop);
+        }
+      }
+
+      // 4. Hinged Interactive Double Entrance Doors (`landmarkdoor:<id>`)
+      const leftPivot = new THREE.Group();
+      leftPivot.position.set(-doorHalf, 0.08, hd - wallT * 0.5);
+      leftPivot.userData.noMerge = true;
+      const leftDoor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf - 0.04, 2.72, 0.08)), lobbyGlassMat);
+      leftDoor.position.set(doorHalf * 0.5, 1.36, 0);
+      const leftFrame = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf, 2.76, 0.05)), steelFrameMat);
+      leftFrame.position.set(doorHalf * 0.5, 1.38, 0);
+      leftPivot.add(leftFrame, leftDoor);
+
+      const rightPivot = new THREE.Group();
+      rightPivot.position.set(doorHalf, 0.08, hd - wallT * 0.5);
+      rightPivot.userData.noMerge = true;
+      const rightDoor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf - 0.04, 2.72, 0.08)), lobbyGlassMat);
+      rightDoor.position.set(-doorHalf * 0.5, 1.36, 0);
+      const rightFrame = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf, 2.76, 0.05)), steelFrameMat);
+      rightFrame.position.set(-doorHalf * 0.5, 1.38, 0);
+      rightPivot.add(rightFrame, rightDoor);
+
+      const doorKey = `landmarkdoor:${lm.id}`;
+      const doorProxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf * 2 + 0.3, 2.8, 0.7)), proxyMat);
+      doorProxy.position.set(0, 1.48, hd - wallT * 0.5);
+      doorProxy.userData.interactKey = doorKey;
+      doorProxy.userData.noMerge = true;
+      lg.add(leftPivot, rightPivot, doorProxy);
+      this.landmarkDoorProxies.push(doorProxy);
+
+      const cosY = Math.cos(lm.facingYaw);
+      const sinY = Math.sin(lm.facingYaw);
+      const dWx = lm.centerX + (hd - wallT * 0.5) * sinY;
+      const dWz = lm.centerZ + (hd - wallT * 0.5) * cosY;
+      const dHalfW = 1.6 * Math.abs(cosY) + 0.25 * Math.abs(sinY);
+      const dHalfD = 1.6 * Math.abs(sinY) + 0.25 * Math.abs(cosY);
+      this.landmarkDoors.set(doorKey, {
+        doorKey,
+        landmarkId: lm.id,
+        title: lm.title,
+        leftPivot,
+        rightPivot,
+        isOpen: false,
+        currentAngle: 0,
+        collider: {
+          minX: dWx - dHalfW,
+          maxX: dWx + dHalfW,
+          minZ: dWz - dHalfD,
+          maxZ: dWz + dHalfD,
+        },
+        proxyMesh: doorProxy,
+      });
+
+      // 5. Upper Stories Architecture (elevated cleanly above lobbyCeiling y = lobbyH + 0.25m)
       if (lm.kind === 'it_office') {
         if (lm.id === 'office_tcs') {
-          // Twin curtain-wall glass towers linked by an upper skybridge
           for (const tx of [-hw * 0.52, hw * 0.52]) {
             const tower = new THREE.Mesh(
-              this.tg(new THREE.BoxGeometry(lm.width * 0.44, totalH, lm.depth * 0.9)),
+              this.tg(new THREE.BoxGeometry(lm.width * 0.44, upperH, lm.depth * 0.9)),
               glassCurtainMat,
             );
-            tower.position.set(tx, totalH * 0.5 + 0.4, 0);
+            tower.position.set(tx, lobbyH + 0.25 + upperH * 0.5, 0);
             const crown = new THREE.Mesh(
               this.tg(new THREE.BoxGeometry(lm.width * 0.46, 0.55, lm.depth * 0.92)),
               accentMat,
             );
-            crown.position.set(tx, totalH + 0.65, 0);
+            crown.position.set(tx, totalH + 0.55, 0);
             lg.add(tower, crown);
           }
           const skybridge = new THREE.Mesh(
             this.tg(new THREE.BoxGeometry(lm.width * 0.32, 3.1, lm.depth * 0.45)),
             facadeMat,
           );
-          skybridge.position.set(0, totalH * 0.68, 0);
+          skybridge.position.set(0, lobbyH + upperH * 0.58, 0);
           lg.add(skybridge);
         } else {
-          // Monolithic modern IT corporate glass & louver facade
-          const core = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width, totalH, lm.depth)), facadeMat);
-          core.position.y = totalH * 0.5 + 0.4;
+          const core = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width, upperH, lm.depth)), facadeMat);
+          core.position.y = lobbyH + 0.25 + upperH * 0.5;
           const glassBand = new THREE.Mesh(
-            this.tg(new THREE.BoxGeometry(lm.width * 0.92, totalH * 0.84, lm.depth + 0.08)),
+            this.tg(new THREE.BoxGeometry(lm.width * 0.92, upperH * 0.84, lm.depth + 0.08)),
             glassCurtainMat,
           );
-          glassBand.position.y = totalH * 0.5 + 0.4;
+          glassBand.position.y = lobbyH + 0.25 + upperH * 0.5;
           const crown = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width + 0.4, 0.65, lm.depth + 0.4)), accentMat);
-          crown.position.y = totalH + 0.68;
+          crown.position.y = totalH + 0.58;
           lg.add(core, glassBand, crown);
 
-          // Google signature 4-color architectural facade louver stripe
           if (lm.id === 'office_google') {
             const gColors = [0x4285f4, 0xea4335, 0xfbbc05, 0x34a853];
             for (let g = 0; g < 4; g++) {
@@ -431,49 +668,40 @@ export class CityBuildingsVisuals {
           }
         }
       } else if (lm.kind === 'college') {
-        // Grand College Main Block + Side Academic Wings + Classical Portico & Clock Tower
-        const mainBlock = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width, totalH, lm.depth * 0.72)), facadeMat);
-        mainBlock.position.set(0, totalH * 0.5 + 0.4, -hd * 0.14);
+        const upperBlock = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width, upperH, lm.depth * 0.86)), facadeMat);
+        upperBlock.position.set(0, lobbyH + 0.25 + upperH * 0.5, -hd * 0.05);
         const pedimentTower = new THREE.Mesh(
-          this.tg(new THREE.BoxGeometry(lm.width * 0.3, totalH + 3.4, lm.depth * 0.32)),
+          this.tg(new THREE.BoxGeometry(lm.width * 0.3, upperH + 3.4, lm.depth * 0.32)),
           facadeMat,
         );
-        pedimentTower.position.set(0, (totalH + 3.4) * 0.5 + 0.4, hd * 0.15);
+        pedimentTower.position.set(0, lobbyH + 0.25 + (upperH + 3.4) * 0.5, hd * 0.15);
         const clockDial = new THREE.Mesh(
           this.tg(new THREE.CylinderGeometry(0.85, 0.85, 0.12, 16)),
           this.tm(new THREE.MeshBasicMaterial({ color: 0xfff6dc })),
         );
         clockDial.rotation.x = Math.PI / 2;
         clockDial.position.set(0, totalH + 1.85, hd * 0.32 + 0.08);
+        const roofBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width + 0.5, 0.48, lm.depth * 0.9)), accentMat);
+        roofBand.position.set(0, totalH + 0.56, -hd * 0.05);
 
-        const roofBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width + 0.5, 0.48, lm.depth * 0.76)), accentMat);
-        roofBand.position.set(0, totalH + 0.56, -hd * 0.14);
-
-        // Front Neo-Classical Colonnade Pillars
-        const pillarGeo = this.tg(new THREE.CylinderGeometry(0.24, 0.28, 4.2, 10));
-        for (const px of [-3.6, -1.6, 1.6, 3.6]) {
+        const pillarGeo = this.tg(new THREE.CylinderGeometry(0.24, 0.28, 3.8, 10));
+        for (const px of [-3.6, -2.2, 2.2, 3.6]) {
           const pil = new THREE.Mesh(pillarGeo, whitePillarMat);
-          pil.position.set(px, 2.5, hd * 0.48);
+          pil.position.set(px, 1.98, hd + 0.65);
           lg.add(pil);
         }
-        const porchRoof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(9.2, 0.42, 2.8)), accentMat);
-        porchRoof.position.set(0, 4.65, hd * 0.42);
-        lg.add(mainBlock, pedimentTower, clockDial, roofBand, porchRoof);
+        const porchRoof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(8.6, 0.38, 1.8)), accentMat);
+        porchRoof.position.set(0, 3.92, hd + 0.68);
+        lg.add(upperBlock, pedimentTower, clockDial, roofBand, porchRoof);
       } else {
-        // Retail Shopping Mall & Showroom Complex
-        const hall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width, totalH, lm.depth)), facadeMat);
-        hall.position.y = totalH * 0.5 + 0.4;
-        const storefrontGlass = new THREE.Mesh(
-          this.tg(new THREE.BoxGeometry(lm.width * 0.86, 3.4, 0.14)),
-          glassCurtainMat,
-        );
-        storefrontGlass.position.set(0, 2.1, hd + 0.06);
+        const upperHall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(lm.width, upperH, lm.depth)), facadeMat);
+        upperHall.position.y = lobbyH + 0.25 + upperH * 0.5;
         const marqueeAwning = new THREE.Mesh(
           this.tg(new THREE.BoxGeometry(lm.width * 0.92, 0.32, 1.4)),
           accentMat,
         );
-        marqueeAwning.position.set(0, 3.95, hd + 0.68);
-        lg.add(hall, storefrontGlass, marqueeAwning);
+        marqueeAwning.position.set(0, lobbyH + 0.3, hd + 0.68);
+        lg.add(upperHall, marqueeAwning);
       }
 
       // Large High-Contrast Illuminated Banner facing street
@@ -684,24 +912,31 @@ export class CityBuildingsVisuals {
     const header = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalfW * 2, 1.32, 0.22)), wallMat);
     header.position.set(0, h - 0.66, hd - 0.11);
 
-    // Rolled-up Coimbatore corrugated metal shop shutter + drum + marigold Poo Mala toran
+    // Rolled-up Coimbatore corrugated metal shop shutter + animated rolling curtain + marigold Poo Mala toran
     const shutterDrum = new THREE.Mesh(
       this.tg(new THREE.CylinderGeometry(0.16, 0.16, doorHalfW * 2 + 0.24, 10)),
       shutterMat,
     );
     shutterDrum.rotation.z = Math.PI / 2;
     shutterDrum.position.set(0, 2.94, hd + 0.02);
-    const shutterSlats = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(doorHalfW * 2 + 0.14, 0.34, 0.06)),
+    const shutterCurtainH = 2.66;
+    const shutterCurtain = new THREE.Group();
+    shutterCurtain.userData.noMerge = true;
+    shutterCurtain.position.set(0, 2.68, hd + 0.02);
+    const shutterPanel = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(doorHalfW * 2 + 0.14, shutterCurtainH, 0.05)),
       shutterMat,
     );
-    shutterSlats.position.set(0, 2.66, hd + 0.02);
+    shutterPanel.position.y = -shutterCurtainH * 0.5;
+    shutterCurtain.add(shutterPanel);
     const shutterPullBar = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(doorHalfW * 2 + 0.18, 0.05, 0.1)),
+      this.tg(new THREE.BoxGeometry(doorHalfW * 2 + 0.18, 0.06, 0.1)),
       brassMat,
     );
-    shutterPullBar.position.set(0, 2.47, hd + 0.04);
-    g.add(shutterDrum, shutterSlats, shutterPullBar);
+    shutterPullBar.position.y = -shutterCurtainH + 0.04;
+    shutterCurtain.add(shutterPullBar);
+    shutterCurtain.scale.y = 0.09;
+    g.add(shutterDrum, shutterCurtain);
 
     const marigoldMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xf48c1a, roughness: 0.72 }));
     const leafMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x2f6c31, roughness: 0.78 }));
@@ -819,11 +1054,32 @@ export class CityBuildingsVisuals {
       }
     };
 
+    const propCtx: PropTrackers = {
+      tg: (geom) => this.tg(geom),
+      tm: (mat) => this.tm(mat),
+      glassMat: this.tm(
+        new THREE.MeshStandardMaterial({
+          color: 0xc2dce8,
+          roughness: 0.18,
+          metalness: 0.1,
+          transparent: true,
+          opacity: 0.34,
+          depthWrite: false,
+        }),
+      ),
+      woodMat,
+      brassMat,
+      counterTopMat: trimMat,
+    };
+
     if (spec.id === 'shop_medical') {
       mountCivicInterior('checkout-lane-02.glb', { targetMaxDim: 2.45, stripFloorSlab: true }, [0, 0.04, -0.45], 0);
       mountCivicInterior('medical-supply-rack.glb', { targetMaxDim: 2.7 }, [0, 0.04, -2.9], 0, [1.3, 0.36]);
       mountCivicInterior('medical-supply-rack.glb', { targetMaxDim: 2.45 }, [-2.55, 0.04, 0.95], Math.PI / 2, [1.2, 0.34]);
-      mountCivicInterior('dairy-beverages.glb', { targetMaxDim: 2.0, stripFloorSlab: true }, [2.5, 0.04, 0.95], -Math.PI / 2, [0.92, 0.74]);
+      addShopProductRack(propCtx, interior, 2.52, 0.45, -Math.PI / 2, 'medical');
+      pushCivicLocalCollider(2.52, 0.45, -Math.PI / 2, 0.88, 0.28);
+      addIlluminatedChiller(propCtx, interior, 2.52, 1.95, -Math.PI / 2, 'medical');
+      pushCivicLocalCollider(2.52, 1.95, -Math.PI / 2, 0.64, 0.34);
     } else {
       mountCivicInterior('checkout-lane-02.glb', { targetMaxDim: 2.45, stripFloorSlab: true }, [0, 0.04, -0.45], 0);
       mountCivicInterior('stationery-gondola.glb', { targetMaxDim: 3.0 }, [0, 0.04, -2.85], 0, [1.42, 0.48]);
@@ -868,9 +1124,9 @@ export class CityBuildingsVisuals {
     }
     interior.add(fanPivot);
 
-    // Animated shopkeeper behind counter (Articulated instant fallback + Coimbatore GLB upgrade)
+    // Animated shopkeeper standing up front & patrolling shop interior (Articulated fallback + Coimbatore GLB upgrade)
     const clerkRoot = new THREE.Group();
-    clerkRoot.position.set(0, 0.04, -1.42);
+    clerkRoot.position.set(0.65, 0.04, 1.38);
     const clerkSeed = spec.id === 'shop_medical' ? 37 : 23;
     const articulatedClerk = createArticulatedHuman({
       targetHeight: 1.72,
@@ -886,15 +1142,25 @@ export class CityBuildingsVisuals {
     const venueBatch = mergeStaticMeshesWithVertexColors(g, this.disposableMats, 0, this.isLowPower);
     this.disposableGeos.push(...venueBatch.createdGeos);
 
-    const clerkWorldX = spec.centerX + (-1.42) * sinY;
-    const clerkWorldZ = spec.centerZ + (-1.42) * cosY;
+    const clerkWorldX = spec.centerX + 0.65 * cosY + 1.38 * sinY;
+    const clerkWorldZ = spec.centerZ - 0.65 * sinY + 1.38 * cosY;
+    const fz = spec.centerZ + cosY * (hd - 0.11);
 
     this.venues.push({
+      spec,
       centerX: spec.centerX,
       centerZ: spec.centerZ,
       facingYaw: spec.facingYaw,
       interiorGroup: interior,
       doorPivot,
+      shutterCurtain,
+      doorwayCollider: {
+        minX: spec.centerX - doorHalfW,
+        maxX: spec.centerX + doorHalfW,
+        minZ: fz - 0.25,
+        maxZ: fz + 0.25,
+      },
+      openProgress: 1,
       doorOpen: true,
       doorAngle: -1.36,
       fanPivot,
@@ -902,14 +1168,19 @@ export class CityBuildingsVisuals {
       clerkRoot,
       articulatedClerk,
       coimbatoreClerk: null,
-      coimbatoreUrl: pickCoimbatoreCharacterUrl(spec.id === 'shop_medical' ? 'man_shaven' : 'man_kurta'),
+      coimbatoreUrl: pickCoimbatoreCharacterUrl(spec.id === 'shop_medical' ? 'man_shaven' : 'office_woman'),
       clerkWorldX,
       clerkWorldZ,
+      clerkLocalX: 0.65,
+      clerkLocalZ: 1.38,
+      clerkLocalYaw: 0,
+      clerkWalkCycle: 0,
+      clerkPatrolIdx: 1,
+      clerkPauseTimer: 2.0,
       seed: clerkSeed,
     });
 
     // World-space wall & counter colliders leaving center doorway & veranda open
-    const fz = spec.centerZ + cosY * (hd - 0.11);
     const bz = spec.centerZ - cosY * (hd - 0.11);
     const cz = spec.centerZ + cosY * (-0.5);
     this.colliders.push(
@@ -1082,8 +1353,35 @@ export class CityBuildingsVisuals {
     }
   }
 
+  public toggleLandmarkDoor(doorKey: string): { ok: boolean; isOpen: boolean; message: string } {
+    const door = this.landmarkDoors.get(doorKey);
+    if (!door) return { ok: false, isOpen: false, message: 'Door not found.' };
+    door.isOpen = !door.isOpen;
+    return {
+      ok: true,
+      isOpen: door.isOpen,
+      message: `${door.isOpen ? 'Opened' : 'Closed'} ${door.title} Entrance`,
+    };
+  }
+
+  public appendClosedLandmarkDoorColliders(out: AabbCollider[]): void {
+    for (const door of this.landmarkDoors.values()) {
+      if (!door.isOpen) {
+        out.push(door.collider);
+      }
+    }
+  }
+
   public syncBranchStaffCounts(counts: Partial<Record<DistrictId, number>>): void {
     this.branchStaffCounts = counts;
+  }
+
+  public appendClosedVenueDoorColliders(out: AabbCollider[]): void {
+    for (const v of this.venues) {
+      if (v.openProgress < 0.72) {
+        out.push(v.doorwayCollider);
+      }
+    }
   }
 
   public appendActiveKioskColliders(
@@ -1103,6 +1401,7 @@ export class CityBuildingsVisuals {
     qualityTier: ResolvedQualityTier,
     unlockedDistricts: readonly DistrictId[],
     tSec = 0,
+    minuteOfDay = 480,
   ): void {
     const dt = this.lastUpdateTSec < 0 ? 0.016 : Math.min(0.05, Math.max(0, tSec - this.lastUpdateTSec));
     this.lastUpdateTSec = tSec;
@@ -1110,17 +1409,51 @@ export class CityBuildingsVisuals {
     this.nightWindowMat.emissiveIntensity = isNight ? 0.52 : 0.06;
     this.streamer.update(playerX, playerZ, qualityTier);
 
+    // Animate hinged double glass doors on Colleges, IT Offices & Shopping Malls
+    const lAlpha = 1 - Math.exp(-9.0 * dt);
+    for (const door of this.landmarkDoors.values()) {
+      const target = door.isOpen ? 1.48 : 0;
+      door.currentAngle = THREE.MathUtils.lerp(door.currentAngle, target, lAlpha);
+      door.leftPivot.rotation.y = -door.currentAngle;
+      door.rightPivot.rotation.y = door.currentAngle;
+    }
+
+    const clerkWaypoints: readonly { lx: number; lz: number }[] = [
+      { lx: 0.65, lz: 1.42 },
+      { lx: -1.15, lz: 1.42 },
+      { lx: -1.25, lz: 0.55 },
+      { lx: 1.25, lz: 0.55 },
+    ];
+
     const streamDist = qualityTier === 'potato' ? 32 : qualityTier === 'balanced' ? 46 : 62;
+    const m = ((minuteOfDay % 1440) + 1440) % 1440;
     for (const v of this.venues) {
+      const isOpenNow = m >= v.spec.openMinute && m < v.spec.closeMinute;
+      const targetOpen = isOpenNow ? 1 : 0;
+      const oDiff = targetOpen - v.openProgress;
+      v.openProgress =
+        Math.abs(oDiff) < 0.005 ? targetOpen : v.openProgress + Math.sign(oDiff) * Math.min(Math.abs(oDiff), dt * 1.4);
+      v.shutterCurtain.scale.y = 1.0 - v.openProgress * 0.91;
+
+      const doorTargetAngle = isOpenNow ? -1.36 : 0;
+      v.doorAngle += (doorTargetAngle - v.doorAngle) * Math.min(1, dt * 8);
+      v.doorPivot.rotation.y = v.doorAngle;
+
       const visible = isInProximityRange(playerX, playerZ, v.centerX, v.centerZ, streamDist);
       v.interiorGroup.visible = true;
+      v.clerkRoot.visible = isOpenNow;
       if (!visible) continue;
 
-      v.fanPivot.rotation.y += dt * 4.0;
-      const bulbPulse = (isNight ? 2.1 : 1.35) + Math.sin(tSec * 2.0 + v.seed) * 0.12;
+      if (isOpenNow) {
+        v.fanPivot.rotation.y += dt * 4.0;
+      }
+      const bulbPulse = !isOpenNow
+        ? 0.04
+        : (isNight ? 2.1 : 1.35) + Math.sin(tSec * 2.0 + v.seed) * 0.12;
       for (const bm of v.bulbMats) {
         bm.emissiveIntensity = bulbPulse;
       }
+      if (!isOpenNow) continue;
 
       if (!v.coimbatoreClerk) {
         const kovai = tryInstantiateCoimbatoreHuman(v.coimbatoreUrl, {
@@ -1136,28 +1469,57 @@ export class CityBuildingsVisuals {
       if (v.coimbatoreClerk) v.coimbatoreClerk.root.visible = useKovai;
       v.articulatedClerk.root.visible = !useKovai;
 
+      const cosY = Math.cos(v.facingYaw);
+      const sinY = Math.sin(v.facingYaw);
+      v.clerkWorldX = v.centerX + v.clerkLocalX * cosY + v.clerkLocalZ * sinY;
+      v.clerkWorldZ = v.centerZ - v.clerkLocalX * sinY + v.clerkLocalZ * cosY;
+
       const distPlayer = Math.hypot(playerX - v.clerkWorldX, playerZ - v.clerkWorldZ);
+      let isMoving = false;
       let targetLocalYaw = 0;
+
       if (distPlayer < 4.5) {
         const worldYaw = Math.atan2(playerX - v.clerkWorldX, playerZ - v.clerkWorldZ);
         targetLocalYaw = Math.atan2(Math.sin(worldYaw - v.facingYaw), Math.cos(worldYaw - v.facingYaw));
+      } else if (v.clerkPauseTimer > 0) {
+        v.clerkPauseTimer = Math.max(0, v.clerkPauseTimer - dt);
+        targetLocalYaw = 0; // Face front entrance
+      } else {
+        const wp = clerkWaypoints[v.clerkPatrolIdx % clerkWaypoints.length];
+        const dx = wp.lx - v.clerkLocalX;
+        const dz = wp.lz - v.clerkLocalZ;
+        const d = Math.hypot(dx, dz);
+        if (d <= 0.1) {
+          v.clerkPauseTimer = 2.5 + (v.clerkPatrolIdx % 2) * 1.4;
+          v.clerkPatrolIdx = (v.clerkPatrolIdx + 1) % clerkWaypoints.length;
+        } else {
+          isMoving = true;
+          const step = Math.min(d, 0.8 * dt);
+          v.clerkLocalX += (dx / d) * step;
+          v.clerkLocalZ += (dz / d) * step;
+          v.clerkWalkCycle += step * 3.4;
+          targetLocalYaw = Math.atan2(dx, dz);
+        }
       }
+
+      v.clerkRoot.position.set(v.clerkLocalX, 0.04, v.clerkLocalZ);
       const yawDiff = Math.atan2(
-        Math.sin(targetLocalYaw - v.clerkRoot.rotation.y),
-        Math.cos(targetLocalYaw - v.clerkRoot.rotation.y),
+        Math.sin(targetLocalYaw - v.clerkLocalYaw),
+        Math.cos(targetLocalYaw - v.clerkLocalYaw),
       );
-      v.clerkRoot.rotation.y += yawDiff * 0.08;
+      v.clerkLocalYaw += yawDiff * Math.min(1, 0.14);
+      v.clerkRoot.rotation.y = v.clerkLocalYaw;
 
       if (useKovai && v.coimbatoreClerk) {
-        v.coimbatoreClerk.play(distPlayer < 4.5 ? 'Wave' : 'Idle', 0.28);
+        v.coimbatoreClerk.play(isMoving ? 'Walk' : distPlayer < 4.5 ? 'Wave' : 'Idle', 0.24);
         v.coimbatoreClerk.update(dt);
       } else {
         animateArticulatedHuman(v.articulatedClerk, {
-          isMoving: false,
-          walkCycle: 0,
+          isMoving,
+          walkCycle: v.clerkWalkCycle,
           tSec,
           workingAction: 'serve',
-          talking: distPlayer < 4.5,
+          talking: distPlayer < 4.5 && !isMoving,
           seed: v.seed,
         });
       }

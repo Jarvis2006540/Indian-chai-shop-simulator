@@ -105,6 +105,29 @@ describe('Living Houses Architecture, 2nd-Floor Stairs, NPC Assignments & Sleep-
       bz = res.z;
     }
     assert.ok(bz < home.z + 4.45, 'balcony front railing should prevent walking off ledge');
+
+    // Walking off the top of the 2nd-floor stair landing into the 2nd-floor bedroom/hallway must be unblocked
+    let sx = home.x + 3.0;
+    let sz = home.z - 2.9;
+    for (let s = 0; s < 25; s++) {
+      const res = stepFirstPersonMovement({
+        x: sx,
+        z: sz,
+        playerY: HOUSE_FLOOR2_Y,
+        yaw: Math.PI / 2, // facing -X toward the 2nd-floor corridor/bedroom
+        forward: 1,
+        strafe: 0,
+        sprint: false,
+        dt: 0.04,
+        radius: 0.34,
+        bounds: { minX: -200, maxX: 200, minZ: -200, maxZ: 200 },
+        colliders,
+        shutterClosed: false,
+      });
+      sx = res.x;
+      sz = res.z;
+    }
+    assert.ok(sx < home.x + 0.8, `expected clear 2nd-floor exit off stair landing, ended at x=${sx}`);
   });
 
   it('assigns every customer and employee NPC to a non-player living house', () => {

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { NpcAnimAction } from '../core/policeAndMedical';
+import type { VehicleKind } from '../core/vehicles';
 
 export type ArticulatedAccessory = 'none' | 'apron' | 'bag' | 'cap' | 'turban';
 
@@ -46,6 +48,7 @@ export interface ArticulatedAnimOptions {
   workingAction?: 'brew' | 'sweep' | 'serve' | 'idle';
   talking?: boolean;
   carryingBag?: boolean;
+  animAction?: NpcAnimAction;
   seed?: number;
 }
 
@@ -319,6 +322,145 @@ export function animateArticulatedHuman(
   inst.spine.rotation.set(0, 0, 0);
   inst.head.rotation.set(0, 0, 0);
 
+  // Explicit combat / jump / police / medical animations
+  if (opts.animAction === 'knockdown' || opts.animAction === 'admitted_bed') {
+    const isBed = opts.animAction === 'admitted_bed';
+    inst.hips.position.y = isBed ? 0.14 : 0.15;
+    inst.hips.rotation.set(-Math.PI / 2, 0, 0);
+    inst.spine.rotation.set(Math.sin(opts.tSec * 2.2 + seed) * 0.03, 0, 0);
+    inst.head.rotation.set(0.18, Math.sin(opts.tSec * 0.9 + seed) * 0.12, 0);
+    inst.leftUpLeg.rotation.set(0.06, 0, -0.08);
+    inst.rightUpLeg.rotation.set(0.04, 0, 0.08);
+    inst.leftLeg.rotation.set(0.12, 0, 0);
+    inst.rightLeg.rotation.set(0.18, 0, 0);
+    inst.leftFoot.rotation.set(0.15, 0, 0);
+    inst.rightFoot.rotation.set(0.15, 0, 0);
+    inst.leftArm.rotation.set(0.1, 0, isBed ? -0.18 : -0.45);
+    inst.rightArm.rotation.set(0.1, 0, isBed ? 0.18 : 0.45);
+    inst.leftForeArm.rotation.set(-0.2, 0, 0);
+    inst.rightForeArm.rotation.set(-0.2, 0, 0);
+    return;
+  }
+
+  if (opts.animAction === 'jump') {
+    const hop = Math.abs(Math.sin(opts.tSec * 5.2 + seed));
+    inst.hips.position.y = 0.88 + hop * 0.36;
+    inst.spine.rotation.set(0.12, 0, 0);
+    inst.leftUpLeg.rotation.set(-0.68, 0, -0.06);
+    inst.rightUpLeg.rotation.set(-0.52, 0, 0.06);
+    inst.leftLeg.rotation.set(0.92, 0, 0);
+    inst.rightLeg.rotation.set(0.75, 0, 0);
+    inst.leftFoot.rotation.set(-0.2, 0, 0);
+    inst.rightFoot.rotation.set(-0.2, 0, 0);
+    inst.leftArm.rotation.set(-1.35, 0, -0.25);
+    inst.rightArm.rotation.set(-1.35, 0, 0.25);
+    inst.leftForeArm.rotation.set(-0.45, 0, 0);
+    inst.rightForeArm.rotation.set(-0.45, 0, 0);
+    inst.head.rotation.set(-0.1, 0, 0);
+    return;
+  }
+
+  if (opts.animAction === 'hit_react') {
+    const recoil = Math.sin(opts.tSec * 14 + seed) * 0.1;
+    inst.hips.position.y = 0.84;
+    inst.spine.rotation.set(-0.28 + recoil, 0.15, 0);
+    inst.head.rotation.set(-0.32, -0.18, 0);
+    inst.leftUpLeg.rotation.set(-0.22, 0, -0.12);
+    inst.rightUpLeg.rotation.set(0.18, 0, 0.12);
+    inst.leftLeg.rotation.set(0.28, 0, 0);
+    inst.rightLeg.rotation.set(0.18, 0, 0);
+    inst.leftArm.rotation.set(-0.85, 0.2, -0.35);
+    inst.rightArm.rotation.set(-0.85, -0.2, 0.35);
+    inst.leftForeArm.rotation.set(-1.1, 0, 0);
+    inst.rightForeArm.rotation.set(-1.1, 0, 0);
+    return;
+  }
+
+  if (opts.animAction === 'fight_idle' || opts.animAction === 'punch_left' || opts.animAction === 'punch_right' || opts.animAction === 'kick') {
+    const bob = Math.sin(opts.tSec * 7.5 + seed) * 0.035;
+    inst.hips.position.y = 0.82 + Math.abs(bob) * 0.4;
+    inst.hips.rotation.y = -0.32;
+    inst.spine.rotation.set(0.14, 0.18, 0);
+    inst.head.rotation.set(-0.08, 0.12, 0);
+
+    // Boxer footwork stance
+    inst.leftUpLeg.rotation.set(-0.32, 0, -0.1);
+    inst.leftLeg.rotation.set(0.42, 0, 0);
+    inst.leftFoot.rotation.set(-0.1, 0, 0);
+    inst.rightUpLeg.rotation.set(0.22, 0, 0.12);
+    inst.rightLeg.rotation.set(0.28, 0, 0);
+    inst.rightFoot.rotation.set(-0.12, 0, 0);
+
+    // Raised guard fists
+    inst.leftArm.rotation.set(-1.05 + bob * 1.4, 0.22, -0.16);
+    inst.leftForeArm.rotation.set(-1.35, 0, 0);
+    inst.rightArm.rotation.set(-1.05 - bob * 1.4, -0.22, 0.16);
+    inst.rightForeArm.rotation.set(-1.35, 0, 0);
+
+    if (opts.animAction === 'punch_left') {
+      const snap = (Math.sin(opts.tSec * 15) + 1) * 0.5;
+      inst.spine.rotation.y = 0.45 * snap;
+      inst.leftArm.rotation.set(-1.55, 0.08, -0.05);
+      inst.leftForeArm.rotation.set(-0.12, 0, 0);
+    } else if (opts.animAction === 'punch_right') {
+      const snap = (Math.sin(opts.tSec * 15) + 1) * 0.5;
+      inst.spine.rotation.y = -0.45 * snap;
+      inst.rightArm.rotation.set(-1.58, -0.08, 0.05);
+      inst.rightForeArm.rotation.set(-0.12, 0, 0);
+    } else if (opts.animAction === 'kick') {
+      const snap = (Math.sin(opts.tSec * 13) + 1) * 0.5;
+      inst.spine.rotation.x = -0.16;
+      inst.rightUpLeg.rotation.set(-1.35 * snap, 0, 0.05);
+      inst.rightLeg.rotation.set(0.22, 0, 0);
+    }
+    return;
+  }
+
+  if (opts.animAction === 'police_halt') {
+    inst.spine.rotation.set(0.03, 0, 0);
+    inst.leftUpLeg.rotation.set(0, 0, -0.06);
+    inst.rightUpLeg.rotation.set(0, 0, 0.06);
+    inst.leftLeg.rotation.set(0.04, 0, 0);
+    inst.rightLeg.rotation.set(0.04, 0, 0);
+    // Right arm raised in police stop/halt gesture
+    inst.rightArm.rotation.set(-1.55, -0.1, 0.14);
+    inst.rightForeArm.rotation.set(-0.45, 0, 0);
+    inst.leftArm.rotation.set(-0.2, 0, -0.1);
+    inst.leftForeArm.rotation.set(-0.45, 0, 0);
+    return;
+  }
+
+  if (opts.animAction === 'run' || (opts.isMoving && opts.animAction === 'police_patrol')) {
+    const isRun = opts.animAction === 'run';
+    const ph = opts.walkCycle * (isRun ? 1.35 : 1.0);
+    const s = Math.sin(ph);
+    const c = Math.cos(ph);
+
+    inst.hips.position.y = 0.88 + Math.abs(c) * (isRun ? 0.055 : 0.032) - 0.015;
+    inst.hips.rotation.y = s * (isRun ? 0.12 : 0.08);
+    inst.hips.rotation.z = c * 0.03;
+
+    const legAmp = isRun ? 0.88 : 0.56;
+    const kneeAmp = isRun ? 1.05 : 0.62;
+    inst.leftUpLeg.rotation.x = -s * legAmp;
+    inst.rightUpLeg.rotation.x = s * legAmp;
+    inst.leftLeg.rotation.x = Math.max(0.08, s * kneeAmp + (c > 0 ? c * 0.35 : 0));
+    inst.rightLeg.rotation.x = Math.max(0.08, -s * kneeAmp + (c < 0 ? -c * 0.35 : 0));
+    inst.leftFoot.rotation.x = s * 0.22;
+    inst.rightFoot.rotation.x = -s * 0.22;
+
+    inst.spine.rotation.y = -s * (isRun ? 0.16 : 0.1);
+    inst.spine.rotation.x = isRun ? 0.16 : 0.05;
+
+    const armAmp = isRun ? 0.82 : 0.48;
+    inst.leftArm.rotation.set(s * armAmp, 0, -0.08);
+    inst.leftForeArm.rotation.set(isRun ? -1.15 : -0.35, 0, 0);
+    inst.rightArm.rotation.set(-s * armAmp, 0, 0.08);
+    inst.rightForeArm.rotation.set(isRun ? -1.15 : -0.35, 0, 0);
+    inst.head.rotation.x = isRun ? -0.08 : -0.02;
+    return;
+  }
+
   if (opts.isMoving) {
     const ph = opts.walkCycle;
     const s = Math.sin(ph);
@@ -437,15 +579,7 @@ export function animateArticulatedHuman(
 
 export function poseArticulatedDriver(
   inst: ArticulatedHumanInstance,
-  vehicleType:
-    | 'tvs_xl100'
-    | 'auto_rickshaw'
-    | 'cargo_auto'
-    | 'omni_van'
-    | 'tata_ace'
-    | 'bolero_pikup'
-    | 'ashok_leyland_lorry'
-    | 'town_bus',
+  vehicleType: VehicleKind,
   steerAngle = 0,
 ): void {
   const isCabFourWheeler =
@@ -453,7 +587,9 @@ export function poseArticulatedDriver(
     vehicleType === 'tata_ace' ||
     vehicleType === 'bolero_pikup' ||
     vehicleType === 'ashok_leyland_lorry' ||
-    vehicleType === 'town_bus';
+    vehicleType === 'town_bus' ||
+    vehicleType === 'ambulance' ||
+    vehicleType === 'police_jeep';
   const isThreeWheeler = vehicleType === 'auto_rickshaw' || vehicleType === 'cargo_auto';
 
   inst.hips.position.y = isCabFourWheeler ? 0.54 : 0.48;
@@ -473,4 +609,89 @@ export function poseArticulatedDriver(
   inst.rightArm.rotation.set(reach, -0.12 + steerAngle * 0.2, 0.06);
   inst.leftForeArm.rotation.set(-0.45, 0, 0);
   inst.rightForeArm.rotation.set(-0.45, 0, 0);
+}
+
+/**
+ * Builds an authentic Tamil Nadu / Indian Police Officer rig in khaki uniform,
+ * khaki peak cap with navy/red band & brass Ashoka crest, Sam Browne cross-belt,
+ * and wooden lathi baton mounted in right hand.
+ */
+export function createIndianPoliceOfficerRig(seed = 1): ArticulatedHumanInstance {
+  const inst = createArticulatedHuman({
+    targetHeight: 1.76,
+    shirtColor: 0xc29b61, // Indian Police Khaki shirt
+    pantsColor: 0xa47d47, // Khaki trousers
+    skinColor: seed % 2 === 0 ? 0x9c623d : 0x8d5533,
+    shoeColor: 0x1e1815,
+    seed,
+  });
+
+  // Khaki Peak Cap on Head bone
+  const khakiCapMat = new THREE.MeshStandardMaterial({ color: 0xb68d52, roughness: 0.72 });
+  const bandMat = new THREE.MeshStandardMaterial({ color: 0x1e2c54, roughness: 0.55 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0xe3b145, roughness: 0.28, metalness: 0.78 });
+  const leatherMat = new THREE.MeshStandardMaterial({ color: 0x3b2214, roughness: 0.58 });
+  const lathiMat = new THREE.MeshStandardMaterial({ color: 0x6f4524, roughness: 0.76 });
+
+  const capCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.132, 0.116, 0.075, 12), khakiCapMat);
+  capCrown.position.set(0, 0.275, 0);
+  const capBand = new THREE.Mesh(new THREE.CylinderGeometry(0.119, 0.119, 0.028, 12), bandMat);
+  capBand.position.set(0, 0.235, 0);
+  const capVisor = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.015, 0.09), leatherMat);
+  capVisor.position.set(0, 0.222, 0.115);
+  capVisor.rotation.x = 0.22;
+  const capBadge = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.012, 8), brassMat);
+  capBadge.rotation.x = Math.PI / 2;
+  capBadge.position.set(0, 0.265, 0.125);
+  inst.head.add(capCrown, capBand, capVisor, capBadge);
+
+  // Sam Browne waist belt & cross-strap + shoulder brass stars on Spine bone
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.045, 0.19), leatherMat);
+  belt.position.set(0, 0.06, 0);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.02), brassMat);
+  buckle.position.set(0, 0.06, 0.10);
+  const crossStrap = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 0.195), leatherMat);
+  crossStrap.position.set(0.02, 0.24, 0);
+  crossStrap.rotation.z = -0.58;
+  inst.spine.add(belt, buckle, crossStrap);
+
+  // Wooden Lathi baton in right hand
+  const lathi = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.019, 0.68, 8), lathiMat);
+  lathi.rotation.x = Math.PI * 0.45;
+  lathi.position.set(0, -0.02, 0.26);
+  inst.rightHandCupMount.add(lathi);
+
+  return inst;
+}
+
+/**
+ * Builds an Indian Hospital Doctor (white coat + stethoscope) or Nurse (clinical teal uniform).
+ */
+export function createHospitalMedicalRig(role: 'doctor' | 'nurse', seed = 3): ArticulatedHumanInstance {
+  const isDoc = role === 'doctor';
+  const inst = createArticulatedHuman({
+    targetHeight: isDoc ? 1.73 : 1.65,
+    shirtColor: isDoc ? 0xf6f8fa : 0x2f8f82,
+    pantsColor: isDoc ? 0x2a3b4c : 0xeef5f4,
+    skinColor: 0xa8714e,
+    seed,
+  });
+
+  if (isDoc) {
+    const stethMat = new THREE.MeshStandardMaterial({ color: 0x1c2026, roughness: 0.45, metalness: 0.35 });
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.01, 6, 14, Math.PI * 1.4), stethMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.rotation.z = -Math.PI * 0.2;
+    collar.position.set(0, 0.40, 0.04);
+    inst.spine.add(collar);
+  } else {
+    const capMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
+    const crossMat = new THREE.MeshStandardMaterial({ color: 0xd93025, roughness: 0.5 });
+    const nurseCap = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.055, 0.06), capMat);
+    nurseCap.position.set(0, 0.285, 0);
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.015), crossMat);
+    cross.position.set(0, 0.285, 0.032);
+    inst.head.add(nurseCap, cross);
+  }
+  return inst;
 }

@@ -362,7 +362,7 @@ export function sampleLivingHouseElevation(
 
     // 2. Front Veranda Porch (z = 3.7..4.9) — on 2nd floor if player is upstairs on the balcony!
     if (lx >= -3.95 && lx <= 3.95 && lz > hd && lz <= 4.9) {
-      if (currentGroundY >= 2.1 && lx <= 2.35) {
+      if (currentGroundY >= 1.55 && lx <= 2.35) {
         return HOUSE_FLOOR2_Y;
       }
       return HOUSE_FLOOR1_Y;
@@ -381,7 +381,6 @@ export function sampleLivingHouseElevation(
           0,
           Math.min(1, (HOUSE_STAIR_START_Z - lz) / (HOUSE_STAIR_START_Z - HOUSE_STAIR_END_Z)),
         );
-        // Snap onto discrete step height for crisp climbing while keeping transitions smooth
         const stepIdx = Math.min(
           HOUSE_STAIR_STEPS,
           Math.round(t * HOUSE_STAIR_STEPS * 2) / 2,
@@ -390,12 +389,12 @@ export function sampleLivingHouseElevation(
       }
 
       // Rear 2nd-floor landing at top of stairs (z < -2.4, x >= 2.35)
-      if (lx >= HOUSE_STAIR_MIN_X - 0.05 && lz < HOUSE_STAIR_END_Z && currentGroundY >= 2.0) {
+      if (lx >= HOUSE_STAIR_MIN_X - 0.15 && lz < HOUSE_STAIR_END_Z + 0.05 && currentGroundY >= 1.55) {
         return HOUSE_FLOOR2_Y;
       }
 
       // 2nd Floor rooms (x <= 2.35, when upstairs)
-      if (currentGroundY >= 2.0 && lx <= HOUSE_STAIR_MIN_X) {
+      if (currentGroundY >= 1.55 && lx <= HOUSE_STAIR_MIN_X + 0.1) {
         return HOUSE_FLOOR2_Y;
       }
 
@@ -426,31 +425,31 @@ export function buildLivingHouseColliders(h: LivingHouseSpec): AabbCollider[] {
     { minX: cx - hw, maxX: cx - doorHalf, minZ: cz + hd - 0.24, maxZ: cz + hd + 0.12, minY: 0, maxY: 2.0 },
     { minX: cx + doorHalf, maxX: cx + hw, minZ: cz + hd - 0.24, maxZ: cz + hd + 0.12, minY: 0, maxY: 2.0 },
     // Front wall on 2nd floor leaving balcony doorway (-1.65..-0.35) open
-    { minX: cx - hw, maxX: cx - 1.65, minZ: cz + hd - 0.24, maxZ: cz + hd + 0.12, minY: 2.1, maxY: 7.0 },
-    { minX: cx - 0.35, maxX: cx + hw, minZ: cz + hd - 0.24, maxZ: cz + hd + 0.12, minY: 2.1, maxY: 7.0 },
+    { minX: cx - hw, maxX: cx - 1.65, minZ: cz + hd - 0.24, maxZ: cz + hd + 0.12, minY: 1.55, maxY: 7.0 },
+    { minX: cx - 0.35, maxX: cx + hw, minZ: cz + hd - 0.24, maxZ: cz + hd + 0.12, minY: 1.55, maxY: 7.0 },
 
-    // Ground Floor (minY: 0, maxY: 2.0) — Stair divider wall + living & kitchen furniture
-    { minX: cx + 2.18, maxX: cx + 2.38, minZ: cz - hd + 0.24, maxZ: cz + 2.45, minY: 0, maxY: 2.0 },
+    // Ground Floor (minY: 0, maxY: 1.5) — Stair divider wall + living & kitchen furniture
+    { minX: cx + 2.18, maxX: cx + 2.38, minZ: cz - hd + 0.24, maxZ: cz + 2.45, minY: 0, maxY: 1.5 },
     // Living room sofa (west wall) & coffee table
-    { minX: cx - 3.9, maxX: cx - 2.95, minZ: cz + 0.65, maxZ: cz + 2.65, minY: 0, maxY: 2.0 },
-    { minX: cx - 2.0, maxX: cx - 0.9, minZ: cz + 1.15, maxZ: cz + 2.15, minY: 0, maxY: 2.0 },
+    { minX: cx - 3.9, maxX: cx - 2.95, minZ: cz + 0.65, maxZ: cz + 2.65, minY: 0, maxY: 1.5 },
+    { minX: cx - 2.0, maxX: cx - 0.9, minZ: cz + 1.15, maxZ: cz + 2.15, minY: 0, maxY: 1.5 },
     // Kitchen counter (back wall) & dining table
-    { minX: cx - 3.9, maxX: cx + 1.8, minZ: cz - 3.5, maxZ: cz - 2.72, minY: 0, maxY: 2.0 },
-    { minX: cx - 1.45, maxX: cx + 0.35, minZ: cz - 2.15, maxZ: cz - 1.05, minY: 0, maxY: 2.0 },
+    { minX: cx - 3.9, maxX: cx + 1.8, minZ: cz - 3.5, maxZ: cz - 2.72, minY: 0, maxY: 1.5 },
+    { minX: cx - 1.45, maxX: cx + 0.35, minZ: cz - 2.15, maxZ: cz - 1.05, minY: 0, maxY: 1.5 },
 
-    // 2nd Floor (minY: 2.1, maxY: 7.0) — Stairwell guardrails, bedroom partition, bed, wardrobe & balcony rail
-    { minX: cx + 2.2, maxX: cx + 2.38, minZ: cz - 2.4, maxZ: cz + 2.7, minY: 2.1, maxY: 7.0 },
-    { minX: cx + 2.3, maxX: cx + 4.1, minZ: cz + 2.55, maxZ: cz + 3.6, minY: 2.1, maxY: 7.0 },
+    // 2nd Floor (minY: 1.55, maxY: 7.0) — Stairwell guardrails (wide 1.35m top landing opening!), bedroom partition, bed, wardrobe & balcony rail
+    { minX: cx + 2.2, maxX: cx + 2.38, minZ: cz - 2.15, maxZ: cz + 2.7, minY: 1.55, maxY: 7.0 },
+    { minX: cx + 2.3, maxX: cx + 4.1, minZ: cz + 2.55, maxZ: cz + 3.6, minY: 1.55, maxY: 7.0 },
     // Bedroom partition wall at z = +0.9 with doorway (-0.55..+0.55)
-    { minX: cx - hw, maxX: cx - 0.55, minZ: cz + 0.8, maxZ: cz + 1.02, minY: 2.1, maxY: 7.0 },
-    { minX: cx + 0.55, maxX: cx + 2.3, minZ: cz + 0.8, maxZ: cz + 1.02, minY: 2.1, maxY: 7.0 },
-    // Master Double Bed (x: -3.55..-1.35, z: -3.35..-1.45) & Wardrobe
-    { minX: cx - 3.55, maxX: cx - 1.35, minZ: cz - 3.35, maxZ: cz - 1.45, minY: 2.1, maxY: 7.0 },
-    { minX: cx + 0.95, maxX: cx + 2.05, minZ: cz - 3.45, maxZ: cz - 2.55, minY: 2.1, maxY: 7.0 },
+    { minX: cx - hw, maxX: cx - 0.55, minZ: cz + 0.8, maxZ: cz + 1.02, minY: 1.55, maxY: 7.0 },
+    { minX: cx + 0.55, maxX: cx + 2.3, minZ: cz + 0.8, maxZ: cz + 1.02, minY: 1.55, maxY: 7.0 },
+    // Master Double Bed (x: -3.55..-1.35, z: -3.35..-1.45) & Wardrobe tucked clear of stair exit (x: -0.55..+0.45)
+    { minX: cx - 3.55, maxX: cx - 1.35, minZ: cz - 3.35, maxZ: cz - 1.45, minY: 1.55, maxY: 7.0 },
+    { minX: cx - 0.55, maxX: cx + 0.45, minZ: cz - 3.46, maxZ: cz - 2.74, minY: 1.55, maxY: 7.0 },
     // 2nd Floor Balcony Perimeter Railing (z = +4.6..4.85, sides x = -4.05, +2.35)
-    { minX: cx - 4.05, maxX: cx + 2.35, minZ: cz + 4.58, maxZ: cz + 4.88, minY: 2.1, maxY: 7.0 },
-    { minX: cx - 4.08, maxX: cx - 3.85, minZ: cz + hd, maxZ: cz + 4.8, minY: 2.1, maxY: 7.0 },
-    { minX: cx + 2.18, maxX: cx + 2.42, minZ: cz + hd, maxZ: cz + 4.8, minY: 2.1, maxY: 7.0 },
+    { minX: cx - 4.05, maxX: cx + 2.35, minZ: cz + 4.58, maxZ: cz + 4.88, minY: 1.55, maxY: 7.0 },
+    { minX: cx - 4.08, maxX: cx - 3.85, minZ: cz + hd, maxZ: cz + 4.8, minY: 1.55, maxY: 7.0 },
+    { minX: cx + 2.18, maxX: cx + 2.42, minZ: cz + hd, maxZ: cz + 4.8, minY: 1.55, maxY: 7.0 },
   ];
 
   return cols;

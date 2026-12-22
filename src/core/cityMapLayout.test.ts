@@ -186,3 +186,19 @@ test('Named Colleges, IT Offices, Shopping Malls, 10 Districts & WorldChunkStrea
   assert.equal(stateMap.get('office_infosys'), true);
   assert.equal(stateMap.get('office_google'), true);
 });
+
+test('College and IT Office landmarks allow walking through front doorways into 0.08m interior lobbies', () => {
+  const index = new CitySpatialIndex();
+
+  // PSG College (center (-20, 74), facingYaw Math.PI -> front doorway at z = 67)
+  assert.equal(index.isBlockedCircle(-20, 67, 0.34, 0.08), false, 'PSG front doorway must be passable');
+  assert.equal(index.isBlockedCircle(-20, 69.8, 0.34, 0.08), false, 'PSG interior lobby must be passable');
+  assert.equal(sampleCityGroundElevation(-20, 70), 0.08);
+  // Exterior side wall remains solid at floor level
+  assert.equal(index.isBlockedCircle(-28, 67, 0.34, 0.08), true, 'PSG solid front wall beside doorway must block');
+
+  // TCS IT Office (center (151, -14), facingYaw 0 -> front doorway at z = -6)
+  assert.equal(index.isBlockedCircle(151, -6, 0.34, 0.08), false, 'TCS front doorway must be passable');
+  assert.equal(index.isBlockedCircle(151, -9.2, 0.34, 0.08), false, 'TCS interior lobby must be passable');
+  assert.equal(sampleCityGroundElevation(151, -10), 0.08);
+});

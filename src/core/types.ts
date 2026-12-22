@@ -246,6 +246,12 @@ export interface DaySummarySnapshot {
   netProfit?: number;
 }
 
+export interface PlayerNeedsSnapshot {
+  hunger: number; // 0..100 (100 = full, 0 = hungry)
+  hydration: number; // 0..100 (100 = hydrated, 0 = thirsty)
+  statusLabel: 'Energized' | 'Peckish' | 'Thirsty' | 'Hungry' | 'Exhausted';
+}
+
 export interface GameSaveData {
   version: number;
   savedAtIso: string;
@@ -254,6 +260,8 @@ export interface GameSaveData {
   cash: number;
   xp: number;
   reputation: number;
+  playerHunger?: number;
+  playerHydration?: number;
   stockByIngredientId: Record<string, number>;
   equipmentTiers: Record<string, number>;
   supplyChainJson?: string;
@@ -325,6 +333,7 @@ export interface CoreEventMap {
   progressionChanged: ProgressionSnapshot;
   dayEnded: DaySummarySnapshot;
   shopClosingForNight: { day: number; closedForNight: boolean };
+  playerNeedsChanged: PlayerNeedsSnapshot;
   gameSaved: { savedAtIso: string };
   notification: { message: string; tone: 'info' | 'success' | 'warning' };
 }

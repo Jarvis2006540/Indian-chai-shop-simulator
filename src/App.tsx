@@ -35,8 +35,11 @@ import { DrivableVehicleSystem } from './core/vehicles';
 import type { ChaiShopEngine, BuildPreviewHudState, DrivingHudState } from './engine/ChaiShopEngine';
 import { GameHud } from './components/GameHud';
 import { GameOverModal, MainMenuSettingsModal, PauseModal } from './components/GameModals';
+import { HospitalModal } from './components/HospitalModal';
 import { OtherShopModal } from './components/OtherShopModal';
+import { PoliceEncounterModal } from './components/PoliceEncounterModal';
 import { StationModal } from './components/StationModal';
+import type { JailStatusSnapshot, PoliceEncounterSnapshot } from './core/policeAndMedical';
 import { LoadingOverlay } from './components/LoadingOverlay';
 import { IntroOverlay } from './components/IntroOverlay';
 import { TitleOverlay } from './components/TitleOverlay';
@@ -253,6 +256,7 @@ export default function App() {
   const [progression, setProgression] = useState<ProgressionSnapshot>(() =>
     gm.progression.getSnapshot(),
   );
+  const [playerNeeds, setPlayerNeeds] = useState(() => gm.getPlayerNeeds());
   const [daySummary, setDaySummary] = useState<DaySummarySnapshot | null>(null);
   const [hasSavedGame, setHasSavedGame] = useState<boolean>(() => gm.saveManager.hasSave());
   const [muted, setMuted] = useState<boolean>(false);
@@ -291,8 +295,20 @@ export default function App() {
     closedForNight: boolean;
     homeDistanceM: number;
   } | null>(null);
+  const [playerNav, setPlayerNav] = useState<{ x: number; z: number; yaw: number }>({
+    x: 1.6,
+    z: 6.75,
+    yaw: 0,
+  });
+  const [waypoint, setWaypoint] = useState<import('./components/Minimap').MinimapWaypoint | null>(null);
   const [activeOtherShop, setActiveOtherShop] = useState<OtherShopId | null>(null);
   const [activeStation, setActiveStation] = useState<StationId | null>(null);
+  const [policeEncounter, setPoliceEncounter] = useState<PoliceEncounterSnapshot | null>(null);
+  const [jailStatus, setJailStatus] = useState<JailStatusSnapshot | null>(null);
+  const [activeHospitalId, setActiveHospitalId] = useState<string | null>(null);
+  const [playerHp, setPlayerHp] = useState<number>(100);
+  const [playerDamageFlash, setPlayerDamageFlash] = useState<boolean>(false);
+  const damageFlashTimerRef = useRef<number | null>(null);
   const [staffTargetDistrict, setStaffTargetDistrict] = useState<import('./core/cityWorld').DistrictId | undefined>(undefined);
   const [showTutorialModal, setShowTutorialModal] = useState<boolean>(false);
   const [showMainMenuSettings, setShowMainMenuSettings] = useState<boolean>(false);
@@ -367,11 +383,22 @@ export default function App() {
       !introFinished ||
       activeStation !== null ||
       activeOtherShop !== null ||
+      policeEncounter !== null ||
+      activeHospitalId !== null ||
       showTutorialModal ||
       showMainMenuSettings ||
       gameState !== 'Playing';
     engineRef.current?.setModalBlocking(blocking);
-  }, [introFinished, activeStation, activeOtherShop, showTutorialModal, showMainMenuSettings, gameState]);
+  }, [
+    introFinished,
+    activeStation,
+    activeOtherShop,
+    policeEncounter,
+    activeHospitalId,
+    showTutorialModal,
+    showMainMenuSettings,
+    gameState,
+  ]);
 
   useEffect(() => {
     document.body.dataset.state = mapStateToDataset(gameState);
@@ -384,6 +411,10 @@ export default function App() {
     tryLockNativeLandscape();
     setActiveStation(null);
     setActiveOtherShop(null);
+    setPoliceEncounter(null);
+    setActiveHospitalId(null);
+    setJailStatus(null);
+    setPlayerHp(100);
     setShowMainMenuSettings(false);
     setDrivingState(null);
     setShowTutorialModal(false);
@@ -558,6 +589,7 @@ export default function App() {
       gm.events.subscribe('timeTick', (snap) => setTimeSnap(snap)),
       gm.events.subscribe('economyChanged', ({ balance }) => setCash(balance)),
       gm.events.subscribe('progressionChanged', (snap) => setProgression(snap)),
+      gm.events.subscribe('playerNeedsChanged', (needs) => setPlayerNeeds(needs)),
       gm.events.subscribe('dayEnded', (summary) => {
         setDaySummary(summary);
         setShopNightStatus(null);
@@ -628,6 +660,18 @@ export default function App() {
           onOpenOtherShop: (shopId) => setActiveOtherShop(shopId),
           onShopShutterChange: (isOpen) => setShopShutterOpen(isOpen),
           onShopNightStatusChange: (status) => setShopNightStatus(status),
+          onPlayerNavChange: (nav) => setPlayerNav(nav),
+          onPoliceEncounter: (enc) => setPoliceEncounter(enc),
+          onJailStatusChange: (jail) => setJailStatus(jail.isJailed ? jail : null),
+          onOpenHospitalModal: (hospId) => setActiveHospitalId(hospId),
+          onPlayerHealthChange: (hp, damaged) => {
+            setPlayerHp(hp);
+            if (damaged) {
+              setPlayerDamageFlash(true);
+              if (damageFlashTimerRef.current) window.clearTimeout(damageFlashTimerRef.current);
+              damageFlashTimerRef.current = window.setTimeout(() => setPlayerDamageFlash(false), 260);
+            }
+          },
           onOpenStaffForDistrict: (dId) => {
             setStaffTargetDistrict(dId);
             setActiveStation('staff');
@@ -874,6 +918,76 @@ export default function App() {
           onTriggerAction={(action) => engineRef.current?.triggerFocusedAction(action)}
           onVirtualMove={(x, y) => engineRef.current?.setVirtualMove(x, y)}
           onTouchLookDelta={(dx, dy) => engineRef.current?.addTouchLookDelta(dx, dy)}
+          playerNav={playerNav}
+          unlockedDistrictIds={cityWorldSys.getUnlockedDistrictIds()}
+          waypoint={waypoint}
+          onSetWaypoint={(wp) => {
+            setWaypoint(wp);
+            engineRef.current?.setWaypoint(wp.x, wp.z);
+          }}
+          onClearWaypoint={() => {
+            setWaypoint(null);
+            engineRef.current?.clearWaypoint();
+          }}
+          playerNeeds={playerNeeds}
+          playerHp={playerHp}
+          playerDamageFlash={playerDamageFlash}
+          jailStatus={jailStatus}
+          onServeJailSentence={() => engineRef.current?.serveJailSentenceNow()}
+          onJump={() => engineRef.current?.triggerJump()}
+          onPunch={() => engineRef.current?.triggerPunchAttack()}
+        />
+      )}
+
+      {/* Indian Police Station Fine / Go to Jail Encounter Modal */}
+      {gameState === 'Playing' && policeEncounter && (
+        <PoliceEncounterModal
+          encounter={policeEncounter}
+          cashBalance={cash}
+          bankBalance={gm.economy.getBankBalance()}
+          onPayFine={() => {
+            engineRef.current?.payPoliceFine();
+            setCash(gm.economy.getBalance());
+          }}
+          onGoToJail={() => {
+            engineRef.current?.goToPoliceJail();
+          }}
+        />
+      )}
+
+      {/* Indian Hospital Inpatient Ward & OPD Treatment Modal */}
+      {gameState === 'Playing' && activeHospitalId && engineRef.current && (
+        <HospitalModal
+          hospitalId={activeHospitalId}
+          policeAndMedical={engineRef.current.getPoliceAndMedicalSystem()}
+          cashBalance={cash}
+          onTreatPlayer={(hId) => {
+            engineRef.current?.treatAtHospital(hId);
+            setCash(gm.economy.getBalance());
+            setUiVersion((v) => v + 1);
+          }}
+          onAdmitWalkIn={(hId) => {
+            const pm = engineRef.current?.getPoliceAndMedicalSystem();
+            if (pm) {
+              const names = ['Karthik (Kovai)', 'Deepa (RS Puram)', 'Anand (Peelamedu)', 'Lakshmi Amma'];
+              const diag = ['High Fever & IV Drip', 'Road Sprain Care', 'Dehydration Observation', 'Chest Checkup'];
+              const idx = Math.floor(Math.random() * names.length);
+              const res = pm.admitPatientRecord(
+                `walkin_${Date.now()}`,
+                names[idx],
+                diag[idx],
+                hId,
+              );
+              gm.events.publish('notification', {
+                message: res.ok
+                  ? `Admitted ${names[idx]} to ${res.hospitalName} (${res.bedLabel}).`
+                  : 'All ward beds are currently occupied.',
+                tone: res.ok ? 'success' : 'warning',
+              });
+              setUiVersion((v) => v + 1);
+            }
+          }}
+          onClose={() => setActiveHospitalId(null)}
         />
       )}
 

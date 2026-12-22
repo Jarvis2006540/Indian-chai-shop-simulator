@@ -776,3 +776,127 @@ export function addProduceBaskets(
     parent.add(g);
   });
 }
+
+/**
+ * Multi-tier commercial retail product rack (1:1 human scale) tailored to each shop's real stock.
+ */
+export function addShopProductRack(
+  ctx: PropTrackers,
+  parent: THREE.Group,
+  x: number,
+  z: number,
+  rotY: number,
+  variant: 'kirana' | 'tiffin' | 'wholesale' | 'medical' | 'bakery',
+): void {
+  const g = new THREE.Group();
+  g.position.set(x, 0.025, z);
+  g.rotation.y = rotY;
+
+  const w = 1.75;
+  const h = 1.86;
+  const d = 0.52;
+  const frameColor =
+    variant === 'medical'
+      ? 0xeef4f2
+      : variant === 'bakery'
+        ? 0x6f4324
+        : variant === 'wholesale'
+          ? 0x2e4c66
+          : 0x3b4844;
+  const frameMat = ctx.tm(new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.48, metalness: 0.35 }));
+  const shelfMat = ctx.tm(
+    new THREE.MeshStandardMaterial({
+      color: variant === 'bakery' || variant === 'kirana' ? 0xc89a64 : 0xd6dde2,
+      roughness: 0.58,
+      metalness: variant === 'medical' || variant === 'wholesale' ? 0.45 : 0.1,
+    }),
+  );
+
+  // 4 corner uprights + slatted back panel
+  const postGeo = ctx.tg(new THREE.BoxGeometry(0.05, h, 0.05));
+  for (const px of [-w * 0.48, w * 0.48]) {
+    for (const pz of [-d * 0.44, d * 0.44]) {
+      const post = new THREE.Mesh(postGeo, frameMat);
+      post.position.set(px, h * 0.5, pz);
+      g.add(post);
+    }
+  }
+  const backPanel = new THREE.Mesh(ctx.tg(new THREE.BoxGeometry(w - 0.06, h - 0.18, 0.03)), frameMat);
+  backPanel.position.set(0, h * 0.5 + 0.05, -d * 0.46);
+  g.add(backPanel);
+
+  const shelfYs = [0.22, 0.68, 1.14, 1.6];
+  const shelfGeo = ctx.tg(new THREE.BoxGeometry(w - 0.06, 0.032, d - 0.04));
+
+  const accentPalette: Record<typeof variant, number[]> = {
+    kirana: [0xc8562b, 0x3c7d48, 0xd49a2a, 0x8f4e27],
+    tiffin: [0xd2d7dd, 0x388e6c, 0xd88c2c, 0x4ca6d8],
+    wholesale: [0xb86f2c, 0x2f6b58, 0xc9a050, 0x4f7c99],
+    medical: [0xf4f8f7, 0x2f9b78, 0x3b76a8, 0x7a3818],
+    bakery: [0xcf8734, 0xdfac5c, 0x9b4528, 0xf2e4c9],
+  };
+  const mats = accentPalette[variant].map((c) =>
+    ctx.tm(new THREE.MeshStandardMaterial({ color: c, roughness: 0.48 })),
+  );
+  const lidMat = ctx.tm(new THREE.MeshStandardMaterial({ color: 0xe6e0d4, roughness: 0.4 }));
+  const jarGeo = ctx.tg(new THREE.CylinderGeometry(0.055, 0.055, 0.15, 10));
+  const lidGeo = ctx.tg(new THREE.CylinderGeometry(0.058, 0.058, 0.024, 10));
+  const packGeo = ctx.tg(new THREE.BoxGeometry(0.16, 0.19, 0.13));
+  const sackGeo = ctx.tg(new THREE.BoxGeometry(0.28, 0.14, 0.22));
+
+  shelfYs.forEach((sy, levelIdx) => {
+    const shelf = new THREE.Mesh(shelfGeo, shelfMat);
+    shelf.position.set(0, sy, 0);
+    g.add(shelf);
+
+    if (variant === 'medical') {
+      // Neat rows of pharmacy boxes & amber bottles at real small scale
+      for (let c = 0; c < 8; c++) {
+        const ix = -0.7 + c * 0.2;
+        if ((c + levelIdx) % 3 === 0) {
+          const bottle = new THREE.Mesh(jarGeo, mats[3]);
+          bottle.scale.set(0.72, 0.95, 0.72);
+          bottle.position.set(ix, sy + 0.085, 0.04);
+          const cap = new THREE.Mesh(lidGeo, mats[0]);
+          cap.scale.set(0.65, 1, 0.65);
+          cap.position.set(ix, sy + 0.165, 0.04);
+          g.add(bottle, cap);
+        } else {
+          const carton = new THREE.Mesh(packGeo, mats[(c + levelIdx) % 3]);
+          carton.scale.set(0.85, 0.92, 0.85);
+          carton.position.set(ix, sy + 0.1, 0.04);
+          g.add(carton);
+        }
+      }
+      return;
+    }
+
+    if (variant === 'wholesale' && levelIdx === 0) {
+      // Bottom heavy sacks of Assam tea & sugar
+      for (let c = 0; c < 5; c++) {
+        const sack = new THREE.Mesh(sackGeo, mats[c % 3]);
+        sack.position.set(-0.64 + c * 0.32, sy + 0.085, 0.02);
+        g.add(sack);
+      }
+      return;
+    }
+
+    for (let c = 0; c < 7; c++) {
+      const ix = -0.66 + c * 0.22;
+      const mat = mats[(c + levelIdx) % mats.length];
+      if ((c + levelIdx) % 2 === 0) {
+        const jar = new THREE.Mesh(jarGeo, mat);
+        jar.position.set(ix, sy + 0.09, 0.04);
+        const cap = new THREE.Mesh(lidGeo, lidMat);
+        cap.position.set(ix, sy + 0.175, 0.04);
+        g.add(jar, cap);
+      } else {
+        const pack = new THREE.Mesh(packGeo, mat);
+        pack.position.set(ix, sy + 0.11, 0.04);
+        g.add(pack);
+      }
+    }
+  });
+
+  parent.add(g);
+}

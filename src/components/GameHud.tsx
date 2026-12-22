@@ -6,8 +6,11 @@ import type {
   InteractionActionType,
   InteractionPromptView,
 } from '../core/interaction';
-import type { ProgressionSnapshot, TimeSnapshot } from '../core/types';
+import type { PlayerNeedsSnapshot, ProgressionSnapshot, TimeSnapshot } from '../core/types';
+import type { DistrictId } from '../core/cityWorld';
 import type { BuildPreviewHudState, DrivingHudState } from '../engine/ChaiShopEngine';
+import type { JailStatusSnapshot } from '../core/policeAndMedical';
+import { Minimap, type MinimapWaypoint } from './Minimap';
 import { MobileTouchControls } from './MobileTouchControls';
 
 interface GameHudProps {
@@ -58,6 +61,18 @@ interface GameHudProps {
   onTriggerAction: (action: InteractionActionType) => void;
   onVirtualMove: (x: number, y: number) => void;
   onTouchLookDelta: (dx: number, dy: number) => void;
+  playerNav?: { x: number; z: number; yaw: number };
+  unlockedDistrictIds?: readonly DistrictId[];
+  waypoint?: MinimapWaypoint | null;
+  onSetWaypoint?: (wp: MinimapWaypoint) => void;
+  onClearWaypoint?: () => void;
+  playerNeeds?: PlayerNeedsSnapshot;
+  playerHp?: number;
+  playerDamageFlash?: boolean;
+  jailStatus?: JailStatusSnapshot | null;
+  onServeJailSentence?: () => void;
+  onJump?: () => void;
+  onPunch?: () => void;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -108,11 +123,33 @@ export const GameHud: React.FC<GameHudProps> = ({
   onTriggerAction,
   onVirtualMove,
   onTouchLookDelta,
+  playerNav,
+  unlockedDistrictIds,
+  waypoint = null,
+  onSetWaypoint,
+  onClearWaypoint,
+  playerNeeds,
+  playerHp = 100,
+  playerDamageFlash = false,
+  jailStatus = null,
+  onServeJailSentence,
+  onJump,
+  onPunch,
 }) => {
   return (
     <div className="fixed inset-0 z-10 pointer-events-none select-none">
+      {/* Subtle Hit Damage Red Screen Edge Vignette */}
+      {playerDamageFlash && (
+        <div
+          className="fixed inset-0 pointer-events-none transition-opacity duration-200"
+          style={{
+            boxShadow: 'inset 0 0 90px 28px rgba(210, 32, 32, 0.55)',
+          }}
+        />
+      )}
       {/* Top Perimeter Row: Compact Left Cluster + Compact Right Icon Utilities */}
       <div className="flex items-start justify-between p-2.5 sm:p-5 gap-2 sm:gap-3">
+        <div className="flex flex-col items-start gap-1.5">
         {/* Top-Left World-Matched Brass & Teak Readout Strip */}
         <div
           className="flex flex-wrap items-center gap-x-3 sm:gap-x-5 gap-y-1 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-lg border border-[#d4963a]/40 shadow-lg shadow-black/50"
@@ -200,6 +237,96 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Player Hunger & Drinking Water Vitals Bar */}
+        {playerNeeds && (
+          <div
+            data-testid="hud-player-needs"
+            title="Visit Coimbatore Tiffin & Snacks (opposite shop) to eat hot idli/dosa & drink Siruvani water"
+            className="flex items-center gap-3 px-2.5 sm:px-3.5 py-1.5 rounded-lg border border-[#d4963a]/35 shadow-md shadow-black/45"
+            style={{ backgroundColor: 'rgba(20, 14, 10, 0.86)' }}
+          >
+            {/* Hunger */}
+            <div className="flex items-center gap-1.5">
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-[#f3b64f] shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M4 13a8 8 0 0 0 16 0H4z" strokeLinejoin="round" />
+                <path d="M12 5v2M8.5 6.5l1 1.5M15.5 6.5l-1 1.5" strokeLinecap="round" />
+              </svg>
+              <span className="text-[10px] font-semibold text-[#f3d8ad] hidden sm:inline">Food</span>
+              <div className="w-14 sm:w-16 h-2 rounded-full bg-black/55 border border-white/10 overflow-hidden">
+                <div
+                  className="h-full transition-all duration-300"
+                  style={{
+                    width: `${playerNeeds.hunger}%`,
+                    backgroundColor: playerNeeds.hunger < 25 ? '#e05a3a' : '#e6a038',
+                  }}
+                />
+              </div>
+              <span
+                className={`text-[10px] font-mono-num font-semibold ${
+                  playerNeeds.hunger < 25 ? 'text-[#ff9c85]' : 'text-[#f8ecd9]'
+                }`}
+              >
+                {playerNeeds.hunger}%
+              </span>
+            </div>
+
+            <div className="h-3.5 w-px bg-[#d4963a]/25" aria-hidden="true" />
+
+            {/* Drinking Water / Hydration */}
+            <div className="flex items-center gap-1.5">
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-[#5cc5e6] shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M12 3.2C9 7.8 6 11.4 6 15a6 6 0 0 0 12 0c0-3.6-3-7.2-6-11.8z" strokeLinejoin="round" />
+              </svg>
+              <span className="text-[10px] font-semibold text-[#bfe9f7] hidden sm:inline">Water</span>
+              <div className="w-14 sm:w-16 h-2 rounded-full bg-black/55 border border-white/10 overflow-hidden">
+                <div
+                  className="h-full transition-all duration-300"
+                  style={{
+                    width: `${playerNeeds.hydration}%`,
+                    backgroundColor: playerNeeds.hydration < 25 ? '#e05a3a' : '#40b8d8',
+                  }}
+                />
+              </div>
+              <span
+                className={`text-[10px] font-mono-num font-semibold ${
+                  playerNeeds.hydration < 25 ? 'text-[#ff9c85]' : 'text-[#f8ecd9]'
+                }`}
+              >
+                {playerNeeds.hydration}%
+              </span>
+            </div>
+
+            <div className="h-3.5 w-px bg-[#d4963a]/25" aria-hidden="true" />
+
+            {/* Player Health (HP) */}
+            <div className="flex items-center gap-1.5" data-testid="hud-player-hp">
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-[#f25c54] shrink-0" fill="currentColor">
+                <path d="M12 21s-7.5-4.7-9.6-9.2C.7 8.1 2.9 4.5 6.6 4.5c2 0 3.7 1.1 5.4 3 1.7-1.9 3.4-3 5.4-3 3.7 0 5.9 3.6 4.2 7.3C19.5 16.3 12 21 12 21z" />
+              </svg>
+              <span className="text-[10px] font-semibold text-[#ffc2be] hidden sm:inline">HP</span>
+              <div className="w-12 sm:w-14 h-2 rounded-full bg-black/55 border border-white/10 overflow-hidden">
+                <div
+                  className="h-full transition-all duration-200"
+                  style={{
+                    width: `${playerHp}%`,
+                    backgroundColor: playerHp < 30 ? '#ef4444' : '#e05a5a',
+                  }}
+                />
+              </div>
+              <span className="text-[10px] font-mono-num font-semibold text-[#f8ecd9]">
+                {playerHp}%
+              </span>
+            </div>
+
+            {(playerNeeds.hunger < 30 || playerNeeds.hydration < 30) && (
+              <span className="hidden md:inline text-[10px] font-semibold text-[#ffbf7f] animate-pulse">
+                Tiffin Shop!
+              </span>
+            )}
+          </div>
+        )}
         </div>
 
         {/* Top-Right Compact Utility Icon Stack (2 neat rows so 390px mobile never overflows) */}
@@ -504,6 +631,33 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         ) : null}
 
+        {jailStatus?.isJailed && (
+          <div
+            data-testid="jail-status-banner"
+            className="inline-flex flex-wrap items-center gap-2.5 px-3.5 py-2 rounded-lg border border-[#ff6b6b]/70 text-xs shadow-lg shadow-black/60 pointer-events-auto"
+            style={{ backgroundColor: 'rgba(34, 14, 18, 0.94)' }}
+          >
+            <span className="h-2 w-2 rounded-full bg-[#ff5555] animate-pulse shrink-0" />
+            <span className="font-semibold text-[#ffe3e3]">
+              Jailed in B-2 Police Lockup ·{' '}
+              <span className="font-mono-num text-[#ffd166]">
+                {Math.ceil(jailStatus.remainingSeconds)}s
+              </span>{' '}
+              remaining ({jailStatus.reason})
+            </span>
+            {onServeJailSentence && (
+              <button
+                type="button"
+                data-testid="serve-jail-fast-btn"
+                onClick={onServeJailSentence}
+                className="px-2.5 py-1 rounded bg-[#e3b145] hover:bg-[#f0c25c] text-[#170f09] font-bold text-[11px] cursor-pointer"
+              >
+                Serve Sentence (+2h)
+              </button>
+            )}
+          </div>
+        )}
+
         {shopNightStatus?.closedForNight && (
           <div
             data-testid="go-home-sleep-banner"
@@ -774,6 +928,8 @@ export const GameHud: React.FC<GameHudProps> = ({
         onVirtualMove={onVirtualMove}
         onTouchLookDelta={onTouchLookDelta}
         onTriggerAction={onTriggerAction}
+        onJump={onJump}
+        onPunch={onPunch}
       />
 
       {/* Active 3D Construction Mode Floating Control Bar */}
@@ -876,6 +1032,20 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
+      {/* Interactive Bottom-Left Whole-City Minimap with Set & Remove Waypoint */}
+      {!buildPreview?.active && playerNav && onSetWaypoint && onClearWaypoint && (
+        <Minimap
+          playerX={playerNav.x}
+          playerZ={playerNav.z}
+          playerYaw={playerNav.yaw}
+          unlockedDistrictIds={unlockedDistrictIds ?? ['central_market']}
+          waypoint={waypoint}
+          onSetWaypoint={onSetWaypoint}
+          onClearWaypoint={onClearWaypoint}
+          isTouchControlsActive={isTouchControlsActive}
+        />
+      )}
+
       {/* Subtle Single-Line Bottom Control Hint with measured bottom scrim (Desktop) */}
       {!isTouchControlsActive && (
         <div
@@ -887,8 +1057,8 @@ export const GameHud: React.FC<GameHudProps> = ({
         >
           <p className="text-xs text-[#f2e2ca] tracking-wide hud-text-shadow whitespace-nowrap">
             {pointerLocked
-              ? '360° Look Locked (Esc Unlock · P Pause) · WASD Move · E / Click Interact · H Guide · B Finance · T Staff · C Build · N City'
-              : 'Move Mouse: 360° Look (Click View to Lock) · WASD Move · E / Click Interact · H Guide · B Finance · T Staff · C Build · N City'}
+              ? '360° Look Locked (Esc) · WASD Move · Space Jump · F/Click Punch · E Interact · H Guide · B Finance · N City'
+              : 'Move Mouse: 360° Look · WASD Move · Space Jump · F/J Punch · E Interact · H Guide · B Finance · N City'}
           </p>
         </div>
       )}

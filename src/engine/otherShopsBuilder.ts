@@ -17,6 +17,7 @@ import {
   type RealAssetLibrary,
 } from './assetLoader';
 import { mergeStaticMeshesWithVertexColors } from './meshBatcher';
+import type { AabbCollider } from '../core/playerController';
 import type { ColliderBox } from './shopBuilder';
 import type { ProceduralTextureSet } from './textures';
 
@@ -25,7 +26,13 @@ import {
   tryInstantiateCoimbatoreHuman,
   type CoimbatoreRigInstance,
 } from './coimbatoreHumanRig';
-import { mountCoimbatorePropGlb } from './shopInteriorPropsBuilder';
+import {
+  addIlluminatedChiller,
+  addShopDiningSet,
+  addShopProductRack,
+  mountCoimbatorePropGlb,
+  type PropTrackers,
+} from './shopInteriorPropsBuilder';
 
 interface OwnerVisual {
   shopDef: OtherShopDefinition;
@@ -33,6 +40,8 @@ interface OwnerVisual {
   shopGroup: THREE.Group;
   interiorGroup: THREE.Group;
   hingedDoorPivot: THREE.Group | null;
+  shutterCurtain: THREE.Group;
+  doorwayCollider: AabbCollider;
   roofMesh: THREE.Mesh;
   fanPivot: THREE.Group;
   bulbMats: THREE.MeshStandardMaterial[];
@@ -194,7 +203,8 @@ export class OtherShopsVisuals {
     hd: number,
     h: number,
     shutterColor: number,
-  ): void {
+    shopId: OtherShopId,
+  ): THREE.Group {
     const shutterW = doorHalf * 2 + 0.16;
     const zShutter = hd - 0.12;
     const shutterMat = this.tm(new THREE.MeshStandardMaterial({ color: shutterColor, roughness: 0.44, metalness: 0.52 }));
@@ -205,21 +215,39 @@ export class OtherShopsVisuals {
     const lip = new THREE.Mesh(this.tg(new THREE.BoxGeometry(shutterW + 0.08, 0.05, 0.08)), this.sharedBrassMat);
     lip.position.set(0, h - 0.78, zShutter + 0.02);
 
-    // Rolled up slatted curtain bundle tucked cleanly at top of open bay
-    for (let i = 0; i < 4; i++) {
-      const slat = new THREE.Mesh(this.tg(new THREE.BoxGeometry(shutterW - 0.08, 0.045, 0.07)), slatMat);
-      slat.position.set(0, h - 0.84 - i * 0.07, zShutter + 0.01);
-      parent.add(slat);
-    }
-    const bottomLock = new THREE.Mesh(this.tg(new THREE.BoxGeometry(shutterW - 0.06, 0.08, 0.08)), this.sharedBrassMat);
-    bottomLock.position.set(0, h - 1.12, zShutter + 0.02);
-
     const railGeo = this.tg(new THREE.BoxGeometry(0.07, h - 0.85, 0.1));
     for (const sx of [-doorHalf + 0.02, doorHalf - 0.02]) {
       const rail = new THREE.Mesh(railGeo, slatMat);
       rail.position.set(sx, (h - 0.85) * 0.5, zShutter + 0.02);
       parent.add(rail);
     }
+
+    // Animated full-height corrugated shutter curtain (pivoted at top header y = h - 0.82)
+    const curtainH = h - 0.84;
+    const curtainGroup = new THREE.Group();
+    curtainGroup.userData.noMerge = true;
+    curtainGroup.position.set(0, h - 0.82, zShutter + 0.01);
+    const panel = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(shutterW - 0.08, curtainH, 0.05)),
+      shutterMat,
+    );
+    panel.position.y = -curtainH * 0.5;
+    panel.userData.interactKey = `other_shop:${shopId}`;
+    panel.userData.otherShopId = shopId;
+    this.interactProxies.push(panel);
+
+    const ribGeo = this.tg(new THREE.BoxGeometry(shutterW - 0.1, 0.035, 0.07));
+    for (let r = 1; r <= 7; r++) {
+      const rib = new THREE.Mesh(ribGeo, slatMat);
+      rib.position.y = -(r / 8) * curtainH;
+      curtainGroup.add(rib);
+    }
+    const bottomLock = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(shutterW - 0.06, 0.08, 0.085)),
+      this.sharedBrassMat,
+    );
+    bottomLock.position.y = -curtainH + 0.04;
+    curtainGroup.add(panel, bottomLock);
 
     // Marigold entrance Poo Mala draped cleanly over open bay
     const goldMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xf49d1a, roughness: 0.72 }));
@@ -230,10 +258,11 @@ export class OtherShopsVisuals {
       const mx = -doorHalf + 0.14 + t * (doorHalf * 2 - 0.28);
       const sag = Math.sin(t * Math.PI) * 0.18;
       const bead = new THREE.Mesh(puffGeo, i % 3 === 0 ? orangeMat : goldMat);
-      bead.position.set(mx, h - 1.2 - sag, zShutter + 0.12);
+      bead.position.set(mx, h - 1.08 - sag, zShutter + 0.12);
       parent.add(bead);
     }
-    parent.add(hood, lip, bottomLock);
+    parent.add(hood, lip, curtainGroup);
+    return curtainGroup;
   }
 
   private buildCeilingFanAndPendants(
@@ -422,7 +451,14 @@ export class OtherShopsVisuals {
       shop_tiffin: 0x5c3721,
       shop_depot: 0x294861,
     };
-    this.buildRolledUpShutterAndToran(shopGroup, doorHalf, hd, h, shutterColors[def.id] ?? 0x214a42);
+    const shutterCurtain = this.buildRolledUpShutterAndToran(
+      shopGroup,
+      doorHalf,
+      hd,
+      h,
+      shutterColors[def.id] ?? 0x214a42,
+      def.id,
+    );
 
     // Hinged Wooden & Glass Entrance Door held welcomingly open along left jamb
     const hingedDoorPivot = new THREE.Group();
@@ -517,35 +553,56 @@ export class OtherShopsVisuals {
       }
     };
 
+    const propCtx: PropTrackers = {
+      tg: (geom) => this.tg(geom),
+      tm: (mat) => this.tm(mat),
+      glassMat,
+      woodMat,
+      brassMat,
+      counterTopMat: this.sharedCounterTopMat,
+    };
+
     if (def.id === 'shop_kirana') {
       mountInterior('checkout-lane-02.glb', { targetMaxDim: 2.45, stripFloorSlab: true }, [0, 0.025, -0.25], 0);
       mountInterior('aisle-03-gondola.glb', { targetMaxDim: 2.65, stripFloorSlab: true }, [-1.55, 0.025, -2.75], 0, [1.22, 0.58]);
-      mountInterior('pantry-dry-goods.glb', { targetMaxDim: 2.25 }, [1.85, 0.025, -2.75], 0, [1.05, 0.68]);
-      mountInterior('dairy-beverages.glb', { targetMaxDim: 2.05, stripFloorSlab: true }, [-2.45, 0.025, 1.35], Math.PI / 2, [0.95, 0.78]);
+      addShopProductRack(propCtx, interiorGroup, 1.85, -2.85, 0, 'kirana');
+      pushShopLocalCollider(1.85, -2.85, 0, 0.9, 0.28);
+      addShopProductRack(propCtx, interiorGroup, -2.65, 1.35, Math.PI / 2, 'kirana');
+      pushShopLocalCollider(-2.65, 1.35, Math.PI / 2, 0.9, 0.28);
       mountInterior('fresh-produce-stand.glb', { targetMaxDim: 2.35, stripFloorSlab: true }, [2.4, 0.025, 1.35], -Math.PI / 2, [1.12, 0.72]);
     } else if (def.id === 'shop_dairy') {
       mountInterior('sweet-pastry-case.glb', { targetMaxDim: 2.45 }, [0, 0.025, -0.22], 0);
       mountInterior('fresh-bread-stand.glb', { targetMaxDim: 2.45 }, [-1.7, 0.025, -2.95], 0, [1.15, 0.46]);
       mountInterior('bakery-rack.glb', { targetMaxDim: 2.25 }, [1.8, 0.025, -2.75], 0, [0.75, 0.55]);
-      mountInterior('dairy-beverages.glb', { targetMaxDim: 2.05, stripFloorSlab: true }, [-2.45, 0.025, 1.35], Math.PI / 2, [0.95, 0.78]);
-      mountInterior('bakery-snacks.glb', { targetMaxDim: 2.0 }, [2.45, 0.025, 1.35], -Math.PI / 2, [0.92, 0.62]);
+      addIlluminatedChiller(propCtx, interiorGroup, -2.65, 1.35, Math.PI / 2, 'dairy');
+      pushShopLocalCollider(-2.65, 1.35, Math.PI / 2, 0.65, 0.35);
+      addShopProductRack(propCtx, interiorGroup, 2.65, 1.35, -Math.PI / 2, 'bakery');
+      pushShopLocalCollider(2.65, 1.35, -Math.PI / 2, 0.9, 0.28);
     } else if (def.id === 'shop_rival') {
       mountInterior('sweet-shop-cabinet.glb', { targetMaxDim: 2.75 }, [0, 0.025, -0.32], 0);
       mountInterior('bakery-rack.glb', { targetMaxDim: 2.2 }, [-2.15, 0.025, -2.65], 0, [0.74, 0.52]);
       mountInterior('fresh-bread-stand.glb', { targetMaxDim: 2.45 }, [1.9, 0.025, -2.7], 0, [1.15, 0.46]);
-      mountInterior('bakery-snacks.glb', { targetMaxDim: 2.05 }, [-2.8, 0.025, 1.2], Math.PI / 2, [0.95, 0.64]);
-      mountInterior('dairy-beverages.glb', { targetMaxDim: 2.05, stripFloorSlab: true }, [2.75, 0.025, 1.2], -Math.PI / 2, [0.95, 0.78]);
+      addShopProductRack(propCtx, interiorGroup, -2.85, 1.2, Math.PI / 2, 'bakery');
+      pushShopLocalCollider(-2.85, 1.2, Math.PI / 2, 0.9, 0.28);
+      addIlluminatedChiller(propCtx, interiorGroup, 2.85, 1.2, -Math.PI / 2, 'dairy');
+      pushShopLocalCollider(2.85, 1.2, -Math.PI / 2, 0.65, 0.35);
     } else if (def.id === 'shop_tiffin') {
       mountInterior('sweet-pastry-case.glb', { targetMaxDim: 2.45 }, [0, 0.025, -0.32], 0);
       mountInterior('sweet-shop-cabinet.glb', { targetMaxDim: 2.7 }, [-1.85, 0.025, -2.65], 0, [1.28, 0.52]);
       mountInterior('fresh-bread-stand.glb', { targetMaxDim: 2.35 }, [2.0, 0.025, -2.7], 0, [1.1, 0.45]);
-      mountInterior('bakery-snacks.glb', { targetMaxDim: 2.0 }, [-2.75, 0.025, 1.2], Math.PI / 2, [0.92, 0.62]);
-      mountInterior('dairy-beverages.glb', { targetMaxDim: 2.05, stripFloorSlab: true }, [2.7, 0.025, 1.2], -Math.PI / 2, [0.95, 0.78]);
+      addShopProductRack(propCtx, interiorGroup, -2.85, 1.2, Math.PI / 2, 'tiffin');
+      pushShopLocalCollider(-2.85, 1.2, Math.PI / 2, 0.9, 0.28);
+      addIlluminatedChiller(propCtx, interiorGroup, 2.85, 1.2, -Math.PI / 2, 'dairy');
+      pushShopLocalCollider(2.85, 1.2, -Math.PI / 2, 0.65, 0.35);
+      addShopDiningSet(propCtx, interiorGroup, -2.15, 2.3, true);
+      pushShopLocalCollider(-2.15, 2.3, 0, 0.68, 0.42);
     } else if (def.id === 'shop_depot') {
       mountInterior('checkout-lane-02.glb', { targetMaxDim: 2.65, stripFloorSlab: true }, [0, 0.025, -0.25], 0);
       mountInterior('aisle-03-gondola.glb', { targetMaxDim: 2.75, stripFloorSlab: true }, [-2.1, 0.025, -2.75], 0, [1.28, 0.62]);
-      mountInterior('pantry-dry-goods.glb', { targetMaxDim: 2.35 }, [2.05, 0.025, -2.7], 0, [1.1, 0.72]);
-      mountInterior('dairy-beverages.glb', { targetMaxDim: 2.2, stripFloorSlab: true }, [-3.1, 0.025, 1.25], Math.PI / 2, [1.02, 0.82]);
+      addShopProductRack(propCtx, interiorGroup, 2.05, -2.85, 0, 'wholesale');
+      pushShopLocalCollider(2.05, -2.85, 0, 0.9, 0.28);
+      addShopProductRack(propCtx, interiorGroup, -3.2, 1.25, Math.PI / 2, 'wholesale');
+      pushShopLocalCollider(-3.2, 1.25, Math.PI / 2, 0.9, 0.28);
       mountInterior('fresh-produce-stand.glb', { targetMaxDim: 2.45, stripFloorSlab: true }, [3.05, 0.025, 1.25], -Math.PI / 2, [1.18, 0.76]);
     }
 
@@ -656,6 +713,13 @@ export class OtherShopsVisuals {
       shopGroup,
       interiorGroup,
       hingedDoorPivot,
+      shutterCurtain,
+      doorwayCollider: {
+        minX: def.centerX - 1.85,
+        maxX: def.centerX + 1.85,
+        minZ: fz - 0.25,
+        maxZ: fz + 0.25,
+      },
       roofMesh: roof,
       fanPivot,
       bulbMats,
@@ -668,6 +732,14 @@ export class OtherShopsVisuals {
       nameSprite: sprite,
     };
     this.owners.set(def.id, ownerVis);
+  }
+
+  public appendClosedDoorColliders(out: AabbCollider[]): void {
+    for (const vis of this.owners.values()) {
+      if (vis.shutterCurtain.scale.y > 0.35) {
+        out.push(vis.doorwayCollider);
+      }
+    }
   }
 
   private static readonly FALLBACK_QUALITY = resolveQualityProfile('balanced', { isSoftwareGl: false });
@@ -685,6 +757,8 @@ export class OtherShopsVisuals {
     // 1. Update Shop visibility, proximity interior streaming, doors & Owner animations
     for (const [shopId, vis] of this.owners.entries()) {
       const st = sys.getShopState(shopId);
+      const isShopOpen = st?.isOpen ?? true;
+      const openProgress = st?.openProgress ?? 1;
       const shopRange = Math.max(120, qualityProfile.viewDistance + 12);
       const nearView = isInProximityRange(
         playerX,
@@ -694,12 +768,15 @@ export class OtherShopsVisuals {
         shopRange,
       );
       vis.shopGroup.visible = nearView;
-      vis.root.visible = nearView;
+      vis.root.visible = nearView && isShopOpen;
       if (!nearView) {
         vis.ringMesh.visible = false;
         vis.nameSprite.visible = false;
         continue;
       }
+
+      // Real-time animated rolling shutter (0.09 tucked at top when open -> 1.0 full height when closed)
+      vis.shutterCurtain.scale.y = 1.0 - openProgress * 0.91;
 
       const interiorRange = Math.max(36, qualityProfile.interiorStreamDistance);
       const nearInterior = isInProximityRange(
@@ -715,29 +792,38 @@ export class OtherShopsVisuals {
       vis.articulatedChar.castShadow(qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato');
 
       if (nearInterior) {
-        vis.fanPivot.rotation.y += dt * 4.2;
-        const warmPulse = 1.65 + Math.sin(tSec * 2.1 + vis.shopDef.centerX) * 0.14;
+        if (isShopOpen) {
+          vis.fanPivot.rotation.y += dt * 4.2;
+        }
+        const warmPulse = isShopOpen
+          ? 1.65 + Math.sin(tSec * 2.1 + vis.shopDef.centerX) * 0.14
+          : 0.04;
         for (const bm of vis.bulbMats) {
           bm.emissiveIntensity = warmPulse;
         }
       }
 
       if (vis.hingedDoorPivot) {
-        const doorTargetYaw = isInProximityRange(
-          playerX,
-          playerZ,
-          vis.shopDef.centerX,
-          vis.shopDef.centerZ,
-          6.0,
-        )
-          ? -Math.PI * 0.56
-          : -Math.PI * 0.44;
-        vis.hingedDoorPivot.rotation.y += (doorTargetYaw - vis.hingedDoorPivot.rotation.y) * 0.1;
+        const doorTargetYaw = !isShopOpen
+          ? 0
+          : isInProximityRange(playerX, playerZ, vis.shopDef.centerX, vis.shopDef.centerZ, 6.0)
+            ? -Math.PI * 0.56
+            : -Math.PI * 0.44;
+        vis.hingedDoorPivot.rotation.y += (doorTargetYaw - vis.hingedDoorPivot.rotation.y) * 0.12;
       }
 
+      const ownerX = st?.ownerCurrentX ?? vis.shopDef.ownerX;
+      const ownerZ = st?.ownerCurrentZ ?? vis.shopDef.ownerZ;
+      vis.root.position.set(ownerX, vis.baseY + 0.02, ownerZ);
+
       const isFocused = focusedShopId === shopId;
-      vis.ringMesh.visible = isFocused;
-      (vis.ringMesh.material as THREE.MeshBasicMaterial).opacity = isFocused ? 0.75 : 0;
+      vis.ringMesh.visible = isFocused && isShopOpen;
+      (vis.ringMesh.material as THREE.MeshBasicMaterial).opacity = isFocused && isShopOpen ? 0.75 : 0;
+
+      if (!isShopOpen) {
+        vis.nameSprite.visible = false;
+        continue;
+      }
 
       if (!vis.coimbatoreChar && nearInterior) {
         const kovai = tryInstantiateCoimbatoreHuman(
@@ -758,25 +844,30 @@ export class OtherShopsVisuals {
       }
       vis.articulatedChar.root.visible = !useKovai;
 
-      // Owner turns politely toward nearby player or visitor
-      const distPlayer = Math.hypot(playerX - vis.shopDef.ownerX, playerZ - vis.shopDef.ownerZ);
+      // Owner walks inside front/side aisles & turns via shortest-angle wrap toward nearby player or doorway
+      const distPlayer = Math.hypot(playerX - ownerX, playerZ - ownerZ);
       vis.nameSprite.visible = distPlayer < 7.2 || isFocused;
-      let targetYaw = vis.shopDef.facingYaw;
-      if (distPlayer < 4.5) {
-        targetYaw = Math.atan2(playerX - vis.shopDef.ownerX, playerZ - vis.shopDef.ownerZ);
+      const isMoving = st?.ownerIsMoving ?? false;
+      let targetYaw = st?.ownerYaw ?? vis.shopDef.facingYaw;
+      if (distPlayer < 4.8 && (!isMoving || isFocused)) {
+        targetYaw = Math.atan2(playerX - ownerX, playerZ - ownerZ);
       }
-      vis.root.rotation.y += (targetYaw - vis.root.rotation.y) * 0.08;
+      const yawDiff = Math.atan2(
+        Math.sin(targetYaw - vis.root.rotation.y),
+        Math.cos(targetYaw - vis.root.rotation.y),
+      );
+      vis.root.rotation.y += yawDiff * Math.min(1, 0.14);
 
       if (useKovai && vis.coimbatoreChar) {
-        vis.coimbatoreChar.play(distPlayer < 4.5 ? 'Wave' : 'Idle', 0.28);
+        vis.coimbatoreChar.play(isMoving ? 'Walk' : distPlayer < 4.5 ? 'Wave' : 'Idle', 0.24);
         vis.coimbatoreChar.update(dt);
       } else {
         animateArticulatedHuman(vis.articulatedChar, {
-          isMoving: false,
-          walkCycle: 0,
+          isMoving,
+          walkCycle: st?.ownerWalkCycle ?? 0,
           tSec,
           workingAction: st?.ownerAction ?? 'idle',
-          talking: distPlayer < 4.5,
+          talking: distPlayer < 4.5 && !isMoving,
           seed: vis.shopDef.centerX,
         });
       }

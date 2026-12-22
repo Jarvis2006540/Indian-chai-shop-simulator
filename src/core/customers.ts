@@ -654,6 +654,19 @@ export class CustomerAISystem {
     return this.agents.map((a) => this.toSnapshot(a));
   }
 
+  public setCustomerPosition(customerId: string, x: number, z: number): void {
+    const found = this.agents.find((a) => a.id === customerId);
+    if (
+      found &&
+      (found.state === 'WalkingToSeat' ||
+        found.state === 'LeavingHappy' ||
+        found.state === 'LeavingAngry')
+    ) {
+      found.x = x;
+      found.z = z;
+    }
+  }
+
   public getStats(): { servedToday: number; lostToday: number; activeCount: number; queuedCount: number } {
     return {
       servedToday: this.totalServedToday,

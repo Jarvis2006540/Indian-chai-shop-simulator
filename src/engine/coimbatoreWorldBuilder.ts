@@ -779,18 +779,18 @@ export class CoimbatoreWorldLayer {
         mountStallInterior('sweet-pastry-case.glb', { targetMaxDim: 2.1 }, [-1.35, 0.02, 0.55], 0, [1.0, 0.52]);
         mountStallInterior('fresh-bread-stand.glb', { targetMaxDim: 2.05 }, [-1.65, 0.02, -1.85], 0, [0.98, 0.42]);
         mountStallInterior('bakery-rack.glb', { targetMaxDim: 1.95 }, [1.75, 0.02, -1.65], 0, [0.65, 0.48]);
-        mountStallInterior('bakery-snacks.glb', { targetMaxDim: 1.45 }, [1.55, 0.02, 0.75], -0.2, [0.7, 0.5]);
+        mountStallInterior('bakery-rack.glb', { targetMaxDim: 1.85 }, [1.65, 0.02, 0.85], -Math.PI / 2, [0.62, 0.46]);
       } else if (spec.name === 'SriMuruganProvisions') {
         mountStallInterior('aisle-03-gondola.glb', { targetMaxDim: 2.35, stripFloorSlab: true }, [0.25, 0.02, -1.8], 0, [1.12, 0.55]);
-        mountStallInterior('pantry-dry-goods.glb', { targetMaxDim: 1.9 }, [-2.1, 0.02, 0.65], Math.PI / 2, [0.92, 0.62]);
-        mountStallInterior('dairy-beverages.glb', { targetMaxDim: 1.85, stripFloorSlab: true }, [2.1, 0.02, 0.9], -Math.PI / 2, [0.9, 0.7]);
+        mountStallInterior('aisle-03-gondola.glb', { targetMaxDim: 2.1, stripFloorSlab: true }, [-2.1, 0.02, 0.75], Math.PI / 2, [1.0, 0.5]);
+        mountStallInterior('fresh-produce-stand.glb', { targetMaxDim: 2.15, stripFloorSlab: true }, [2.1, 0.02, 0.9], -Math.PI / 2, [1.04, 0.68]);
       } else if (spec.name === 'KovaiPazhamudirFruits') {
         mountStallInterior('fresh-produce-stand.glb', { targetMaxDim: 2.45, stripFloorSlab: true }, [-1.45, 0.02, 1.05], 0, [1.18, 0.75]);
-        mountStallInterior('dairy-beverages.glb', { targetMaxDim: 1.85, stripFloorSlab: true }, [1.85, 0.02, 1.1], -Math.PI / 2, [0.9, 0.7]);
+        mountStallInterior('fresh-produce-stand.glb', { targetMaxDim: 2.2, stripFloorSlab: true }, [1.85, 0.02, 1.1], -Math.PI / 2, [1.05, 0.68]);
       } else if (spec.name === 'YadavDhabaStall') {
         mountStallInterior('sweet-shop-cabinet.glb', { targetMaxDim: 2.4 }, [-2.15, 0.02, -0.85], Math.PI / 2, [1.15, 0.48]);
-        mountStallInterior('bakery-snacks.glb', { targetMaxDim: 1.55 }, [1.65, 0.02, -0.85], 0, [0.75, 0.52]);
-        mountStallInterior('dairy-beverages.glb', { targetMaxDim: 1.85, stripFloorSlab: true }, [2.65, 0.02, 0.85], -Math.PI / 2, [0.9, 0.7]);
+        mountStallInterior('fresh-bread-stand.glb', { targetMaxDim: 2.0 }, [1.65, 0.02, -0.95], 0, [0.95, 0.44]);
+        mountStallInterior('sweet-pastry-case.glb', { targetMaxDim: 2.05 }, [2.45, 0.02, 0.85], -Math.PI / 2, [0.98, 0.5]);
       }
       this.rebuildColliders();
     }

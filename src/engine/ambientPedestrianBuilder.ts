@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { AmbientPedestrianSnapshot } from '../core/ambientPedestrians';
 import { sampleCityGroundElevation } from '../core/cityMapLayout';
+import type { CombatantNpcState, NpcAnimAction } from '../core/policeAndMedical';
 import { resolveQualityProfile, type QualityProfile } from '../core/qualitySettings';
 import {
   animateArticulatedHuman,
@@ -49,6 +50,7 @@ export class AmbientPedestrianVisuals {
   private readonly shadowMat: THREE.MeshBasicMaterial;
   private readonly proxyGeo: THREE.CylinderGeometry;
   private readonly proxyMat: THREE.MeshBasicMaterial;
+  public readonly interactProxies: THREE.Mesh[] = [];
 
   constructor(
     parent: THREE.Group,
@@ -78,9 +80,11 @@ export class AmbientPedestrianVisuals {
     playerX: number,
     playerZ: number,
     qualityProfile: QualityProfile = AmbientPedestrianVisuals.FALLBACK_QUALITY,
+    getCombatState?: (id: string) => CombatantNpcState | undefined,
   ): void {
     const activeIds = this.activeIdsScratch;
     activeIds.clear();
+    this.interactProxies.length = 0;
     const dt = this.lastSyncTSec < 0 ? 0.016 : Math.min(0.05, Math.max(0, tSec - this.lastSyncTSec));
     this.lastSyncTSec = tSec;
 
@@ -105,7 +109,11 @@ export class AmbientPedestrianVisuals {
         this.parent.add(visual.root);
       }
 
-      this.updateVisual(visual, p, tSec, dt, qualityProfile, playerX, playerZ);
+      const combat = getCombatState?.(p.id);
+      this.updateVisual(visual, p, tSec, dt, qualityProfile, playerX, playerZ, combat);
+      if (p.lodLevel === 0 && visual.root.visible && visual.proxyMesh.visible) {
+        this.interactProxies.push(visual.proxyMesh);
+      }
     }
 
     for (const [id, visual] of this.visuals.entries()) {
@@ -163,7 +171,14 @@ export class AmbientPedestrianVisuals {
     qualityProfile: QualityProfile,
     _playerX: number,
     _playerZ: number,
+    combat?: CombatantNpcState,
   ): void {
+    if (combat?.state === 'loaded_in_ambulance') {
+      visual.root.visible = false;
+      return;
+    }
+    visual.root.visible = true;
+
     if (!visual.coimbatoreChar && p.lodLevel <= 1) {
       const kovai = tryInstantiateCoimbatoreHuman(visual.coimbatoreUrl, {
         targetHeight: 1.68,
@@ -188,25 +203,39 @@ export class AmbientPedestrianVisuals {
       qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato' && p.lodLevel === 0,
     );
 
-    const groundY = sampleCityGroundElevation(p.x, p.z);
-    visual.root.position.set(p.x, groundY, p.z);
-    visual.root.rotation.y = p.yaw;
+    const vx = combat ? combat.x : p.x;
+    const vz = combat ? combat.z : p.z;
+    const vyaw = combat ? combat.yaw : p.yaw;
+    const groundY = sampleCityGroundElevation(vx, vz);
+    visual.root.position.set(vx, groundY, vz);
+    visual.root.rotation.y = vyaw;
 
-    const isMoving = p.speed > 0.08;
-    const isWaiting = p.state === 'waiting';
-    const isIdle = p.state === 'idle';
+    const isMoving = combat ? combat.speed > 0.08 : p.speed > 0.08;
+    const isWaiting = !combat && p.state === 'waiting';
+    const isIdle = !combat && p.state === 'idle';
+    const animAction: NpcAnimAction | undefined = combat
+      ? combat.anim
+      : p.state === 'fleeing'
+        ? 'run'
+        : undefined;
 
     if (useKovai && visual.coimbatoreChar) {
-      visual.coimbatoreChar.play(isMoving ? 'Walk' : isIdle ? 'Talk' : 'Idle', 0.26);
-      visual.coimbatoreChar.update(dt);
+      const isFast = animAction === 'run';
+      visual.coimbatoreChar.play(
+        isMoving ? 'Walk' : isIdle ? 'Talk' : 'Idle',
+        0.22,
+        isFast ? 1.6 : 1.0,
+      );
+      visual.coimbatoreChar.update(dt, animAction, tSec, p.seed);
     } else {
       animateArticulatedHuman(visual.articulatedChar, {
         isMoving,
-        walkCycle: p.walkCycle,
+        walkCycle: combat ? combat.walkCycle : p.walkCycle,
         tSec,
         impatient: isWaiting,
         workingAction: 'idle',
         talking: isIdle,
+        animAction,
         seed: p.seed,
       });
     }
@@ -214,7 +243,7 @@ export class AmbientPedestrianVisuals {
     const lodScale = p.lodLevel === 0 ? 1 : p.lodLevel === 1 ? 0.8 : 0.55;
     visual.shadowMesh.scale.setScalar(lodScale);
     visual.shadowMesh.visible = p.lodLevel < 2;
-    visual.proxyMesh.visible = p.lodLevel === 0;
+    visual.proxyMesh.visible = p.lodLevel === 0 && combat?.state !== 'injured';
   }
 
   private disposeVisual(visual: AmbientPedestrianVisual): void {

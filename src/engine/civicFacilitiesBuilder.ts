@@ -1,0 +1,846 @@
+import * as THREE from 'three';
+import {
+  getPoliceCellGateCollider,
+  INDIAN_HOSPITALS,
+  INDIAN_POLICE_STATION,
+  type IndianHospitalSpec,
+} from '../core/civicFacilities';
+import { sampleCityGroundElevation } from '../core/cityMapLayout';
+import type { AabbCollider } from '../core/playerController';
+import type { ResolvedQualityTier } from '../core/qualitySettings';
+import type { ProceduralTextureSet } from './textures';
+
+interface FacilityDoorHandle {
+  key: string;
+  title: string;
+  leftPivot: THREE.Group;
+  rightPivot: THREE.Group;
+  isOpen: boolean;
+  angle: number;
+  collider: AabbCollider;
+  centerX: number;
+  centerZ: number;
+}
+
+export class CivicFacilitiesVisuals {
+  public readonly group = new THREE.Group();
+  public readonly interactProxies: THREE.Mesh[] = [];
+  public readonly doors = new Map<string, FacilityDoorHandle>();
+
+  private readonly disposableGeos: THREE.BufferGeometry[] = [];
+  private readonly disposableMats: THREE.Material[] = [];
+  private readonly disposableTexs: THREE.Texture[] = [];
+  private readonly isLowPower: boolean;
+
+  private readonly fans: THREE.Group[] = [];
+  private readonly flagMesh: THREE.Mesh | null = null;
+  private readonly policeRedLight: THREE.MeshStandardMaterial;
+  private readonly policeBlueLight: THREE.MeshStandardMaterial;
+  private readonly cellGateGroup: THREE.Group;
+  private cellGateOpenProgress = 1;
+  private readonly cellGateCollider: AabbCollider;
+  private readonly interiorGroups: { group: THREE.Group; x: number; z: number }[] = [];
+
+  constructor(parent: THREE.Group, textures: ProceduralTextureSet, isLowPower = false) {
+    this.isLowPower = isLowPower;
+    this.group.name = 'IndianPoliceAndHospitalsLayer';
+    parent.add(this.group);
+
+    this.policeRedLight = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xff2828,
+        emissive: 0xff1e1e,
+        emissiveIntensity: 1.4,
+        roughness: 0.25,
+      }),
+    );
+    this.policeBlueLight = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0x2478ff,
+        emissive: 0x1a68ff,
+        emissiveIntensity: 1.4,
+        roughness: 0.25,
+      }),
+    );
+
+    const { cellGate, flag } = this.buildPoliceStation(textures);
+    this.cellGateGroup = cellGate;
+    this.flagMesh = flag;
+    this.cellGateCollider = getPoliceCellGateCollider();
+
+    for (const hosp of INDIAN_HOSPITALS) {
+      this.buildHospital(hosp, textures);
+    }
+  }
+
+  private tg<T extends THREE.BufferGeometry>(g: T): T {
+    this.disposableGeos.push(g);
+    return g;
+  }
+
+  private tm<T extends THREE.Material>(m: T): T {
+    this.disposableMats.push(m);
+    return m;
+  }
+
+  private paintBoard(
+    title: string,
+    tamil: string,
+    subtitle: string,
+    bgHex: string,
+    borderHex: string,
+    titleHex: string,
+    subHex: string,
+  ): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 768;
+    c.height = 176;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, 768, 176);
+    ctx.strokeStyle = borderHex;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(6, 6, 756, 164);
+
+    ctx.fillStyle = subHex;
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(tamil, 384, 42);
+
+    ctx.fillStyle = titleHex;
+    ctx.font = 'bold 34px Georgia, serif';
+    ctx.fillText(title, 384, 96);
+
+    ctx.fillStyle = '#e5ece8';
+    ctx.font = '600 20px sans-serif';
+    ctx.fillText(subtitle, 384, 140);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    this.disposableTexs.push(tex);
+    return tex;
+  }
+
+  private addCeilingFan(parent: THREE.Group, x: number, y: number, z: number): void {
+    const metalMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x2c3338, roughness: 0.5, metalness: 0.5 }));
+    const bladeMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xd8d2c8, roughness: 0.6 }));
+    const piv = new THREE.Group();
+    piv.position.set(x, y, z);
+    const rod = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.02, 0.02, 0.42, 6)), metalMat);
+    rod.position.y = 0.2;
+    const hub = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.14, 0.14, 0.08, 10)), metalMat);
+    piv.add(rod, hub);
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3;
+      const blade = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.65, 0.018, 0.12)), bladeMat);
+      blade.position.set(Math.cos(a) * 0.38, 0, Math.sin(a) * 0.38);
+      blade.rotation.y = -a;
+      piv.add(blade);
+    }
+    parent.add(piv);
+    this.fans.push(piv);
+  }
+
+  private addDoubleDoors(
+    parent: THREE.Group,
+    key: string,
+    title: string,
+    cx: number,
+    cz: number,
+    facingYaw: number,
+    hd: number,
+    doorHalf: number,
+    frameMat: THREE.Material,
+    glassMat: THREE.Material,
+    initiallyOpen = true,
+  ): void {
+    const leftPivot = new THREE.Group();
+    leftPivot.position.set(-doorHalf, 0, hd - 0.12);
+    const rightPivot = new THREE.Group();
+    rightPivot.position.set(doorHalf, 0, hd - 0.12);
+
+    const leafW = doorHalf - 0.04;
+    for (const [piv, sign] of [
+      [leftPivot, 1],
+      [rightPivot, -1],
+    ] as const) {
+      const frame = new THREE.Mesh(this.tg(new THREE.BoxGeometry(leafW, 2.55, 0.07)), frameMat);
+      frame.position.set(sign * leafW * 0.5, 1.32, 0);
+      const pane = new THREE.Mesh(this.tg(new THREE.BoxGeometry(leafW * 0.72, 1.85, 0.09)), glassMat);
+      pane.position.set(sign * leafW * 0.5, 1.42, 0);
+      piv.add(frame, pane);
+      parent.add(piv);
+    }
+
+    const angle = initiallyOpen ? 1.32 : 0;
+    leftPivot.rotation.y = -angle;
+    rightPivot.rotation.y = angle;
+
+    const proxy = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(doorHalf * 2.1, 2.6, 0.9)),
+      this.tm(new THREE.MeshBasicMaterial({ visible: false })),
+    );
+    proxy.position.set(0, 1.3, hd);
+    proxy.userData.interactKey = `civicdoor:${key}`;
+    parent.add(proxy);
+    this.interactProxies.push(proxy);
+
+    const cosY = Math.cos(facingYaw);
+    const sinY = Math.sin(facingYaw);
+    const wx = cx + (hd - 0.12) * sinY;
+    const wz = cz + (hd - 0.12) * cosY;
+    const rCos = Math.abs(cosY);
+    const rSin = Math.abs(sinY);
+    const rw = doorHalf * rCos + 0.25 * rSin;
+    const rd = doorHalf * rSin + 0.25 * rCos;
+
+    this.doors.set(key, {
+      key,
+      title,
+      leftPivot,
+      rightPivot,
+      isOpen: initiallyOpen,
+      angle,
+      collider: { minX: wx - rw, maxX: wx + rw, minZ: wz - rd, maxZ: wz + rd },
+      centerX: wx,
+      centerZ: wz,
+    });
+  }
+
+  private buildPoliceStation(textures: ProceduralTextureSet): {
+    cellGate: THREE.Group;
+    flag: THREE.Mesh;
+  } {
+    const ps = INDIAN_POLICE_STATION;
+    const root = new THREE.Group();
+    const baseY = sampleCityGroundElevation(ps.centerX, ps.centerZ);
+    root.position.set(ps.centerX, baseY, ps.centerZ);
+    root.rotation.y = ps.facingYaw;
+    this.group.add(root);
+
+    const w = ps.width;
+    const d = ps.depth;
+    const hw = w * 0.5;
+    const hd = d * 0.5;
+    const h = 4.35;
+    const doorHalf = 1.6;
+
+    const wallMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xf4ebd9,
+        bumpMap: this.isLowPower ? undefined : textures.plasterBump,
+        bumpScale: 0.015,
+        roughness: 0.88,
+      }),
+    );
+    const khakiBandMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x9b7948, roughness: 0.78 }));
+    const navyTrimMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x1e3568, roughness: 0.65 }));
+    const crimsonTrimMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x9e2a2b, roughness: 0.68 }));
+    const floorMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xdad2c4,
+        map: textures.floorColor,
+        roughness: 0.82,
+      }),
+    );
+    const teakMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0x6e4425, map: textures.teakColor, roughness: 0.68 }),
+    );
+    const steelMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0x454e56, roughness: 0.42, metalness: 0.72 }),
+    );
+    const glassMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xaad0e2,
+        roughness: 0.16,
+        metalness: 0.12,
+        transparent: true,
+        opacity: 0.35,
+        depthWrite: false,
+      }),
+    );
+
+    // Floor, Plinth, Veranda Steps & Roof
+    const floor = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(w - 0.1, d - 0.1)), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0.03;
+    floor.receiveShadow = true;
+
+    const plinth = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(w + 0.5, 0.16, d + 0.5)),
+      this.tm(new THREE.MeshStandardMaterial({ color: 0x5d564e, roughness: 0.9 })),
+    );
+    plinth.position.set(0, -0.05, 0);
+
+    const veranda = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(w + 0.8, 0.12, 1.9)),
+      this.tm(new THREE.MeshStandardMaterial({ color: 0x7b7268, roughness: 0.88 })),
+    );
+    veranda.position.set(0, -0.02, hd + 0.95);
+    veranda.receiveShadow = true;
+
+    const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.5, 0.36, d + 0.5)), wallMat);
+    roof.position.set(0, h + 0.18, 0);
+    roof.castShadow = !this.isLowPower;
+
+    const parapetTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.65, 0.32, d + 0.65)), navyTrimMat);
+    parapetTop.position.set(0, h + 0.5, 0);
+    const parapetCrimson = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.68, 0.14, d + 0.68)), crimsonTrimMat);
+    parapetCrimson.position.set(0, h + 0.72, 0);
+
+    // Perimeter Walls + Front Windows
+    const backWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w, h, 0.26)), wallMat);
+    backWall.position.set(0, h * 0.5, -hd + 0.13);
+    const leftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d)), wallMat);
+    leftWall.position.set(-hw + 0.13, h * 0.5, 0);
+    const rightWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d)), wallMat);
+    rightWall.position.set(hw - 0.13, h * 0.5, 0);
+
+    // Khaki lower dado stripe around exterior walls
+    const backBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.04, 1.1, 0.29)), khakiBandMat);
+    backBand.position.set(0, 0.55, -hd + 0.13);
+    const leftBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.29, 1.1, d + 0.04)), khakiBandMat);
+    leftBand.position.set(-hw + 0.13, 0.55, 0);
+    const rightBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.29, 1.1, d + 0.04)), khakiBandMat);
+    rightBand.position.set(hw - 0.13, 0.55, 0);
+
+    const sideW = hw - doorHalf;
+    for (const side of [-1, 1]) {
+      const cx = side * (doorHalf + sideW * 0.5);
+      const low = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideW, 1.05, 0.26)), khakiBandMat);
+      low.position.set(cx, 0.525, hd - 0.13);
+      const top = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideW, 1.45, 0.26)), wallMat);
+      top.position.set(cx, h - 0.725, hd - 0.13);
+      const glass = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideW - 0.5, 1.85, 0.06)), glassMat);
+      glass.position.set(cx, 1.98, hd - 0.13);
+      // Porch columns
+      const col = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.32, 3.3, 0.32)), wallMat);
+      col.position.set(side * (doorHalf + 0.65), 1.65, hd + 1.48);
+      root.add(low, top, glass, col);
+    }
+    const doorHeader = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf * 2, 1.5, 0.26)), wallMat);
+    doorHeader.position.set(0, h - 0.75, hd - 0.13);
+
+    // Entrance Porch Canopy + Rotating Red & Blue Police Beacons
+    const canopy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(6.2, 0.18, 1.95)), navyTrimMat);
+    canopy.position.set(0, 3.25, hd + 0.85);
+    const beaconRed = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.14, 0.16, 0.24, 10)), this.policeRedLight);
+    beaconRed.position.set(-1.35, 3.45, hd + 1.6);
+    const beaconBlue = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.14, 0.16, 0.24, 10)), this.policeBlueLight);
+    beaconBlue.position.set(1.35, 3.45, hd + 1.6);
+
+    // Bilingual Tamil Nadu Police Station Board
+    const boardTex = this.paintBoard(
+      ps.name,
+      ps.tamilTitle,
+      ps.subtitle,
+      '#1a2c54',
+      '#e3b145',
+      '#ffffff',
+      '#ffd166',
+    );
+    const signMesh = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(8.6, 1.55)),
+      this.tm(new THREE.MeshBasicMaterial({ map: boardTex })),
+    );
+    signMesh.position.set(0, 4.1, hd + 0.24);
+
+    // Indian Tricolor Flag on Courtyard Mast (front-right corner)
+    const pole = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.05, 0.07, 5.2, 8)), steelMat);
+    pole.position.set(hw - 1.1, 2.6, hd + 1.25);
+    const flagCanvas = document.createElement('canvas');
+    flagCanvas.width = 192;
+    flagCanvas.height = 128;
+    const fctx = flagCanvas.getContext('2d')!;
+    fctx.fillStyle = '#ff9933';
+    fctx.fillRect(0, 0, 192, 42);
+    fctx.fillStyle = '#ffffff';
+    fctx.fillRect(0, 42, 192, 44);
+    fctx.fillStyle = '#138808';
+    fctx.fillRect(0, 86, 192, 42);
+    fctx.strokeStyle = '#000080';
+    fctx.lineWidth = 3;
+    fctx.beginPath();
+    fctx.arc(96, 64, 14, 0, Math.PI * 2);
+    fctx.stroke();
+    const flagTex = new THREE.CanvasTexture(flagCanvas);
+    flagTex.colorSpace = THREE.SRGBColorSpace;
+    this.disposableTexs.push(flagTex);
+    const flag = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(1.15, 0.76)),
+      this.tm(new THREE.MeshStandardMaterial({ map: flagTex, side: THREE.DoubleSide, roughness: 0.75 })),
+    );
+    flag.position.set(hw - 0.5, 4.78, hd + 1.25);
+
+    this.addDoubleDoors(
+      root,
+      'police_main',
+      'Police Station Entrance',
+      ps.centerX,
+      ps.centerZ,
+      ps.facingYaw,
+      hd,
+      doorHalf,
+      teakMat,
+      glassMat,
+      true,
+    );
+
+    root.add(
+      floor,
+      plinth,
+      veranda,
+      roof,
+      parapetTop,
+      parapetCrimson,
+      backWall,
+      leftWall,
+      rightWall,
+      backBand,
+      leftBand,
+      rightBand,
+      doorHeader,
+      canopy,
+      beaconRed,
+      beaconBlue,
+      signMesh,
+      pole,
+      flag,
+    );
+
+    // === FULL INTERIOR ===
+    const interior = new THREE.Group();
+    root.add(interior);
+    this.interiorGroups.push({ group: interior, x: ps.centerX, z: ps.centerZ });
+
+    // 1. Reception / Duty Inspector Counter (lx: -5.6..-1.6, lz: 0.05..0.85)
+    const desk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.8, 0.96, 0.75)), teakMat);
+    desk.position.set(-3.6, 0.48, 0.45);
+    const deskTop = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(3.92, 0.06, 0.85)),
+      this.tm(new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.45 })),
+    );
+    deskTop.position.set(-3.6, 0.99, 0.45);
+    // FIR Register, Computer Monitor & Landline Phone on Duty Desk
+    const firBook = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(0.38, 0.06, 0.28)),
+      this.tm(new THREE.MeshStandardMaterial({ color: 0x8f2424, roughness: 0.7 })),
+    );
+    firBook.position.set(-2.5, 1.05, 0.45);
+    const monitor = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(0.48, 0.34, 0.05)),
+      this.tm(new THREE.MeshStandardMaterial({ color: 0x16222c, emissive: 0x265578, emissiveIntensity: 0.6 })),
+    );
+    monitor.position.set(-4.3, 1.24, 0.42);
+    const deskProxy = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(3.8, 1.4, 1.2)),
+      this.tm(new THREE.MeshBasicMaterial({ visible: false })),
+    );
+    deskProxy.position.set(-3.6, 1.0, 0.45);
+    deskProxy.userData.interactKey = 'police_desk';
+    interior.add(desk, deskTop, firBook, monitor, deskProxy);
+    this.interactProxies.push(deskProxy);
+
+    // 2. Constable Briefing Desk & Steel Arms/Evidence Almirah (rear-left)
+    const rearDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.4, 0.78, 0.85)), teakMat);
+    rearDesk.position.set(-4.4, 0.39, -4.05);
+    const almirah = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.4, 2.2, 0.55)), steelMat);
+    almirah.position.set(-6.0, 1.1, -4.5);
+    const bench = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.6, 0.46, 0.52)), teakMat);
+    bench.position.set(-4.6, 0.23, 3.6);
+    interior.add(rearDesk, almirah, bench);
+
+    // 3. Twin Iron-Barred Lockup Cells (rear-right lx: 1.5..6.8, lz: -5.2..-1.1)
+    const cellDivider = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.18, h - 0.1, 4.1)), wallMat);
+    cellDivider.position.set(4.25, (h - 0.1) * 0.5, -3.15);
+    const cellLeftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.18, h - 0.1, 4.1)), wallMat);
+    cellLeftWall.position.set(1.62, (h - 0.1) * 0.5, -3.15);
+    const cellHeader = new THREE.Mesh(this.tg(new THREE.BoxGeometry(5.2, 1.35, 0.22)), wallMat);
+    cellHeader.position.set(4.25, h - 0.68, -1.18);
+    interior.add(cellDivider, cellLeftWall, cellHeader);
+
+    // Fixed Vertical Iron Jail Bars flanking the Cell A Gate
+    const barGeo = this.tg(new THREE.CylinderGeometry(0.025, 0.025, 2.85, 8));
+    const addBarRow = (startX: number, endX: number, parentObj: THREE.Group, zPos: number) => {
+      const count = Math.max(2, Math.round((endX - startX) / 0.16));
+      for (let i = 0; i <= count; i++) {
+        const bx = startX + (i / count) * (endX - startX);
+        const bar = new THREE.Mesh(barGeo, steelMat);
+        bar.position.set(bx, 1.44, zPos);
+        parentObj.add(bar);
+      }
+      const rail = new THREE.Mesh(this.tg(new THREE.BoxGeometry(endX - startX + 0.08, 0.06, 0.06)), steelMat);
+      rail.position.set((startX + endX) * 0.5, 1.45, zPos);
+      parentObj.add(rail);
+    };
+    addBarRow(1.65, 2.35, interior, -1.18);
+    addBarRow(3.55, 6.75, interior, -1.18);
+
+    // Sliding Iron Bar Gate for Cell A (lx: 2.35..3.55)
+    const cellGate = new THREE.Group();
+    cellGate.position.set(2.35, 0, -1.18);
+    addBarRow(0.05, 1.15, cellGate, 0);
+    cellGate.position.x = 2.35 + 1.15; // starts open
+    interior.add(cellGate);
+
+    // Concrete sleeping bunks inside Cell A & Cell B
+    const bunkMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x8f8b84, roughness: 0.92 }));
+    const bunkA = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.1, 0.42, 0.88)), bunkMat);
+    bunkA.position.set(2.9, 0.21, -4.45);
+    const bunkB = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.1, 0.42, 0.88)), bunkMat);
+    bunkB.position.set(5.5, 0.21, -4.45);
+    interior.add(bunkA, bunkB);
+
+    // Interior Tube Lights & Ceiling Fans
+    const tubeMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe6f2ff, emissiveIntensity: 1.4 }),
+    );
+    for (const [lx, lz] of [
+      [-3.5, 2.0],
+      [-3.5, -2.2],
+      [3.5, 2.0],
+      [4.2, -3.0],
+    ] as const) {
+      const tube = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.3, 0.06, 0.1)), tubeMat);
+      tube.position.set(lx, h - 0.12, lz);
+      interior.add(tube);
+    }
+    this.addCeilingFan(interior, -3.5, h - 0.4, 2.2);
+    this.addCeilingFan(interior, 3.2, h - 0.4, 1.8);
+
+    return { cellGate, flag };
+  }
+
+  private buildHospital(spec: IndianHospitalSpec, textures: ProceduralTextureSet): void {
+    const root = new THREE.Group();
+    const baseY = sampleCityGroundElevation(spec.centerX, spec.centerZ);
+    root.position.set(spec.centerX, baseY, spec.centerZ);
+    root.rotation.y = spec.facingYaw;
+    this.group.add(root);
+
+    const w = spec.width;
+    const d = spec.depth;
+    const hw = w * 0.5;
+    const hd = d * 0.5;
+    const h = 4.6;
+    const doorHalf = 1.75;
+
+    const wallMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xf6faf9,
+        bumpMap: this.isLowPower ? undefined : textures.plasterBump,
+        bumpScale: 0.012,
+        roughness: 0.84,
+      }),
+    );
+    const tealMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x1d7874, roughness: 0.62 }));
+    const redCrossMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xd92b2b,
+        emissive: 0xc82020,
+        emissiveIntensity: 0.9,
+        roughness: 0.35,
+      }),
+    );
+    const floorMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xe6eff0,
+        map: textures.floorColor,
+        roughness: 0.72,
+      }),
+    );
+    const whiteMetalMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xeaf0f2, roughness: 0.45, metalness: 0.3 }));
+    const sheetMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xf8fbff, roughness: 0.88 }));
+    const blanketMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x3b8696, roughness: 0.86 }));
+    const curtainMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0x9ad1c8, roughness: 0.85, side: THREE.DoubleSide }),
+    );
+    const teakMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x73492a, map: textures.teakColor, roughness: 0.68 }));
+    const glassMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0xbde0ee,
+        roughness: 0.14,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      }),
+    );
+
+    // Floor, Plinth, Ambulance Portico & Roof
+    const floor = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(w - 0.1, d - 0.1)), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0.03;
+    floor.receiveShadow = true;
+
+    const plinth = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(w + 0.6, 0.16, d + 0.6)),
+      this.tm(new THREE.MeshStandardMaterial({ color: 0x6c7578, roughness: 0.88 })),
+    );
+    plinth.position.set(0, -0.05, 0);
+
+    const apron = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(w + 0.9, 0.1, 2.2)),
+      this.tm(new THREE.MeshStandardMaterial({ color: 0x869092, roughness: 0.85 })),
+    );
+    apron.position.set(0, -0.02, hd + 1.1);
+    apron.receiveShadow = true;
+
+    const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.5, 0.38, d + 0.5)), wallMat);
+    roof.position.set(0, h + 0.19, 0);
+    roof.castShadow = !this.isLowPower;
+    const roofBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.65, 0.34, d + 0.65)), tealMat);
+    roofBand.position.set(0, h + 0.52, 0);
+
+    // Perimeter Walls + Front Windows + Ambulance Portico Canopy
+    const backWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w, h, 0.26)), wallMat);
+    backWall.position.set(0, h * 0.5, -hd + 0.13);
+    const leftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d)), wallMat);
+    leftWall.position.set(-hw + 0.13, h * 0.5, 0);
+    const rightWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d)), wallMat);
+    rightWall.position.set(hw - 0.13, h * 0.5, 0);
+
+    const sideW = hw - doorHalf;
+    for (const side of [-1, 1]) {
+      const cx = side * (doorHalf + sideW * 0.5);
+      const low = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideW, 1.05, 0.26)), tealMat);
+      low.position.set(cx, 0.525, hd - 0.13);
+      const top = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideW, 1.5, 0.26)), wallMat);
+      top.position.set(cx, h - 0.75, hd - 0.13);
+      const glass = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideW - 0.5, 2.05, 0.06)), glassMat);
+      glass.position.set(cx, 2.08, hd - 0.13);
+      const col = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.36, 3.4, 0.36)), wallMat);
+      col.position.set(side * (doorHalf + 1.25), 1.7, hd + 1.9);
+      root.add(low, top, glass, col);
+    }
+    const doorHeader = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf * 2, 1.7, 0.26)), wallMat);
+    doorHeader.position.set(0, h - 0.85, hd - 0.13);
+
+    const portico = new THREE.Mesh(this.tg(new THREE.BoxGeometry(7.6, 0.22, 2.3)), tealMat);
+    portico.position.set(0, 3.4, hd + 1.08);
+
+    // Glowing Red Medical Crosses on Portico & Upper Facade
+    for (const [cx, cy, cz] of [
+      [0, 3.95, hd + 2.25],
+      [-hw + 1.6, 3.3, hd + 0.16],
+      [hw - 1.6, 3.3, hd + 0.16],
+    ] as const) {
+      const cv = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.24, 0.76, 0.12)), redCrossMat);
+      cv.position.set(cx, cy, cz);
+      const ch = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.76, 0.24, 0.12)), redCrossMat);
+      ch.position.set(cx, cy, cz);
+      root.add(cv, ch);
+    }
+
+    const signTex = this.paintBoard(
+      spec.name,
+      spec.tamilTitle,
+      spec.subtitle,
+      '#103d3a',
+      '#e63946',
+      '#ffffff',
+      '#84e4d6',
+    );
+    const signMesh = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(w - 3.6, 1.45)),
+      this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
+    );
+    signMesh.position.set(0, 4.35, hd + 0.24);
+
+    this.addDoubleDoors(
+      root,
+      spec.id,
+      `${spec.name} Entrance`,
+      spec.centerX,
+      spec.centerZ,
+      spec.facingYaw,
+      hd,
+      doorHalf,
+      whiteMetalMat,
+      glassMat,
+      true,
+    );
+
+    root.add(floor, plinth, apron, roof, roofBand, backWall, leftWall, rightWall, doorHeader, portico, signMesh);
+
+    // === FULL HOSPITAL INTERIOR ===
+    const interior = new THREE.Group();
+    root.add(interior);
+    this.interiorGroups.push({ group: interior, x: spec.centerX, z: spec.centerZ });
+
+    // 1. Reception & Triage Counter
+    const recCounter = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.4, 1.02, 0.75)), whiteMetalMat);
+    recCounter.position.set(-4.2, 0.51, 3.0);
+    const recTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.5, 0.06, 0.85)), tealMat);
+    recTop.position.set(-4.2, 1.05, 3.0);
+    const recProxy = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(3.5, 1.5, 1.4)),
+      this.tm(new THREE.MeshBasicMaterial({ visible: false })),
+    );
+    recProxy.position.set(-4.2, 1.0, 3.0);
+    recProxy.userData.interactKey = `hospital_reception:${spec.id}`;
+    interior.add(recCounter, recTop, recProxy);
+    this.interactProxies.push(recProxy);
+
+    // 2. Doctor Consultation Room (left-rear)
+    const partA = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.18, 3.2, hd - 2.1)), wallMat);
+    partA.position.set(-2.08, 1.6, -hd + (hd - 2.1) * 0.5);
+    const partB = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.18, 3.2, 0.8)), wallMat);
+    partB.position.set(-2.08, 1.6, -0.1);
+    const partFront = new THREE.Mesh(this.tg(new THREE.BoxGeometry(hw - 2.2, 3.2, 0.18)), wallMat);
+    partFront.position.set((-hw - 2.2) * 0.5, 1.6, 0.22);
+    const docDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.2, 0.76, 0.85)), teakMat);
+    docDesk.position.set(-5.6, 0.38, -3.8);
+    // Glowing X-Ray Lightbox
+    const xray = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(0.06, 0.72, 0.96)),
+      this.tm(new THREE.MeshStandardMaterial({ color: 0xdaf2ff, emissive: 0x80d4ff, emissiveIntensity: 1.2 })),
+    );
+    xray.position.set(-2.22, 1.75, -3.8);
+    interior.add(partA, partB, partFront, docDesk, xray);
+
+    // 3. Inpatient Ward Beds + IV Stands + Vital Monitors + Privacy Curtains
+    const ecgMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0x162426, emissive: 0x20e088, emissiveIntensity: 0.9 }),
+    );
+    const salineMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0xcff4ff, transparent: true, opacity: 0.8, roughness: 0.1 }),
+    );
+
+    for (const bed of spec.beds) {
+      const bGrp = new THREE.Group();
+      bGrp.position.set(bed.localX, 0.03, bed.localZ);
+      bGrp.rotation.y = bed.localYaw;
+
+      const frame = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.96, 0.34, 1.98)), whiteMetalMat);
+      frame.position.y = 0.28;
+      const headBoard = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.98, 0.64, 0.07)), tealMat);
+      headBoard.position.set(0, 0.58, -0.96);
+      const mattress = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.88, 0.14, 1.88)), sheetMat);
+      mattress.position.set(0, 0.51, 0);
+      const blanket = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.9, 0.15, 1.1)), blanketMat);
+      blanket.position.set(0, 0.52, 0.35);
+      const pillow = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.58, 0.1, 0.34)), sheetMat);
+      pillow.position.set(0, 0.61, -0.68);
+
+      // IV Drip Stand + Saline Bag
+      const ivPole = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.018, 0.025, 1.75, 6)), whiteMetalMat);
+      ivPole.position.set(0.62, 0.88, -0.78);
+      const salineBag = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.11, 0.2, 0.06)), salineMat);
+      salineBag.position.set(0.54, 1.62, -0.78);
+
+      // Bedside ECG Monitor
+      const ecgBox = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.28, 0.24, 0.2)), ecgMat);
+      ecgBox.position.set(-0.66, 0.96, -0.78);
+      const ecgStand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.32, 0.82, 0.32)), whiteMetalMat);
+      ecgStand.position.set(-0.66, 0.41, -0.78);
+
+      // Privacy Curtain Divider
+      const curtain = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(1.75, 1.95)), curtainMat);
+      curtain.position.set(-0.82, 1.4, 0);
+      curtain.rotation.y = Math.PI / 2;
+
+      const bedProxy = new THREE.Mesh(
+        this.tg(new THREE.BoxGeometry(1.15, 1.0, 2.1)),
+        this.tm(new THREE.MeshBasicMaterial({ visible: false })),
+      );
+      bedProxy.position.set(0, 0.65, 0);
+      bedProxy.userData.interactKey = `hospital_bed:${bed.bedId}`;
+      this.interactProxies.push(bedProxy);
+
+      bGrp.add(frame, headBoard, mattress, blanket, pillow, ivPole, salineBag, ecgBox, ecgStand, curtain, bedProxy);
+      interior.add(bGrp);
+    }
+
+    // Ceiling Fans & Bright Clinical Lights
+    const tubeMat = this.tm(
+      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xecfbff, emissiveIntensity: 1.5 }),
+    );
+    for (const [lx, lz] of [
+      [-4.2, 2.5],
+      [-4.6, -3.2],
+      [4.5, -2.5],
+      [4.5, 1.5],
+    ] as const) {
+      const tube = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.4, 0.06, 0.12)), tubeMat);
+      tube.position.set(lx, h - 0.12, lz);
+      interior.add(tube);
+    }
+    this.addCeilingFan(interior, -4.0, h - 0.4, 2.0);
+    this.addCeilingFan(interior, 4.5, h - 0.4, 0.0);
+  }
+
+  public toggleDoor(doorKey: string): { isOpen: boolean; title: string } | null {
+    const clean = doorKey.replace(/^civicdoor:/, '');
+    const d = this.doors.get(clean);
+    if (!d) return null;
+    d.isOpen = !d.isOpen;
+    return { isOpen: d.isOpen, title: d.title };
+  }
+
+  public getDoor(doorKey: string): FacilityDoorHandle | null {
+    return this.doors.get(doorKey.replace(/^civicdoor:/, '')) ?? null;
+  }
+
+  public appendDynamicColliders(isJailed: boolean, out: AabbCollider[]): void {
+    for (const d of this.doors.values()) {
+      if (!d.isOpen && d.angle < 0.7) {
+        out.push(d.collider);
+      }
+    }
+    if (isJailed || this.cellGateOpenProgress < 0.55) {
+      out.push(this.cellGateCollider);
+    }
+  }
+
+  public update(
+    tSec: number,
+    dt: number,
+    playerX: number,
+    playerZ: number,
+    isJailed: boolean,
+    qualityTier: ResolvedQualityTier,
+  ): void {
+    // Police porch red/blue alternating flash
+    const flash = Math.sin(tSec * 7.5) > 0;
+    this.policeRedLight.emissiveIntensity = flash ? 2.2 : 0.3;
+    this.policeBlueLight.emissiveIntensity = flash ? 0.3 : 2.2;
+
+    // Gentle Indian Tricolor flag flutter
+    if (this.flagMesh) {
+      this.flagMesh.rotation.y = Math.sin(tSec * 3.1) * 0.18;
+    }
+
+    // Spin ceiling fans
+    for (let i = 0; i < this.fans.length; i++) {
+      this.fans[i].rotation.y += dt * 7.2;
+    }
+
+    // Animate Lockup Cell Gate (closed when jailed, open otherwise)
+    const targetGate = isJailed ? 0 : 1;
+    this.cellGateOpenProgress += (targetGate - this.cellGateOpenProgress) * Math.min(1, 6 * dt);
+    this.cellGateGroup.position.x = 2.35 + this.cellGateOpenProgress * 1.15;
+
+    // Animate double doors
+    for (const d of this.doors.values()) {
+      const targetAngle = d.isOpen ? 1.32 : 0;
+      d.angle += (targetAngle - d.angle) * Math.min(1, 7 * dt);
+      d.leftPivot.rotation.y = -d.angle;
+      d.rightPivot.rotation.y = d.angle;
+    }
+
+    // Distance-cull interior props beyond view distance for silky FPS
+    const maxInteriorDist = qualityTier === 'potato' ? 42 : 70;
+    for (const item of this.interiorGroups) {
+      item.group.visible =
+        Math.hypot(item.x - playerX, item.z - playerZ) <= maxInteriorDist;
+    }
+  }
+
+  public dispose(): void {
+    for (const g of this.disposableGeos) g.dispose();
+    for (const m of this.disposableMats) m.dispose();
+    for (const t of this.disposableTexs) t.dispose();
+  }
+}

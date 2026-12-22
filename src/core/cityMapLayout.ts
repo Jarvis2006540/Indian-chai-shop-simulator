@@ -1,3 +1,10 @@
+import {
+  getHospitalColliders,
+  getPoliceStationColliders,
+  HOSPITAL_REPLACED_BLOCK_IDS,
+  INDIAN_HOSPITALS,
+  INDIAN_POLICE_STATION,
+} from './civicFacilities';
 import type { DistrictId } from './cityWorld';
 import { sampleLivingHouseElevation } from './livingHouses';
 import type { AabbCollider, WorldWalkBounds } from './playerController';
@@ -235,6 +242,8 @@ export interface EnterableCivicVenueSpec {
   width: number;
   depth: number;
   accentHex: number;
+  openMinute: number;
+  closeMinute: number;
 }
 
 export const ENTERABLE_CIVIC_VENUES: readonly EnterableCivicVenueSpec[] = [
@@ -250,11 +259,13 @@ export const ENTERABLE_CIVIC_VENUES: readonly EnterableCivicVenueSpec[] = [
     width: 7.4,
     depth: 7.6,
     accentHex: 0x3b6e8c,
+    openMinute: 8 * 60 + 30, // 8:30 AM
+    closeMinute: 21 * 60, // 9:00 PM
   },
   {
     id: 'shop_medical',
     shopName: 'Coimbatore Medicals & Mart',
-    subtitle: '24h Pharmacy & Daily Needs',
+    subtitle: 'Pharmacy & Daily Needs (7 AM – 11 PM)',
     clerkName: 'Dr. Sundar',
     clerkModel: 'man_shaven',
     centerX: 15.5,
@@ -263,6 +274,8 @@ export const ENTERABLE_CIVIC_VENUES: readonly EnterableCivicVenueSpec[] = [
     width: 7.6,
     depth: 7.2,
     accentHex: 0x2f8f66,
+    openMinute: 7 * 60, // 7:00 AM
+    closeMinute: 23 * 60, // 11:00 PM
   },
 ];
 
@@ -478,9 +491,10 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
   },
 ];
 
-export const LANDMARK_REPLACED_BLOCK_IDS = new Set<string>(
-  CAMPUS_AND_OFFICE_LANDMARKS.map((l) => l.blockId),
-);
+export const LANDMARK_REPLACED_BLOCK_IDS = new Set<string>([
+  ...CAMPUS_AND_OFFICE_LANDMARKS.map((l) => l.blockId),
+  ...HOSPITAL_REPLACED_BLOCK_IDS,
+]);
 
 export interface DistrictBusStopSpec {
   id: string;
@@ -622,10 +636,34 @@ export function sampleCityGroundElevation(
     return bridgeY;
   }
 
-  // 7. Enterable Living Houses (porch steps, ground floor, 15-step 2nd-floor stairs, 2nd floor & balcony)
+  // 7. Enterable Living Houses, Police Station, Hospitals & Campus/IT Landmarks (ground slab 0.08m)
   const houseY = sampleLivingHouseElevation(x, z, _currentGroundY);
   if (houseY !== null) {
     return houseY;
+  }
+  if (
+    Math.abs(x - INDIAN_POLICE_STATION.centerX) <= INDIAN_POLICE_STATION.width * 0.5 &&
+    Math.abs(z - INDIAN_POLICE_STATION.centerZ) <= INDIAN_POLICE_STATION.depth * 0.5
+  ) {
+    return 0.08;
+  }
+  for (let i = 0; i < INDIAN_HOSPITALS.length; i++) {
+    const h = INDIAN_HOSPITALS[i];
+    if (Math.abs(x - h.centerX) <= h.width * 0.5 && Math.abs(z - h.centerZ) <= h.depth * 0.5) {
+      return 0.08;
+    }
+  }
+  for (let i = 0; i < CAMPUS_AND_OFFICE_LANDMARKS.length; i++) {
+    const lm = CAMPUS_AND_OFFICE_LANDMARKS[i];
+    const cosY = Math.cos(lm.facingYaw);
+    const sinY = Math.sin(lm.facingYaw);
+    const dx = x - lm.centerX;
+    const dz = z - lm.centerZ;
+    const lx = dx * cosY - dz * sinY;
+    const lz = dx * sinY + dz * cosY;
+    if (Math.abs(lx) <= lm.width * 0.5 && Math.abs(lz) <= lm.depth * 0.5) {
+      return 0.08;
+    }
   }
 
   // 8. Continuous Roads & Sidewalks across Kovai Nagar
@@ -639,13 +677,65 @@ export function sampleCityGroundElevation(
   return -0.04;
 }
 
+export function getLandmarkColliders(lm: CampusLandmarkSpec): AabbCollider[] {
+  const hw = lm.width * 0.5;
+  const hd = lm.depth * 0.5;
+  const doorHalf = 1.6;
+  const cosY = Math.cos(lm.facingYaw);
+  const sinY = Math.sin(lm.facingYaw);
+
+  const toWorldBox = (lx1: number, lx2: number, lz1: number, lz2: number): AabbCollider => {
+    const cx = (lx1 + lx2) * 0.5;
+    const cz = (lz1 + lz2) * 0.5;
+    const wx = lm.centerX + cx * cosY + cz * sinY;
+    const wz = lm.centerZ - cx * sinY + cz * cosY;
+    const wHalf = Math.abs(lx2 - lx1) * 0.5;
+    const dHalf = Math.abs(lz2 - lz1) * 0.5;
+    const rCos = Math.abs(cosY);
+    const rSin = Math.abs(sinY);
+    const rw = wHalf * rCos + dHalf * rSin;
+    const rd = wHalf * rSin + dHalf * rCos;
+    return { minX: wx - rw, maxX: wx + rw, minZ: wz - rd, maxZ: wz + rd };
+  };
+
+  const cols: AabbCollider[] = [
+    // Back wall, left wall, right wall
+    toWorldBox(-hw, hw, -hd, -hd + 0.35),
+    toWorldBox(-hw, -hw + 0.35, -hd, hd),
+    toWorldBox(hw - 0.35, hw, -hd, hd),
+    // Front wall left & right leaving 3.2m wide center doorway open
+    toWorldBox(-hw, -doorHalf, hd - 0.35, hd),
+    toWorldBox(doorHalf, hw, hd - 0.35, hd),
+    // Upper floors overhang collider (above 3.4m floor ceiling never blocks ground walking)
+    { ...toWorldBox(-hw, hw, -hd, hd), minY: 3.6, maxY: 30 },
+  ];
+
+  if (lm.kind === 'college') {
+    // Central podium & 2 flanking lecture hall desk clusters with wide aisles
+    cols.push(toWorldBox(-2.2, 2.2, -hd + 1.2, -hd + 2.3));
+    cols.push(toWorldBox(-hw + 2.0, -2.4, -1.6, 2.2));
+    cols.push(toWorldBox(2.4, hw - 2.0, -1.6, 2.2));
+  } else if (lm.kind === 'it_office') {
+    // Reception security desk off-center + twin rows of modular workstation pods
+    cols.push(toWorldBox(-hw + 1.6, -2.8, hd - 3.6, hd - 2.4));
+    cols.push(toWorldBox(-hw + 2.2, -2.4, -2.6, 0.8));
+    cols.push(toWorldBox(2.4, hw - 2.2, -2.6, 0.8));
+  } else {
+    // Mall retail counters on sides leaving central promenade open
+    cols.push(toWorldBox(-hw + 1.2, -3.2, -2.5, 2.5));
+    cols.push(toWorldBox(3.2, hw - 1.2, -2.5, 2.5));
+  }
+
+  return cols;
+}
+
 export class CitySpatialIndex {
   public readonly ready = true;
   private readonly buildingColliders: AabbCollider[] = [];
 
   constructor() {
     for (const b of CITY_BUILDING_BLOCKS) {
-      if (b.replacedByGlb) continue;
+      if (b.replacedByGlb || LANDMARK_REPLACED_BLOCK_IDS.has(b.id)) continue;
       const hw = b.width / 2;
       const hd = b.depth / 2;
       this.buildingColliders.push({
@@ -655,13 +745,20 @@ export class CitySpatialIndex {
         maxZ: b.centerZ + hd,
       });
     }
+    for (const lm of CAMPUS_AND_OFFICE_LANDMARKS) {
+      this.buildingColliders.push(...getLandmarkColliders(lm));
+    }
+    this.buildingColliders.push(...getPoliceStationColliders());
+    for (const h of INDIAN_HOSPITALS) {
+      this.buildingColliders.push(...getHospitalColliders(h));
+    }
   }
 
   public getBuildingColliders(): readonly AabbCollider[] {
     return this.buildingColliders;
   }
 
-  public isBlockedCircle(x: number, z: number, radius: number): boolean {
+  public isBlockedCircle(x: number, z: number, radius: number, playerY = 0): boolean {
     // 1. Kovai Canal open water (except over the Grand Ave & South Bridges)
     if (x + radius > CANAL_BOUNDS.minX && x - radius < CANAL_BOUNDS.maxX) {
       const onMainBridge =
@@ -673,9 +770,11 @@ export class CitySpatialIndex {
       }
     }
 
-    // 2. Decorative multi-story city blocks
+    // 2. Decorative multi-story city blocks & height-filtered landmark walls
     for (let i = 0; i < this.buildingColliders.length; i++) {
       const b = this.buildingColliders[i];
+      if (b.minY !== undefined && playerY < b.minY) continue;
+      if (b.maxY !== undefined && playerY > b.maxY) continue;
       if (
         x + radius > b.minX &&
         x - radius < b.maxX &&

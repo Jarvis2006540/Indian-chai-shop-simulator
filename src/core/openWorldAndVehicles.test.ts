@@ -188,3 +188,89 @@ test('Vehicles block walking on foot and collide solidly with other vehicles ins
   assert.equal(overlap.collided, false, 'Driven vehicle must not pass inside another vehicle');
   assert.ok(cargoAuto.x < shopAuto.x, 'Driven vehicle must stop before passing through vehicle ahead');
 });
+
+test('Vehicle steering returns cleanly to zero center when steer input releases', () => {
+  const sys = new DrivableVehicleSystem();
+  const car = sys.getAllVehicles().find((v) => v.kind === 'omni_van')!;
+  sys.enterVehicle(car.id);
+
+  for (let i = 0; i < 12; i++) {
+    sys.update(0.05, { throttle: 1, steer: 1, brake: false, boost: false, dt: 0.05 }, { bounds: OPEN_WORLD_BOUNDS, colliders: [] });
+  }
+  assert.ok(car.steerInput > 0.7, 'Steering should build smoothly during turn input');
+
+  for (let i = 0; i < 18; i++) {
+    sys.update(0.05, { throttle: 1, steer: 0, brake: false, boost: false, dt: 0.05 }, { bounds: OPEN_WORLD_BOUNDS, colliders: [] });
+  }
+  assert.equal(car.steerInput, 0, 'Steering should auto-center back to zero after releasing turn input');
+});
+
+test('Player hunger and drinking water drain during shift and replenish by eating & drinking at Coimbatore Tiffin & Snacks', () => {
+  const gm = new GameManager();
+  gm.startNewGame();
+  const shops = new OtherShopsSystem(gm);
+
+  const initialNeeds = gm.getPlayerNeeds();
+  assert.equal(initialNeeds.hunger, 88);
+  assert.equal(initialNeeds.hydration, 86);
+
+  // Advance game day (1x scale) so hunger & water naturally decline
+  gm.time.setTimeScale(15);
+  for (let i = 0; i < 40; i++) {
+    gm.update(0.25);
+  }
+  const midDayNeeds = gm.getPlayerNeeds();
+  assert.ok(midDayNeeds.hunger < initialNeeds.hunger, 'Hunger should decrease over active shift');
+  assert.ok(midDayNeeds.hydration < initialNeeds.hydration, 'Water hydration should decrease over active shift');
+
+  const cashBefore = gm.economy.getBalance();
+  const eatRes = shops.eatOrDrinkAtShop('shop_tiffin', 'tiffin_masala_dosa');
+  assert.equal(eatRes.ok, true);
+  assert.ok(gm.getPlayerNeeds().hunger > midDayNeeds.hunger, 'Eating masala dosa at Tiffin Shop restores hunger');
+
+  const drinkRes = shops.eatOrDrinkAtShop('shop_tiffin', 'tiffin_siruvani_water');
+  assert.equal(drinkRes.ok, true);
+  assert.ok(gm.getPlayerNeeds().hydration > midDayNeeds.hydration, 'Drinking water at Tiffin Shop restores hydration');
+  assert.equal(gm.economy.getBalance(), cashBefore - 60);
+});
+
+test('Other shops follow real-time Coimbatore opening/closing schedules and shop owners walk in front shop aisles', () => {
+  const gm = new GameManager();
+  gm.startNewGame(); // Day 1 06:00 AM
+  const shops = new OtherShopsSystem(gm);
+
+  // At 6:00 AM: Wholesale Depot (opens 8:00 AM) is closed & shutter is down, while Bazaar Corner Samovar is open
+  assert.equal(shops.isShopOpen('shop_depot'), false);
+  assert.equal(shops.getShopState('shop_depot')!.openProgress, 0);
+  const closedBuy = shops.buyFromOtherShop('shop_depot', 'assam_tea');
+  assert.equal(closedBuy.ok, false);
+
+  assert.equal(shops.isShopOpen('shop_rival'), true);
+  const rivalInit = shops.getShopState('shop_rival')!;
+  const rivalDef = shops.getShopDefinition('shop_rival')!;
+  // Rival shop faces -Z (centerZ=19.4), so front interior floor is < centerZ (17.5..19.0), NOT stuck behind cabinet (>20)
+  assert.ok(rivalInit.ownerCurrentZ < rivalDef.centerZ, 'Rival owner should stand in front interior area facing street');
+  const startX = rivalInit.ownerCurrentX;
+  const startZ = rivalInit.ownerCurrentZ;
+
+  // Update simulation so shop owners walk between interior aisles
+  for (let i = 0; i < 45; i++) {
+    shops.update(0.15);
+  }
+  const movedDist = Math.hypot(rivalInit.ownerCurrentX - startX, rivalInit.ownerCurrentZ - startZ);
+  assert.ok(movedDist > 0.35, `Shop owner should walk inside their shop floor (moved ${movedDist.toFixed(2)}m)`);
+
+  // Advance clock to 8:30 AM (510 mins) -> Wholesale Depot opens & shutter rolls up!
+  gm.time.setClock(1, 510);
+  for (let i = 0; i < 15; i++) shops.update(0.1);
+  assert.equal(shops.isShopOpen('shop_depot'), true);
+  assert.equal(shops.getShopState('shop_depot')!.openProgress, 1);
+  assert.equal(shops.buyFromOtherShop('shop_depot', 'assam_tea').ok, true);
+
+  // Late night 11:00 PM -> Coimbatore shops roll their shutters closed
+  gm.time.setClock(1, 23 * 60);
+  for (let i = 0; i < 15; i++) shops.update(0.1);
+  assert.equal(shops.isShopOpen('shop_rival'), false);
+  assert.equal(shops.isShopOpen('shop_tiffin'), false);
+  assert.equal(shops.getShopState('shop_rival')!.openProgress, 0);
+});

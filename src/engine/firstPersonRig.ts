@@ -21,6 +21,7 @@ export interface FirstPersonRigUpdate {
   swayY: number;
   tSec: number;
   dt: number;
+  verticalVelY?: number;
 }
 
 /**
@@ -29,6 +30,8 @@ export interface FirstPersonRigUpdate {
  */
 export class FirstPersonRig {
   private readonly handRoot = new THREE.Group();
+  private readonly leftFistRoot = new THREE.Group();
+  private readonly rightFistRoot = new THREE.Group();
   private readonly streamGroup = new THREE.Group();
   private readonly streamMesh: THREE.Mesh;
   private readonly streamMat: THREE.MeshPhysicalMaterial;
@@ -42,6 +45,10 @@ export class FirstPersonRig {
   private pourTimer = 0;
   private pourDuration = 0.58;
   private actionPulseTimer = 0;
+  private punchTimer = 0;
+  private punchDuration = 0.34;
+  private punchHand: 'left' | 'right' = 'right';
+  private combatGuardTimer = 0;
   private readonly dropletSeeds = new Float32Array(10);
 
   constructor(scene: THREE.Scene) {
@@ -142,6 +149,31 @@ export class FirstPersonRig {
     this.handRoot.visible = false;
     scene.add(this.handRoot);
 
+    // First-person Left & Right Combat Fists (shown during Punch / Fight Guard when empty-handed)
+    const buildCombatFist = (side: -1 | 1, root: THREE.Group) => {
+      const fSleeve = new THREE.Mesh(tg(new THREE.CylinderGeometry(0.044, 0.052, 0.2, 10)), sleeveMat);
+      fSleeve.rotation.x = Math.PI * 0.45;
+      fSleeve.rotation.z = side * -0.15;
+      fSleeve.position.set(side * 0.03, -0.05, 0.2);
+
+      const fArm = new THREE.Mesh(tg(new THREE.CylinderGeometry(0.034, 0.042, 0.19, 10)), skinMat);
+      fArm.rotation.x = Math.PI * 0.46;
+      fArm.rotation.z = side * -0.12;
+      fArm.position.set(side * 0.01, -0.02, 0.07);
+
+      const fist = new THREE.Mesh(tg(new THREE.BoxGeometry(0.072, 0.068, 0.084)), skinMat);
+      fist.position.set(0, 0.0, -0.02);
+
+      const knuckles = new THREE.Mesh(tg(new THREE.BoxGeometry(0.068, 0.034, 0.024)), skinMat);
+      knuckles.position.set(0, 0.015, -0.058);
+
+      root.add(fSleeve, fArm, fist, knuckles);
+      root.visible = false;
+      scene.add(root);
+    };
+    buildCombatFist(-1, this.leftFistRoot);
+    buildCombatFist(1, this.rightFistRoot);
+
     // Dynamic 3D Pouring Liquid Arc Stream (milk, water, golden steaming chai)
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 0, 0),
@@ -194,6 +226,18 @@ export class FirstPersonRig {
     this.actionPulseTimer = 0.24;
   }
 
+  public triggerPunch(hand?: 'left' | 'right'): 'left' | 'right' {
+    this.punchHand = hand ?? (this.punchHand === 'right' ? 'left' : 'right');
+    this.punchDuration = 0.34;
+    this.punchTimer = this.punchDuration;
+    this.combatGuardTimer = 2.6;
+    return this.punchHand;
+  }
+
+  public isPunching(): boolean {
+    return this.punchTimer > 0.05;
+  }
+
   /**
    * Returns current additive tilt/lunge euler & position offsets for the held prop
    * so held pitchers, jars, and patilas physically lean forward when pouring or scooping.
@@ -230,6 +274,12 @@ export class FirstPersonRig {
     if (this.actionPulseTimer > 0) {
       this.actionPulseTimer = Math.max(0, this.actionPulseTimer - u.dt);
     }
+    if (this.punchTimer > 0) {
+      this.punchTimer = Math.max(0, this.punchTimer - u.dt);
+    }
+    if (this.combatGuardTimer > 0) {
+      this.combatGuardTimer = Math.max(0, this.combatGuardTimer - u.dt);
+    }
 
     const wantVisible = u.isPlaying && u.holdingItem;
     const targetEquip = wantVisible ? 1 : 0;
@@ -238,6 +288,54 @@ export class FirstPersonRig {
       targetEquip,
       1 - Math.exp(-13 * u.dt),
     );
+
+    // Update First-Person Punch & Guard Fists when empty-handed
+    const showFists = u.isPlaying && !u.holdingItem && (this.punchTimer > 0 || this.combatGuardTimer > 0);
+    if (showFists) {
+      u.camera.updateMatrixWorld();
+      const guardFade = this.punchTimer > 0 ? 1 : Math.min(1, this.combatGuardTimer / 0.45);
+      const jumpLift = THREE.MathUtils.clamp((u.verticalVelY ?? 0) * 0.012, -0.05, 0.07);
+      const pProg = this.punchTimer > 0 ? 1 - this.punchTimer / this.punchDuration : 0;
+      const strikeCurve =
+        pProg < 0.38
+          ? Math.sin((pProg / 0.38) * (Math.PI / 2))
+          : Math.cos(((pProg - 0.38) / 0.62) * (Math.PI / 2));
+      const guardBob = Math.sin(u.tSec * 6.5) * 0.008;
+
+      for (const side of [-1, 1] as const) {
+        const isStriking =
+          this.punchTimer > 0 && ((side === -1 && this.punchHand === 'left') || (side === 1 && this.punchHand === 'right'));
+        const root = side === -1 ? this.leftFistRoot : this.rightFistRoot;
+        root.visible = true;
+
+        const thrust = isStriking ? strikeCurve * 0.42 : 0;
+        const inward = isStriking ? -side * strikeCurve * 0.14 : 0;
+        const lift = isStriking ? strikeCurve * 0.08 : 0;
+        const drop = (1 - guardFade) * -0.22;
+
+        _localOffset.set(
+          side * 0.24 + inward + u.swayX * 0.7,
+          -0.2 + drop + guardBob * side + lift + jumpLift + u.swayY * 0.7,
+          -0.42 - thrust,
+        );
+        _targetWorld.copy(_localOffset).applyMatrix4(u.camera.matrixWorld);
+
+        _actionEuler.set(
+          isStriking ? 0.28 * strikeCurve : 0.12,
+          isStriking ? -side * 0.35 * strikeCurve : side * 0.18,
+          isStriking ? side * 0.42 * strikeCurve : side * -0.15,
+          'YXZ',
+        );
+        _actionQuat.setFromEuler(_actionEuler);
+        _targetQuat.copy(u.camera.quaternion).multiply(_actionQuat);
+        const fAlpha = 1 - Math.exp(-28 * u.dt);
+        root.position.lerp(_targetWorld, fAlpha);
+        root.quaternion.slerp(_targetQuat, fAlpha);
+      }
+    } else {
+      this.leftFistRoot.visible = false;
+      this.rightFistRoot.visible = false;
+    }
 
     if (this.equipProgress < 0.02) {
       this.handRoot.visible = false;
@@ -309,6 +407,8 @@ export class FirstPersonRig {
 
   public dispose(): void {
     this.handRoot.parent?.remove(this.handRoot);
+    this.leftFistRoot.parent?.remove(this.leftFistRoot);
+    this.rightFistRoot.parent?.remove(this.rightFistRoot);
     this.streamGroup.parent?.remove(this.streamGroup);
     for (const g of this.disposableGeos) g.dispose();
     for (const m of this.disposableMats) m.dispose();

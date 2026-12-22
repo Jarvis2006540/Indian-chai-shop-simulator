@@ -10,6 +10,8 @@ interface MobileTouchControlsProps {
   onVirtualMove: (x: number, y: number) => void;
   onTouchLookDelta: (dx: number, dy: number) => void;
   onTriggerAction: (action: InteractionActionType) => void;
+  onJump?: () => void;
+  onPunch?: () => void;
 }
 
 const MAX_JOYSTICK_RADIUS = 36;
@@ -22,6 +24,8 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
   onVirtualMove,
   onTouchLookDelta,
   onTriggerAction,
+  onJump,
+  onPunch,
 }) => {
   const baseRef = useRef<HTMLDivElement | null>(null);
   const joyPointerId = useRef<number | null>(null);
@@ -117,8 +121,38 @@ export const MobileTouchControls: React.FC<MobileTouchControlsProps> = ({
         />
       </div>
 
-      {/* Bottom-Right Contextual Action Buttons */}
+      {/* Bottom-Right Contextual Action, Jump & Punch Buttons */}
       <div className="fixed bottom-4 right-4 flex flex-col items-end gap-2 pointer-events-auto">
+        <div className="flex items-center gap-2">
+          {onPunch && (
+            <button
+              type="button"
+              data-testid="mobile-punch-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onPunch();
+              }}
+              aria-label="Punch or Fight"
+              className="h-10 px-3 rounded-lg border border-[#e05a3a]/70 bg-[#521e16]/90 text-[#ffe1d6] text-xs font-bold shadow-lg active:scale-95 cursor-pointer"
+            >
+              Punch
+            </button>
+          )}
+          {onJump && (
+            <button
+              type="button"
+              data-testid="mobile-jump-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onJump();
+              }}
+              aria-label="Jump"
+              className="h-10 px-3 rounded-lg border border-[#5ba395]/70 bg-[#1a3a35]/90 text-[#d9f5ee] text-xs font-bold shadow-lg active:scale-95 cursor-pointer"
+            >
+              Jump
+            </button>
+          )}
+        </div>
         {prompt?.secondaryLabel && (
           <button
             type="button"

@@ -6,7 +6,15 @@ import {
 import { LIVING_HOUSES } from './livingHouses';
 import type { GameManager } from './Services';
 
-export type AmbientPedestrianState = 'walking' | 'waiting' | 'idle' | 'crossing' | 'fleeing';
+export type AmbientPedestrianState =
+  | 'walking'
+  | 'waiting'
+  | 'idle'
+  | 'crossing'
+  | 'fleeing'
+  | 'fighting'
+  | 'hit_react'
+  | 'injured';
 
 export type PedestrianRoutineRole = 'college_student' | 'office_worker' | 'bus_commuter' | 'shopper';
 
@@ -305,6 +313,19 @@ function buildCityPedestrianGraph(): Waypoint[] {
   const downtownPlaza = addNode(104, 17.0, 'plaza', undefined, 'office', 'Race Course Plaza');
   connect(grandSouth[16], downtownPlaza);
 
+  // Kovai City Police Station (B-2 RS Puram) & Indian Hospitals plazas
+  const policeFront = addNode(-29.0, 16.5, 'plaza', undefined, 'office', 'Kovai City Police Station');
+  connect(grandSouth[3], policeFront);
+  connect(grandSouth[4], policeFront);
+
+  const generalHospitalFront = addNode(111.0, 3.8, 'plaza', undefined, 'office', 'Kovai General Hospital');
+  connect(grandNorth[16], generalHospitalFront);
+  connect(grandNorth[17], generalHospitalFront);
+
+  const medicalCenterFront = addNode(-68.0, 61.8, 'plaza', undefined, 'office', 'Sri Kovai Medical Hospital');
+  connect(southSouth[0], medicalCenterFront);
+  connect(southSouth[1], medicalCenterFront);
+
   return nodes;
 }
 
@@ -521,6 +542,16 @@ export class AmbientPedestrianSystem {
 
     const toRemove: string[] = [];
     for (const [id, agent] of this.agents.entries()) {
+      if (agent.state === 'fighting' || agent.state === 'hit_react' || agent.state === 'injured') {
+        const dx = agent.x - playerX;
+        const dz = agent.z - playerZ;
+        agent.distanceToPlayer = Math.hypot(dx, dz);
+        agent.lodLevel = agent.distanceToPlayer < 28 ? 0 : agent.distanceToPlayer < 58 ? 1 : 2;
+        if (agent.speed > 0.1) {
+          agent.walkCycle += agent.speed * dt * 2.8;
+        }
+        continue;
+      }
       this.updateAgent(agent, dt, traffic);
 
       const dx = agent.x - playerX;
@@ -1036,21 +1067,32 @@ export class AmbientPedestrianSystem {
 
   private applyPedestrianSeparation(dt: number): void {
     const list = Array.from(this.agents.values());
-    const minSep = 0.85;
+    const minSep = 0.78;
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
-      if (a.state === 'waiting') continue;
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
-        if (b.state === 'waiting') continue;
         const dx = b.x - a.x;
         const dz = b.z - a.z;
         const dSq = dx * dx + dz * dz;
         if (dSq > 1e-4 && dSq < minSep * minSep) {
           const d = Math.sqrt(dSq);
-          const push = ((minSep - d) * 0.5) * Math.min(1, dt * 8);
+          const push = ((minSep - d) * 0.55) * Math.min(1, Math.max(0.25, dt * 12));
           const nx = dx / d;
           const nz = dz / d;
+
+          const aFixed = a.state === 'waiting' || a.state === 'injured';
+          const bFixed = b.state === 'waiting' || b.state === 'injured';
+          if (aFixed && bFixed) continue;
+
+          if (aFixed && !bFixed) {
+            this.advancePositionSafely(b, nx * push * 1.8, nz * push * 1.8, dt);
+            continue;
+          }
+          if (bFixed && !aFixed) {
+            this.advancePositionSafely(a, -nx * push * 1.8, -nz * push * 1.8, dt);
+            continue;
+          }
 
           const aFx = Math.sin(a.yaw);
           const aFz = Math.cos(a.yaw);
@@ -1065,7 +1107,7 @@ export class AmbientPedestrianSystem {
             const bRx = -bFz;
             const bRz = bFx;
             const sidePush = push * 0.95;
-            const backPush = push * 0.35;
+            const backPush = push * 0.45;
             this.advancePositionSafely(a, -nx * backPush + aRx * sidePush, -nz * backPush + aRz * sidePush, dt);
             this.advancePositionSafely(b, nx * backPush + bRx * sidePush, nz * backPush + bRz * sidePush, dt);
           } else {
@@ -1073,13 +1115,36 @@ export class AmbientPedestrianSystem {
             const tx = -nz;
             const tz = nx;
             const sideSign = (a.seed & 1) === 0 ? 1 : -1;
-            const sidePush = push * 0.35 * sideSign;
+            const sidePush = push * 0.4 * sideSign;
             this.advancePositionSafely(a, -nx * push + tx * sidePush, -nz * push + tz * sidePush, dt);
             this.advancePositionSafely(b, nx * push - tx * sidePush, nz * push - tz * sidePush, dt);
           }
         }
       }
     }
+  }
+
+  public getRawAgents(): IterableIterator<AmbientPedestrianAgent> {
+    return this.agents.values();
+  }
+
+  public getAgentById(id: string): AmbientPedestrianAgent | undefined {
+    return this.agents.get(id);
+  }
+
+  public setAgentPosition(id: string, x: number, z: number): void {
+    const a = this.agents.get(id);
+    if (a) {
+      a.x = x;
+      a.z = z;
+    }
+  }
+
+  public respawnAtHospitalOrReset(id: string): void {
+    const a = this.agents.get(id);
+    if (!a) return;
+    a.state = 'walking';
+    a.speed = 0;
   }
 
   public triggerFleeAt(sourceX: number, sourceZ: number, radius: number): void {

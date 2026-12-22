@@ -9,6 +9,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { sampleCityGroundElevation } from '../core/cityMapLayout';
+import type { CombatantNpcState, NpcAnimAction } from '../core/policeAndMedical';
+import {
+  applyCoimbatorePoseOverlay,
+  collectCoimbatoreRigBones,
+  type CoimbatoreRigBones,
+} from './coimbatoreHumanRig';
 
 export type CoimbatoreActionName = 'Idle' | 'Walk' | 'Wave' | 'Talk' | 'Pray' | 'Sit';
 
@@ -277,12 +283,16 @@ export class RiggedCoimbatoreCharacter {
   public readonly actions = new Map<CoimbatoreActionName, THREE.AnimationAction>();
   public currentAction: CoimbatoreActionName = 'Idle';
   public readonly shadowMesh: THREE.Mesh;
+  public readonly proxyMesh: THREE.Mesh;
+  private readonly modelInner: THREE.Object3D;
+  private readonly bones: CoimbatoreRigBones;
 
   private wpIndex = 0;
   private dwell: number;
   private targetYaw: number;
   private readonly groundYOffset: number;
   private readonly matList: THREE.Material[] = [];
+  private isMovingNow = false;
 
   constructor(
     public readonly script: CoimbatoreCharacterScript,
@@ -290,10 +300,15 @@ export class RiggedCoimbatoreCharacter {
     clips: THREE.AnimationClip[],
     shadowGeo: THREE.BufferGeometry,
     shadowMat: THREE.Material,
+    proxyGeo: THREE.BufferGeometry,
+    proxyMat: THREE.Material,
     castShadow: boolean,
   ) {
-    this.root = gltfScene;
+    this.root = new THREE.Group();
     this.root.name = `CoimbatoreNPC_${script.id}`;
+    this.modelInner = gltfScene;
+    this.root.add(gltfScene);
+    this.bones = collectCoimbatoreRigBones(gltfScene);
 
     // Ground the character cleanly & configure shadows
     const box = new THREE.Box3().setFromObject(gltfScene);
@@ -318,8 +333,14 @@ export class RiggedCoimbatoreCharacter {
     // Attach soft contact shadow underneath character flush with ground
     this.shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
     this.shadowMesh.rotation.x = -Math.PI / 2;
-    this.shadowMesh.position.y = 0.02 - yOffset;
+    this.shadowMesh.position.y = 0.02;
     this.root.add(this.shadowMesh);
+
+    this.proxyMesh = new THREE.Mesh(proxyGeo, proxyMat);
+    this.proxyMesh.position.y = 0.9;
+    this.proxyMesh.userData.interactKey = `citizen:${script.id}`;
+    this.proxyMesh.userData.citizenId = script.id;
+    this.root.add(this.proxyMesh);
 
     this.mixer = new THREE.AnimationMixer(gltfScene);
     for (const clip of clips) {
@@ -343,16 +364,67 @@ export class RiggedCoimbatoreCharacter {
     this.mixer.update(Math.random() * 1.4);
   }
 
-  public play(name: CoimbatoreActionName, fadeSeconds = 0.28): void {
+  public isStationary(): boolean {
+    return !this.isMovingNow;
+  }
+
+  public setPositionXZ(x: number, z: number): void {
+    const gy = sampleCityGroundElevation(x, z);
+    this.root.position.set(x, Math.max(this.script.startY, gy) + this.groundYOffset, z);
+  }
+
+  public play(name: CoimbatoreActionName, fadeSeconds = 0.28, timeScale = 1): void {
     const next = this.actions.get(name);
-    if (!next || (this.currentAction === name && next.isRunning())) return;
+    if (!next) return;
+    if (this.currentAction === name && next.isRunning()) {
+      next.setEffectiveTimeScale(timeScale);
+      return;
+    }
     const prev = this.actions.get(this.currentAction);
-    next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(fadeSeconds).play();
+    next.reset().setEffectiveTimeScale(timeScale).setEffectiveWeight(1).fadeIn(fadeSeconds).play();
     if (prev && prev !== next) prev.fadeOut(fadeSeconds);
     this.currentAction = name;
   }
 
-  public update(dt: number, playerX: number, playerZ: number): void {
+  public update(
+    dt: number,
+    playerX: number,
+    playerZ: number,
+    combatState?: CombatantNpcState,
+    tSec = 0,
+  ): void {
+    if (combatState) {
+      if (combatState.state === 'loaded_in_ambulance') {
+        this.root.visible = false;
+        this.proxyMesh.visible = false;
+        return;
+      }
+      this.root.visible = true;
+      this.proxyMesh.visible = combatState.state !== 'injured';
+      this.isMovingNow = combatState.speed > 0.1;
+      const gy = sampleCityGroundElevation(combatState.x, combatState.z);
+      this.root.position.set(combatState.x, gy + this.groundYOffset, combatState.z);
+      this.root.rotation.y = combatState.yaw;
+
+      const clipName: CoimbatoreActionName =
+        combatState.anim === 'run' ? 'Walk' : 'Idle';
+      this.play(clipName, 0.18, combatState.anim === 'run' ? 1.65 : 1.0);
+      this.mixer.update(dt);
+      applyCoimbatorePoseOverlay(
+        this.modelInner,
+        this.bones,
+        combatState.anim as NpcAnimAction,
+        tSec,
+        combatState.seed,
+      );
+      return;
+    }
+
+    this.root.visible = true;
+    this.proxyMesh.visible = true;
+    this.modelInner.rotation.x = 0;
+    this.modelInner.position.y = 0;
+
     const wp = this.script.waypoints[this.wpIndex % this.script.waypoints.length];
     if (!wp) return;
 
@@ -364,6 +436,7 @@ export class RiggedCoimbatoreCharacter {
 
     if (this.dwell > 0) {
       this.dwell -= dt;
+      this.isMovingNow = false;
       if (playerGreeting && distP < 2.6) {
         this.targetYaw = Math.atan2(dxP, dzP);
         this.play('Wave', 0.3);
@@ -381,6 +454,7 @@ export class RiggedCoimbatoreCharacter {
       const dz = wp.z - this.root.position.z;
       const dist = Math.hypot(dx, dz);
       if (dist < 0.1) {
+        this.isMovingNow = false;
         this.dwell = wp.dwellSeconds;
         if (wp.facingY !== undefined) {
           this.targetYaw = wp.facingY;
@@ -388,9 +462,11 @@ export class RiggedCoimbatoreCharacter {
         this.play(wp.action, 0.28);
       } else if (distP < 1.35) {
         // Politely pause if player stands directly in path
+        this.isMovingNow = false;
         this.targetYaw = Math.atan2(dxP, dzP);
         this.play('Idle', 0.25);
       } else {
+        this.isMovingNow = true;
         const step = Math.min(dist, this.script.walkSpeed * dt);
         const nx = this.root.position.x + (dx / dist) * step;
         const nz = this.root.position.z + (dz / dist) * step;
@@ -407,7 +483,7 @@ export class RiggedCoimbatoreCharacter {
 
   public dispose(): void {
     this.mixer.stopAllAction();
-    this.mixer.uncacheRoot(this.root);
+    this.mixer.uncacheRoot(this.modelInner);
     for (const m of this.matList) m.dispose();
   }
 }
@@ -415,9 +491,12 @@ export class RiggedCoimbatoreCharacter {
 export class CoimbatoreCitizenCrowd {
   public readonly group = new THREE.Group();
   public readonly citizens: RiggedCoimbatoreCharacter[] = [];
+  public readonly interactProxies: THREE.Mesh[] = [];
 
   private readonly shadowGeo: THREE.CircleGeometry;
   private readonly shadowMat: THREE.MeshBasicMaterial;
+  private readonly proxyGeo: THREE.CylinderGeometry;
+  private readonly proxyMat: THREE.MeshBasicMaterial;
   private readonly loader = new GLTFLoader();
   private disposed = false;
 
@@ -432,6 +511,8 @@ export class CoimbatoreCitizenCrowd {
       opacity: 0.36,
       depthWrite: false,
     });
+    this.proxyGeo = new THREE.CylinderGeometry(0.32, 0.32, 1.72, 8);
+    this.proxyMat = new THREE.MeshBasicMaterial({ visible: false });
 
     this.spawnAll(castShadow);
   }
@@ -453,10 +534,13 @@ export class CoimbatoreCitizenCrowd {
               gltf.animations,
               this.shadowGeo,
               this.shadowMat,
+              this.proxyGeo,
+              this.proxyMat,
               castShadow,
             );
             this.group.add(controller.root);
             this.citizens.push(controller);
+            this.interactProxies.push(controller.proxyMesh);
           } catch (err) {
             console.warn(`[CoimbatoreCitizenCrowd] Failed to load ${script.id}:`, err);
           }
@@ -465,9 +549,20 @@ export class CoimbatoreCitizenCrowd {
     }
   }
 
-  public update(dt: number, playerX: number, playerZ: number): void {
+  public getCitizenById(id: string): RiggedCoimbatoreCharacter | undefined {
+    return this.citizens.find((c) => c.script.id === id);
+  }
+
+  public update(
+    dt: number,
+    playerX: number,
+    playerZ: number,
+    getCombatState?: (citizenId: string) => CombatantNpcState | undefined,
+    tSec = 0,
+  ): void {
     for (let i = 0; i < this.citizens.length; i++) {
-      this.citizens[i].update(dt, playerX, playerZ);
+      const c = this.citizens[i];
+      c.update(dt, playerX, playerZ, getCombatState?.(c.script.id), tSec);
     }
   }
 
@@ -485,7 +580,10 @@ export class CoimbatoreCitizenCrowd {
       c.dispose();
     }
     this.citizens.length = 0;
+    this.interactProxies.length = 0;
     this.shadowGeo.dispose();
     this.shadowMat.dispose();
+    this.proxyGeo.dispose();
+    this.proxyMat.dispose();
   }
 }
