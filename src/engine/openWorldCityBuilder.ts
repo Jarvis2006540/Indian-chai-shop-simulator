@@ -641,8 +641,9 @@ export class OpenWorldCityVisuals {
       rawTreeCoords.push({ x: 166.5, z, palm: true, scale: 1.06 });
     }
     const isTreeClear = (tx: number, tz: number): boolean => {
-      // Keep clear of Chai Adda + Nilgiri Dairy + front pedestrian crosswalks
+      // Keep clear of Chai Adda + Nilgiri Dairy + B-2 Police Station & Side Parking Bay + front pedestrian crosswalks
       if (tx >= -14 && tx <= 25 && tz >= -14 && tz <= 16.5) return false;
+      if (tx >= -44 && tx <= -25 && tz >= -31 && tz <= -2) return false;
       if (tx >= CANAL_BOUNDS.minX - 2 && tx <= CANAL_BOUNDS.maxX + 2) return false;
       for (const road of CITY_ROADS) {
         const clearance = road.width * 0.5 + 1.6;

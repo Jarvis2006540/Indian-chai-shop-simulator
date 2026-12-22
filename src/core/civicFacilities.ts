@@ -105,6 +105,13 @@ const PS_CX = -33.0;
 const PS_CZ = -20.5;
 const PS_YAW = -Math.PI / 2;
 
+export const POLICE_PARKING_PAD = {
+  centerX: -34.0,
+  centerZ: -9.6,
+  width: 8.4,
+  depth: 5.8,
+};
+
 export const INDIAN_POLICE_STATION: PoliceStationSpec = {
   id: 'police_station_b2',
   name: 'KOVAI CITY POLICE STATION (B-2)',
@@ -129,9 +136,9 @@ export const INDIAN_POLICE_STATION: PoliceStationSpec = {
     yaw: PS_YAW,
   },
   jeepSpot: {
-    x: -39.5,
-    z: -25.4,
-    yaw: Math.PI,
+    x: -34.2,
+    z: -9.6,
+    yaw: -Math.PI / 2,
   },
 };
 

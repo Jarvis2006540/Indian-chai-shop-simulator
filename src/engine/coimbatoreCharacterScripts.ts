@@ -45,7 +45,7 @@ export interface CoimbatoreCharacterScript {
  * and Temple Shrine Plaza (x ~ -36..-31, z ~ 4.6..5.7).
  */
 export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] = [
-  // --- College Corner (North Sidewalk, West of Chai Shop) ---
+  // --- Grand Ave North Curb Sidewalk Helpers (Clear z=4.65 walkway off curb vehicles!) ---
   {
     id: 'char_college_girl',
     modelFile: '/models/coimbatore/characters/person-01-college-girl.glb',
@@ -56,9 +56,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startY: 0.04,
     startYaw: 0.35,
     waypoints: [
-      { x: -16.2, z: 5.85, action: 'Talk', dwellSeconds: 4.5, facingY: 0.35 },
-      { x: -12.0, z: 5.85, action: 'Wave', dwellSeconds: 2.8, facingY: 0 },
-      { x: -8.6, z: 6.15, action: 'Idle', dwellSeconds: 3.5, facingY: 3.1 },
+      { x: -16.2, z: 4.65, action: 'Talk', dwellSeconds: 4.5, facingY: 0.35 },
+      { x: -12.0, z: 4.65, action: 'Wave', dwellSeconds: 2.8, facingY: 0 },
+      { x: -8.6, z: 4.85, action: 'Idle', dwellSeconds: 3.5, facingY: 3.1 },
     ],
   },
   {
@@ -71,9 +71,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startY: 0.04,
     startYaw: -0.55,
     waypoints: [
-      { x: -15.1, z: 6.15, action: 'Idle', dwellSeconds: 4.2, facingY: -0.55 },
-      { x: -19.2, z: 5.95, action: 'Talk', dwellSeconds: 3.0, facingY: 3.1 },
-      { x: -13.6, z: 5.9, action: 'Wave', dwellSeconds: 2.2, facingY: 0.4 },
+      { x: -15.1, z: 4.75, action: 'Idle', dwellSeconds: 4.2, facingY: -0.55 },
+      { x: -19.2, z: 4.65, action: 'Talk', dwellSeconds: 3.0, facingY: 3.1 },
+      { x: -13.6, z: 4.7, action: 'Wave', dwellSeconds: 2.2, facingY: 0.4 },
     ],
   },
 
@@ -89,9 +89,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startYaw: Math.PI,
     hasLongGarment: true,
     waypoints: [
-      { x: -35.4, z: 4.75, action: 'Pray', dwellSeconds: 5.4, facingY: Math.PI },
-      { x: -33.2, z: 5.85, action: 'Talk', dwellSeconds: 3.2, facingY: 0.8 },
-      { x: -37.8, z: 5.75, action: 'Idle', dwellSeconds: 3.0, facingY: -0.5 },
+      { x: -35.4, z: 4.65, action: 'Pray', dwellSeconds: 5.4, facingY: Math.PI },
+      { x: -33.2, z: 4.85, action: 'Talk', dwellSeconds: 3.2, facingY: 0.8 },
+      { x: -37.8, z: 4.75, action: 'Idle', dwellSeconds: 3.0, facingY: -0.5 },
     ],
   },
   {
@@ -105,9 +105,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startYaw: 0.4,
     hasLongGarment: true,
     waypoints: [
-      { x: -32.2, z: 5.65, action: 'Talk', dwellSeconds: 4.0, facingY: 0.4 },
-      { x: -34.2, z: 4.9, action: 'Pray', dwellSeconds: 4.5, facingY: Math.PI },
-      { x: -29.2, z: 5.9, action: 'Wave', dwellSeconds: 2.8, facingY: 0.1 },
+      { x: -32.2, z: 4.75, action: 'Talk', dwellSeconds: 4.0, facingY: 0.4 },
+      { x: -34.2, z: 4.65, action: 'Pray', dwellSeconds: 4.5, facingY: Math.PI },
+      { x: -29.2, z: 4.75, action: 'Wave', dwellSeconds: 2.8, facingY: 0.1 },
     ],
   },
   {
@@ -121,9 +121,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startYaw: 0.9,
     hasLongGarment: true,
     waypoints: [
-      { x: -37.4, z: 5.85, action: 'Idle', dwellSeconds: 4.5, facingY: 0.9 },
-      { x: -36.5, z: 4.95, action: 'Pray', dwellSeconds: 5.2, facingY: Math.PI },
-      { x: -38.8, z: 5.7, action: 'Idle', dwellSeconds: 4.0, facingY: 0.4 },
+      { x: -37.4, z: 4.75, action: 'Idle', dwellSeconds: 4.5, facingY: 0.9 },
+      { x: -36.5, z: 4.65, action: 'Pray', dwellSeconds: 5.2, facingY: Math.PI },
+      { x: -38.8, z: 4.7, action: 'Idle', dwellSeconds: 4.0, facingY: 0.4 },
     ],
   },
   {
@@ -137,9 +137,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startYaw: -2.5,
     hasLongGarment: true,
     waypoints: [
-      { x: -34.8, z: 5.05, action: 'Pray', dwellSeconds: 4.8, facingY: Math.PI },
-      { x: -29.8, z: 5.85, action: 'Wave', dwellSeconds: 2.8, facingY: 0.1 },
-      { x: -23.5, z: 5.9, action: 'Talk', dwellSeconds: 3.6, facingY: Math.PI },
+      { x: -34.8, z: 4.65, action: 'Pray', dwellSeconds: 4.8, facingY: Math.PI },
+      { x: -29.8, z: 4.75, action: 'Wave', dwellSeconds: 2.8, facingY: 0.1 },
+      { x: -23.5, z: 4.75, action: 'Talk', dwellSeconds: 3.6, facingY: Math.PI },
     ],
   },
 
@@ -154,9 +154,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startY: 0.04,
     startYaw: -1.5,
     waypoints: [
-      { x: -13.5, z: 5.55, action: 'Idle', dwellSeconds: 3.2, facingY: Math.PI },
-      { x: -8.5, z: 5.55, action: 'Idle', dwellSeconds: 2.6, facingY: 0 },
-      { x: 13.5, z: 5.55, action: 'Wave', dwellSeconds: 2.4, facingY: Math.PI },
+      { x: -13.5, z: 4.7, action: 'Idle', dwellSeconds: 3.2, facingY: Math.PI },
+      { x: -8.5, z: 4.7, action: 'Idle', dwellSeconds: 2.6, facingY: 0 },
+      { x: 13.5, z: 4.7, action: 'Wave', dwellSeconds: 2.4, facingY: Math.PI },
     ],
   },
   {
@@ -169,9 +169,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startY: 0.04,
     startYaw: -Math.PI / 2,
     waypoints: [
-      { x: 19.5, z: 14.55, action: 'Idle', dwellSeconds: 2.6, facingY: -Math.PI / 2 },
-      { x: -4.0, z: 14.55, action: 'Talk', dwellSeconds: 3.0, facingY: Math.PI },
-      { x: 8.5, z: 14.55, action: 'Idle', dwellSeconds: 2.2, facingY: Math.PI / 2 },
+      { x: 19.5, z: 15.85, action: 'Idle', dwellSeconds: 2.6, facingY: -Math.PI / 2 },
+      { x: -4.0, z: 15.85, action: 'Talk', dwellSeconds: 3.0, facingY: Math.PI },
+      { x: 8.5, z: 15.85, action: 'Idle', dwellSeconds: 2.2, facingY: Math.PI / 2 },
     ],
   },
 
@@ -186,9 +186,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startY: 0.04,
     startYaw: -0.2,
     waypoints: [
-      { x: 15.8, z: 5.85, action: 'Talk', dwellSeconds: 3.8, facingY: Math.PI },
-      { x: 21.8, z: 5.85, action: 'Idle', dwellSeconds: 3.2, facingY: Math.PI },
-      { x: 11.8, z: 5.85, action: 'Wave', dwellSeconds: 2.5, facingY: 0.2 },
+      { x: 15.8, z: 4.65, action: 'Talk', dwellSeconds: 3.8, facingY: Math.PI },
+      { x: 21.8, z: 4.65, action: 'Idle', dwellSeconds: 3.2, facingY: Math.PI },
+      { x: 11.8, z: 4.65, action: 'Wave', dwellSeconds: 2.5, facingY: 0.2 },
     ],
   },
   {
@@ -201,9 +201,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startY: 0.04,
     startYaw: 0.25,
     waypoints: [
-      { x: 19.6, z: 5.9, action: 'Talk', dwellSeconds: 4.0, facingY: Math.PI },
-      { x: 14.5, z: 5.9, action: 'Wave', dwellSeconds: 2.8, facingY: 0.15 },
-      { x: 23.8, z: 5.85, action: 'Idle', dwellSeconds: 3.2, facingY: Math.PI },
+      { x: 19.6, z: 4.75, action: 'Talk', dwellSeconds: 4.0, facingY: Math.PI },
+      { x: 14.5, z: 4.75, action: 'Wave', dwellSeconds: 2.8, facingY: 0.15 },
+      { x: 23.8, z: 4.7, action: 'Idle', dwellSeconds: 3.2, facingY: Math.PI },
     ],
   },
   {
@@ -216,9 +216,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startY: 0.04,
     startYaw: -1.2,
     waypoints: [
-      { x: 22.8, z: 6.18, action: 'Idle', dwellSeconds: 2.6, facingY: -1.2 },
-      { x: 12.6, z: 6.15, action: 'Talk', dwellSeconds: 3.0, facingY: Math.PI },
-      { x: 24.4, z: 6.15, action: 'Idle', dwellSeconds: 2.6, facingY: 0 },
+      { x: 22.8, z: 4.65, action: 'Idle', dwellSeconds: 2.6, facingY: -1.2 },
+      { x: 12.6, z: 4.65, action: 'Talk', dwellSeconds: 3.0, facingY: Math.PI },
+      { x: 24.4, z: 4.65, action: 'Idle', dwellSeconds: 2.6, facingY: 0 },
     ],
   },
 
@@ -234,9 +234,9 @@ export const COIMBATORE_CHARACTER_SCRIPTS: readonly CoimbatoreCharacterScript[] 
     startYaw: 2.85,
     hasLongGarment: true,
     waypoints: [
-      { x: -16.2, z: 14.85, action: 'Idle', dwellSeconds: 4.0, facingY: 0.0 },
-      { x: -8.4, z: 14.75, action: 'Wave', dwellSeconds: 3.0, facingY: Math.PI },
-      { x: -3.2, z: 14.9, action: 'Idle', dwellSeconds: 3.2, facingY: 2.6 },
+      { x: -16.2, z: 15.95, action: 'Idle', dwellSeconds: 4.0, facingY: 0.0 },
+      { x: -8.4, z: 15.95, action: 'Wave', dwellSeconds: 3.0, facingY: Math.PI },
+      { x: -3.2, z: 15.95, action: 'Idle', dwellSeconds: 3.2, facingY: 2.6 },
     ],
   },
   {

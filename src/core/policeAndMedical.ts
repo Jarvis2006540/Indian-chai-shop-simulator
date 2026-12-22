@@ -5,7 +5,11 @@ import {
 } from './civicFacilities';
 import type { CitySpatialIndex } from './cityMapLayout';
 import type { GameManager } from './Services';
-import type { DrivableVehicleSystem, VehicleAccidentEvent } from './vehicles';
+import {
+  resolveCircleVsVehicleObb,
+  type DrivableVehicleSystem,
+  type VehicleAccidentEvent,
+} from './vehicles';
 
 export type PoliceOfficerState =
   | 'patrol'
@@ -197,12 +201,12 @@ const OFFICER_PATROL_CONFIGS: readonly {
     name: 'SI Murugan',
     rank: 'Sub-Inspector',
     route: [
-      { x: -34.0, z: 14.8 },
-      { x: -8.0, z: 14.8 },
-      { x: 24.0, z: 14.8 },
-      { x: 24.0, z: 5.4 },
-      { x: -12.0, z: 5.4 },
-      { x: -38.0, z: 5.4 },
+      { x: -34.0, z: 15.95 },
+      { x: -8.0, z: 15.95 },
+      { x: 24.0, z: 15.95 },
+      { x: 24.0, z: 4.65 },
+      { x: -12.0, z: 4.65 },
+      { x: -38.0, z: 4.65 },
     ],
   },
   {
@@ -210,12 +214,12 @@ const OFFICER_PATROL_CONFIGS: readonly {
     name: 'Constable Selvi',
     rank: 'Beat Constable',
     route: [
-      { x: 32.0, z: 6.0 },
-      { x: 86.0, z: 6.0 },
-      { x: 118.0, z: 5.4 },
-      { x: 118.0, z: 14.8 },
-      { x: 86.0, z: 14.0 },
-      { x: 32.0, z: 14.0 },
+      { x: 32.0, z: 4.65 },
+      { x: 86.0, z: 4.95 },
+      { x: 118.0, z: 4.65 },
+      { x: 118.0, z: 15.95 },
+      { x: 86.0, z: 15.05 },
+      { x: 32.0, z: 15.95 },
     ],
   },
   {
@@ -223,12 +227,12 @@ const OFFICER_PATROL_CONFIGS: readonly {
     name: 'Traffic SI Rajan',
     rank: 'Traffic Police',
     route: [
-      { x: -58.0, z: 58.6 },
-      { x: -20.0, z: 58.6 },
-      { x: 24.0, z: 58.6 },
-      { x: 24.0, z: 49.4 },
-      { x: -20.0, z: 49.4 },
-      { x: -58.0, z: 49.4 },
+      { x: -58.0, z: 60.4 },
+      { x: -20.0, z: 60.4 },
+      { x: 24.0, z: 60.4 },
+      { x: 24.0, z: 48.0 },
+      { x: -20.0, z: 48.0 },
+      { x: -58.0, z: 48.0 },
     ],
   },
   {
@@ -236,12 +240,12 @@ const OFFICER_PATROL_CONFIGS: readonly {
     name: 'Head Constable Devi',
     rank: 'Head Constable',
     route: [
-      { x: -41.2, z: 48.0 },
-      { x: -41.2, z: 16.0 },
-      { x: -41.2, z: -28.0 },
-      { x: -50.8, z: -28.0 },
-      { x: -50.8, z: 16.0 },
-      { x: -50.8, z: 48.0 },
+      { x: -39.8, z: 48.0 },
+      { x: -39.8, z: 16.0 },
+      { x: -39.8, z: -28.0 },
+      { x: -52.2, z: -28.0 },
+      { x: -52.2, z: 16.0 },
+      { x: -52.2, z: 48.0 },
     ],
   },
   {
@@ -249,10 +253,10 @@ const OFFICER_PATROL_CONFIGS: readonly {
     name: 'Constable Prakash',
     rank: 'Patrol Officer',
     route: [
-      { x: -36.0, z: -33.4 },
-      { x: 22.0, z: -33.4 },
-      { x: 22.0, z: -42.6 },
-      { x: -36.0, z: -42.6 },
+      { x: -36.0, z: -31.8 },
+      { x: 22.0, z: -31.8 },
+      { x: 22.0, z: -44.2 },
+      { x: -36.0, z: -44.2 },
     ],
   },
   {
@@ -260,9 +264,9 @@ const OFFICER_PATROL_CONFIGS: readonly {
     name: 'Traffic SI Karthik',
     rank: 'IT Park Beat Officer',
     route: [
-      { x: 133.2, z: -90.0 },
-      { x: 133.2, z: -14.0 },
-      { x: 133.2, z: 42.0 },
+      { x: 134.6, z: -90.0 },
+      { x: 134.6, z: -14.0 },
+      { x: 134.6, z: 42.0 },
     ],
   },
   {
@@ -272,8 +276,8 @@ const OFFICER_PATROL_CONFIGS: readonly {
     route: [
       { x: -55.0, z: -20.5 },
       { x: -92.0, z: -20.5 },
-      { x: -92.0, z: 5.4 },
-      { x: -55.0, z: 5.4 },
+      { x: -92.0, z: 4.65 },
+      { x: -55.0, z: 4.65 },
     ],
   },
 ];
@@ -1089,6 +1093,36 @@ export class PoliceAndMedicalSystem {
     };
   }
 
+  private isBlockedForOfficer(x: number, z: number, vehicles?: DrivableVehicleSystem): boolean {
+    if (this.spatialIndex?.isBlockedCircle(x, z, 0.36)) return true;
+    if (vehicles) {
+      for (const v of vehicles.getAllVehicles()) {
+        if (resolveCircleVsVehicleObb(x, z, 0.42, v).collided) return true;
+      }
+    }
+    return false;
+  }
+
+  private steerOfficerClear(
+    o: InternalOfficer,
+    desiredYaw: number,
+    vehicles?: DrivableVehicleSystem,
+  ): number {
+    const clearAt = (yaw: number): boolean => {
+      const sx = Math.sin(yaw);
+      const sz = Math.cos(yaw);
+      return (
+        !this.isBlockedForOfficer(o.x + sx * 0.9, o.z + sz * 0.9, vehicles) &&
+        !this.isBlockedForOfficer(o.x + sx * 1.75, o.z + sz * 1.75, vehicles)
+      );
+    };
+    if (clearAt(desiredYaw)) return desiredYaw;
+    for (const off of [0.5, -0.5, 0.95, -0.95, 1.38, -1.38]) {
+      if (clearAt(desiredYaw + off)) return desiredYaw + off;
+    }
+    return desiredYaw;
+  }
+
   public update(
     dt: number,
     playerX: number,
@@ -1305,14 +1339,16 @@ export class PoliceAndMedicalSystem {
           o.speed = runSpeed;
           o.walkCycle += runSpeed * stepDt * 2.8;
           o.anim = 'run';
+          const steeredYaw = this.steerOfficerClear(o, Math.atan2(dx, dz), vehicles);
+          o.yaw = lerpAngle(o.yaw, steeredYaw, 10 * stepDt);
           const nx = o.x + Math.sin(o.yaw) * runSpeed * stepDt;
           const nz = o.z + Math.cos(o.yaw) * runSpeed * stepDt;
-          if (!this.spatialIndex || !this.spatialIndex.isBlockedCircle(nx, nz, 0.34)) {
+          if (!this.isBlockedForOfficer(nx, nz, vehicles)) {
             o.x = nx;
             o.z = nz;
-          } else if (!this.spatialIndex.isBlockedCircle(nx, o.z, 0.34)) {
+          } else if (!this.isBlockedForOfficer(nx, o.z, vehicles)) {
             o.x = nx;
-          } else if (!this.spatialIndex.isBlockedCircle(o.x, nz, 0.34)) {
+          } else if (!this.isBlockedForOfficer(o.x, nz, vehicles)) {
             o.z = nz;
           }
         }
@@ -1321,24 +1357,29 @@ export class PoliceAndMedicalSystem {
         o.anim = 'police_halt';
         o.yaw = lerpAngle(o.yaw, Math.atan2(playerX - o.x, playerZ - o.z), 8 * stepDt);
       } else {
-        // Real-time road & sidewalk patrol
+        // Real-time road & sidewalk patrol with smooth vehicle/obstacle avoidance steering
         o.state = 'patrol';
         o.anim = 'police_patrol';
         const wp = o.route[o.wpIdx % o.route.length];
         const dx = wp.x - o.x;
         const dz = wp.z - o.z;
         const dist = Math.hypot(dx, dz);
-        if (dist < 0.7) {
+        if (dist < 0.75) {
           o.wpIdx = (o.wpIdx + 1) % o.route.length;
         } else {
           const patrolSpeed = 1.45;
           o.speed = patrolSpeed;
           o.walkCycle += patrolSpeed * stepDt * 2.7;
-          o.yaw = lerpAngle(o.yaw, Math.atan2(dx, dz), 7 * stepDt);
+          const steeredYaw = this.steerOfficerClear(o, Math.atan2(dx, dz), vehicles);
+          o.yaw = lerpAngle(o.yaw, steeredYaw, 8.5 * stepDt);
           const nx = o.x + Math.sin(o.yaw) * patrolSpeed * stepDt;
           const nz = o.z + Math.cos(o.yaw) * patrolSpeed * stepDt;
-          if (!this.spatialIndex || !this.spatialIndex.isBlockedCircle(nx, nz, 0.34)) {
+          if (!this.isBlockedForOfficer(nx, nz, vehicles)) {
             o.x = nx;
+            o.z = nz;
+          } else if (!this.isBlockedForOfficer(nx, o.z, vehicles)) {
+            o.x = nx;
+          } else if (!this.isBlockedForOfficer(o.x, nz, vehicles)) {
             o.z = nz;
           } else {
             o.wpIdx = (o.wpIdx + 1) % o.route.length;

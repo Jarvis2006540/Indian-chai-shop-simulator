@@ -1033,6 +1033,7 @@ export default function App() {
           emergencyDuty={emergencyDuty}
           festivalBanner={festivalBanner}
           rtoSnapshot={rtoSnapshot}
+          theatreSnapshot={theatreSnapshot}
           seatedInTheatreTier={seatedInTheatreTier}
           onStandUpFromTheatre={() => engineRef.current?.standUpFromTheatre()}
           onToggleEmergencyDuty={() => engineRef.current?.toggleEmergencyDuty()}

@@ -178,26 +178,27 @@ export function sampleTheatreElevation(x: number, z: number, currentGroundY: num
     return 0.06;
   }
 
-  // Balcony Side Staircase (lx: -9.6 .. -7.6, lz: +3.5 .. +8.4 rising as you walk -Z toward Balcony!)
-  if (lx >= -9.6 && lx <= -7.6 && lz >= 3.5 && lz <= 8.4) {
-    const frac = Math.max(0, Math.min(1, (8.4 - lz) / (8.4 - 3.5)));
+  // Balcony Side Staircase (lx: -9.6 .. -7.6, lz: +3.4 .. +8.2 rising smoothly from Lobby 0.08m up to 3.88m!)
+  if (lx >= -9.6 && lx <= -7.6 && lz >= 3.4 && lz <= 8.2) {
+    const frac = Math.max(0, Math.min(1, (8.2 - lz) / (8.2 - 3.4)));
     const stepped = Math.round(frac * 18) / 18;
     return 0.08 + stepped * 3.8;
   }
 
-  // Balcony Upper Overhang Deck (lz: +3.2 .. +7.8 when already elevated above 2.3m)
-  if (currentGroundY >= 2.3 && lz >= 3.1 && lz <= 8.4 && lx >= -9.6 && lx <= 9.6) {
-    if (lz >= 3.8 && lz <= 7.2 && Math.abs(lx) <= 7.6) {
-      const br = Math.max(0, Math.min(2.2, (lz - 3.8) / 1.3));
-      return 3.88 + br * 0.32;
+  // Balcony Upper Overhang Deck & Top Stair Landing (lz: +2.2 .. +8.2 when elevated >= 2.2m)
+  if (currentGroundY >= 2.2 && lz >= 2.2 && lz <= 8.4 && lx >= -9.6 && lx <= 9.6) {
+    // Stepped seat tiers on Balcony Rows J, K, L (lz >= 4.0, within seat deck lx >= -7.4)
+    if (lz >= 4.0 && lz <= 7.6 && Math.abs(lx) <= 7.4) {
+      const br = Math.max(0, Math.min(2, Math.floor((lz - 4.0) / 1.3)));
+      return 3.88 + br * 0.34;
     }
     return 3.88;
   }
 
-  // Circle Sloped Tier (ground-floor auditorium middle lz: -3.5 .. +2.4)
-  if (lz >= -3.5 && lz <= 2.4 && Math.abs(lx) <= 9.2 && currentGroundY < 2.3) {
-    const frac = Math.max(0, Math.min(1, (lz - -3.5) / (2.4 - -3.5)));
-    return 0.08 + frac * 1.35;
+  // Circle Sloped Tier (ground-floor auditorium middle lz: -3.6 .. +2.4)
+  if (lz >= -3.6 && lz <= 2.4 && Math.abs(lx) <= 9.2 && currentGroundY < 2.2) {
+    const frac = Math.max(0, Math.min(1, (lz - -3.6) / (2.4 - -3.6)));
+    return 0.08 + frac * 1.45;
   }
 
   return 0.08;
@@ -205,6 +206,8 @@ export function sampleTheatreElevation(x: number, z: number, currentGroundY: num
 
 export interface TheatreSeatWatchView {
   tier: SeatTierId;
+  seatRow: string | null;
+  seatNumber: number | null;
   seatX: number;
   seatEyeY: number;
   seatZ: number;
@@ -214,18 +217,34 @@ export interface TheatreSeatWatchView {
   standZ: number;
 }
 
+export function getTheatreSeatWorldPos(seat: SeatInstanceTransform): { x: number; y: number; z: number } {
+  const t = SHANTHI_THEATRE_SPEC;
+  const cosY = Math.cos(t.facingYaw);
+  const sinY = Math.sin(t.facingYaw);
+  return {
+    x: t.centerX + seat.lx * cosY + seat.lz * sinY,
+    y: seat.ly,
+    z: t.centerZ - seat.lx * sinY + seat.lz * cosY,
+  };
+}
+
 /**
- * Returns exact world seat coordinates, camera look yaw toward the 70mm CinemaScope screen,
+ * Returns exact world seat coordinates (using the player's booked seat when provided),
+ * camera look yaw toward the 70mm CinemaScope screen,
  * and safe central-aisle standing coordinates when the player gets up to exit.
  */
-export function getSeatWatchView(tier: SeatTierId): TheatreSeatWatchView {
+export function getSeatWatchView(
+  tier: SeatTierId,
+  assignedSeat?: { row: string; number: number; lx: number; ly: number; lz: number } | null,
+): TheatreSeatWatchView {
   const t = SHANTHI_THEATRE_SPEC;
-  const seatLocal =
-    tier === 'balcony'
-      ? { lx: -2.2, floorY: 3.88, lz: 4.2, aisleZ: 5.0 }
+  const seatLocal = assignedSeat
+    ? { lx: assignedSeat.lx, floorY: assignedSeat.ly, lz: assignedSeat.lz, aisleZ: assignedSeat.lz }
+    : tier === 'balcony'
+      ? { lx: -2.4, floorY: 3.88, lz: 4.2, aisleZ: 3.0 }
       : tier === 'circle'
-        ? { lx: -2.2, floorY: 0.56, lz: -2.15, aisleZ: -1.8 }
-        : { lx: -2.2, floorY: 0.08, lz: -7.65, aisleZ: -7.4 };
+        ? { lx: -2.35, floorY: 0.56, lz: -2.15, aisleZ: -1.8 }
+        : { lx: -2.4, floorY: 0.08, lz: -7.65, aisleZ: -7.4 };
 
   const cosY = Math.cos(t.facingYaw);
   const sinY = Math.sin(t.facingYaw);
@@ -239,6 +258,8 @@ export function getSeatWatchView(tier: SeatTierId): TheatreSeatWatchView {
 
   return {
     tier,
+    seatRow: assignedSeat?.row ?? null,
+    seatNumber: assignedSeat?.number ?? null,
     seatX,
     seatEyeY: seatLocal.floorY + 1.08,
     seatZ,
@@ -267,8 +288,9 @@ export function getTheatreColliders(): AabbCollider[] {
     box(-hw, hw, hd - 0.35, hd, 3.3, 12),
     // Exterior Ticket Counter Booth (on porch at lx: -4.8..-2.8, lz: +13.1..+14.4)
     box(-5.2, -3.0, hd + 0.1, hd + 1.5, 0, 3.2),
-    // Auditorium Divider Wall between Lobby & Dark Hall at lz = +8.5 (open wide central & side doorways!)
-    box(-hw + 0.35, -2.0, 8.35, 8.65, 0, 3.4),
+    // Auditorium Divider Wall between Lobby & Dark Hall at lz = +8.5:
+    // Leaves Central Aisle (-2.0..+2.0) AND Left Balcony Stairway Arch (-9.65..-7.5) cleanly open!
+    box(-7.5, -2.0, 8.35, 8.65, 0, 3.4),
     box(2.0, hw - 0.35, 8.35, 8.65, 0, 3.4),
     // Snack Counter inside Lobby
     box(3.5, 8.5, 10.8, 12.2, 0, 2.5),
@@ -279,9 +301,9 @@ export function getTheatreColliders(): AabbCollider[] {
     box(1.1, 7.5, -9.2, -4.2, 0, 2.0), // Stalls Right
     box(-7.6, -1.1, -3.8, 2.1, 0, 2.5), // Circle Left
     box(1.1, 7.6, -3.8, 2.1, 0, 2.5), // Circle Right
-    // Balcony Parapet Safety Railing (prevents falling from 3.88m Balcony onto Circle below!)
-    box(-7.6, hw - 0.35, 3.05, 3.35, 3.3, 6.2),
-    box(-7.6, -7.3, 3.3, 8.4, 3.3, 6.2), // Balcony stair rail
+    // Balcony Front Parapet Safety Railing (front edge lz = 2.25) + Stairwell Drop-off Rail (lx = -7.55, lz = 3.55..8.2 ONLY -> leaves top landing lz=2.25..3.55 wide open!)
+    box(-9.65, hw - 0.35, 2.15, 2.42, 3.3, 6.2),
+    box(-7.68, -7.42, 3.55, 8.3, 3.3, 6.2),
   ];
 }
 
@@ -317,6 +339,17 @@ export interface TheatreSnapshot {
   isHousefull: boolean;
   playerTicketTier: SeatTierId | null;
   playerTicketSeatLabel: string | null;
+  playerAssignedSeat: {
+    row: string;
+    number: number;
+    code: string;
+    lx: number;
+    ly: number;
+    lz: number;
+    worldX: number;
+    worldY: number;
+    worldZ: number;
+  } | null;
 }
 
 export class TheatreBookingSystem {
@@ -327,6 +360,7 @@ export class TheatreBookingSystem {
   private occupiedSeats = 118; // Default busy show with ~36 seats open
   private playerTicketTier: SeatTierId | null = null;
   private playerTicketSeatLabel: string | null = null;
+  private playerAssignedSeat: TheatreSnapshot['playerAssignedSeat'] = null;
 
   constructor(gm: GameManager) {
     this.gm = gm;
@@ -340,6 +374,7 @@ export class TheatreBookingSystem {
     this.occupiedSeats = 118;
     this.playerTicketTier = null;
     this.playerTicketSeatLabel = null;
+    this.playerAssignedSeat = null;
   }
 
   public syncScheduledShow(minuteOfDay: number): { changed: boolean; snapshot: TheatreSnapshot } {
@@ -352,6 +387,7 @@ export class TheatreBookingSystem {
       this.occupiedSeats = 114 + slot.slotIndex * 12;
       this.playerTicketTier = null;
       this.playerTicketSeatLabel = null;
+      this.playerAssignedSeat = null;
       return {
         changed: prevMovie !== this.currentMovieIndex,
         snapshot: this.getSnapshot(),
@@ -373,6 +409,7 @@ export class TheatreBookingSystem {
       isHousefull: available <= 0,
       playerTicketTier: this.playerTicketTier,
       playerTicketSeatLabel: this.playerTicketSeatLabel,
+      playerAssignedSeat: this.playerAssignedSeat ? { ...this.playerAssignedSeat } : null,
     };
   }
 
@@ -384,6 +421,7 @@ export class TheatreBookingSystem {
     if (this.occupiedSeats > THEATRE_TOTAL_SEATS) this.occupiedSeats = THEATRE_TOTAL_SEATS;
     this.playerTicketTier = null;
     this.playerTicketSeatLabel = null;
+    this.playerAssignedSeat = null;
     return this.getSnapshot();
   }
 
@@ -433,14 +471,35 @@ export class TheatreBookingSystem {
       'Other',
     );
     this.occupiedSeats = Math.min(THEATRE_TOTAL_SEATS, this.occupiedSeats + qty);
+
+    const tierSeats = THEATRE_SEAT_LAYOUT.filter((s) => s.tier === tier);
+    const aislePreferred = tierSeats.filter((s) => Math.abs(s.lx) <= 2.6);
+    const pool = aislePreferred.length > 0 ? aislePreferred : tierSeats;
+    const picked = pool[(this.occupiedSeats + clock.minuteOfDay) % pool.length];
+    const rowSeats = THEATRE_SEAT_LAYOUT.filter((s) => s.rowLetter === picked.rowLetter);
+    const seatNo = Math.max(1, rowSeats.findIndex((s) => s.index === picked.index) + 1);
+    const seatCode = `${picked.rowLetter}-${seatNo}`;
+    const worldPos = getTheatreSeatWorldPos(picked);
+
     this.playerTicketTier = tier;
-    this.playerTicketSeatLabel = `${tierDef.label} (Row ${tier === 'balcony' ? 'J' : tier === 'circle' ? 'F' : 'B'})`;
-    this.gm.progression.addXp(12, 'Watched Tamil Movie at Shanthi Cinemas');
+    this.playerTicketSeatLabel = `${tierDef.label} · Seat ${seatCode}`;
+    this.playerAssignedSeat = {
+      row: picked.rowLetter,
+      number: seatNo,
+      code: seatCode,
+      lx: picked.lx,
+      ly: picked.ly,
+      lz: picked.lz,
+      worldX: worldPos.x,
+      worldY: worldPos.y,
+      worldZ: worldPos.z,
+    };
+    this.gm.progression.addXp(12, 'Booked Shanthi Cinemas Ticket');
     this.gm.progression.adjustReputation(2);
 
     return {
       ok: true,
-      message: `Booked ${qty}× ${tierDef.label} for ${THEATRE_MOVIES[this.currentMovieIndex].title} (-₹${totalCost})! Enjoy the show!`,
+      message: `Ticket Confirmed: Seat ${seatCode} (${tierDef.label}) for ${THEATRE_MOVIES[this.currentMovieIndex].title} (-₹${totalCost})! Walk inside to your glowing seat!`,
       snapshot: this.getSnapshot(),
     };
   }

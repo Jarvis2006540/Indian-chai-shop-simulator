@@ -137,6 +137,24 @@ test('Shanthi Cinemas 3-tier auditorium, real banners/videos, central aisle, bal
   const booked = booking.buyTicket('balcony', 2);
   assert.equal(booked.ok, true);
   assert.equal(booked.snapshot.occupiedSeats, s0.occupiedSeats + 2);
+  assert.ok(booked.snapshot.playerAssignedSeat?.code, 'Should assign exact Row-Seat number after booking');
+  assert.ok(booked.snapshot.playerTicketSeatLabel?.includes(booked.snapshot.playerAssignedSeat!.code));
+
+  // Verify Balcony stair climb from Lobby (y=0.08) -> Top Landing (y=3.88) -> Balcony Rows J-L (walkable!)
+  const tYawCos = Math.cos(t.facingYaw);
+  const tYawSin = Math.sin(t.facingYaw);
+  const toWorld = (lx: number, lz: number) => ({
+    x: t.centerX + lx * tYawCos + lz * tYawSin,
+    z: t.centerZ - lx * tYawSin + lz * tYawCos,
+  });
+  const stairBottom = toWorld(-8.6, 8.0);
+  const stairTopLanding = toWorld(-8.6, 2.8);
+  const balconyEntryWalk = toWorld(-5.0, 2.8);
+  assert.equal(index.isBlockedCircle(stairBottom.x, stairBottom.z, 0.32, 0.08), false);
+  const topY = sampleCityGroundElevation(stairTopLanding.x, stairTopLanding.z, 3.88);
+  assert.ok(topY >= 3.8, `Balcony top landing should be ~3.88m, got ${topY}`);
+  assert.equal(index.isBlockedCircle(stairTopLanding.x, stairTopLanding.z, 0.32, topY), false);
+  assert.equal(index.isBlockedCircle(balconyEntryWalk.x, balconyEntryWalk.z, 0.32, topY), false);
 
   // When all seats sell out -> HOUSEFULL blocks new purchases
   booking.setHousefull(true);

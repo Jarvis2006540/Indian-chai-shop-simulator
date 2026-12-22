@@ -110,14 +110,14 @@ function buildCityPedestrianGraph(): Waypoint[] {
     }
   };
 
-  // Grand Avenue E-W (widened 8.8m carriageway z=5.6..14.4, North Bridge 40..84 sidewalks at z=4.95 / 15.05)
+  // Grand Avenue E-W (widened 8.8m carriageway z=5.6..14.4, sidewalks z=4.65 / 15.95 clear of parked curb vehicles; North Bridge 40..84 sidewalks at z=4.95 / 15.05)
   const grandXs = [-96, -70, -52.2, -39.8, -24, -10, 0, 10, 25, 36, 39, 52, 62, 72, 85, 88, 100.5, 114, 121.8];
   const grandCrossSet = new Set([3, 5, 8, 16, 18]); // x = -39.8, -10, 25, 100.5, 121.8
   const grandNorth = grandXs.map((x, idx) => {
     const onBridgeApproach = x >= 39 && x <= 85;
     return addNode(
       x,
-      onBridgeApproach ? 4.95 : 4.25,
+      onBridgeApproach ? 4.95 : 4.65,
       grandCrossSet.has(idx) ? 'crosswalk' : 'sidewalk',
       grandCrossSet.has(idx) ? 'ew' : undefined,
     );
@@ -126,7 +126,7 @@ function buildCityPedestrianGraph(): Waypoint[] {
     const onBridgeApproach = x >= 39 && x <= 85;
     return addNode(
       x,
-      onBridgeApproach ? 15.05 : 15.75,
+      onBridgeApproach ? 15.05 : 15.95,
       grandCrossSet.has(idx) ? 'crosswalk' : 'sidewalk',
       grandCrossSet.has(idx) ? 'ew' : undefined,
     );
@@ -785,14 +785,15 @@ export class AmbientPedestrianSystem {
     }
     watch.elapsed += dt;
     const moved = Math.hypot(agent.x - watch.anchorX, agent.z - watch.anchorZ);
-    if (moved >= 0.35) {
+    if (moved >= 0.32) {
       watch.anchorX = agent.x;
       watch.anchorZ = agent.z;
       watch.elapsed = 0;
       return;
     }
-    if (watch.elapsed < 1.1 || !wpTarget) return;
+    if (watch.elapsed < 0.85 || !wpTarget) return;
 
+    // Steer laterally around the blocking vehicle/object with realistic human detour steps
     const dx = wpTarget.x - agent.x;
     const dz = wpTarget.z - agent.z;
     const dist = Math.hypot(dx, dz);
@@ -802,18 +803,19 @@ export class AmbientPedestrianSystem {
     const uz = dz / dist;
     const rightX = -uz;
     const rightZ = ux;
-    const sideStep = watch.elapsed >= 1.8 ? 0.52 : 0.34;
-    const fwdStep = watch.elapsed >= 1.8 ? 0.45 : 0.2;
-
+    const detourYaw = Math.atan2(dx, dz);
+    const sideSign = (agent.seed & 1) === 0 ? 1 : -1;
     const candidates: [number, number][] = [
-      [agent.x + rightX * sideStep + ux * fwdStep, agent.z + rightZ * sideStep + uz * fwdStep],
-      [agent.x - rightX * sideStep + ux * fwdStep, agent.z - rightZ * sideStep + uz * fwdStep],
-      [agent.x + ux * 0.65, agent.z + uz * 0.65],
+      [agent.x + rightX * sideSign * 0.72 + ux * 0.35, agent.z + rightZ * sideSign * 0.72 + uz * 0.35],
+      [agent.x - rightX * sideSign * 0.72 + ux * 0.35, agent.z - rightZ * sideSign * 0.72 + uz * 0.35],
+      [agent.x + rightX * sideSign * 1.15, agent.z + rightZ * sideSign * 1.15],
+      [agent.x + ux * 0.55, agent.z + uz * 0.55],
     ];
     for (const [cx, cz] of candidates) {
-      if (!this.spatialIndex || !this.spatialIndex.isBlockedCircle(cx, cz, 0.35)) {
+      if (!this.isBlockedByAnyObstacle(cx, cz, 0.36)) {
         agent.x = cx;
         agent.z = cz;
+        agent.yaw = this.lerpAngle(agent.yaw, Math.atan2(cx - watch.anchorX, cz - watch.anchorZ) || detourYaw, 0.6);
         watch.anchorX = cx;
         watch.anchorZ = cz;
         watch.elapsed = 0;
@@ -821,13 +823,50 @@ export class AmbientPedestrianSystem {
       }
     }
 
+    // If trapped behind a completely walled dead-end, pick next connected open waypoint naturally
     if (watch.elapsed >= 2.2) {
-      agent.x = wpTarget.x;
-      agent.z = wpTarget.z;
+      const nextAlt = this.pickNextWaypoint(agent.currentWaypoint, agent.targetWaypoint, agent.routineRole);
+      if (nextAlt !== agent.targetWaypoint) {
+        agent.targetWaypoint = nextAlt;
+      } else if (!this.isBlockedByAnyObstacle(wpTarget.x, wpTarget.z, 0.35)) {
+        agent.x = wpTarget.x;
+        agent.z = wpTarget.z;
+      }
       watch.anchorX = agent.x;
       watch.anchorZ = agent.z;
       watch.elapsed = 0;
     }
+  }
+
+  /**
+   * Human whisker lookahead: steers left or right around parked vehicles, lamps, trees, and corners
+   * before bumping into them so NPCs walk fluidly like real city pedestrians.
+   */
+  private computeHumanSteeredYaw(agent: AmbientPedestrianAgent, desiredYaw: number): number {
+    if (!this.spatialIndex && this.activeVehicles.length === 0) return desiredYaw;
+    const probeDists = [0.85, 1.65];
+    const isClearAtYaw = (yaw: number): boolean => {
+      const sx = Math.sin(yaw);
+      const sz = Math.cos(yaw);
+      for (const d of probeDists) {
+        if (this.isBlockedByAnyObstacle(agent.x + sx * d, agent.z + sz * d, 0.38)) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    if (isClearAtYaw(desiredYaw)) return desiredYaw;
+
+    const bias = (agent.seed & 1) === 0 ? 1 : -1;
+    const offsets = [0.46, -0.46, 0.88, -0.88, 1.28, -1.28, 1.65, -1.65];
+    for (const rawOff of offsets) {
+      const candYaw = desiredYaw + rawOff * bias;
+      if (isClearAtYaw(candYaw)) {
+        return candYaw;
+      }
+    }
+    return desiredYaw;
   }
 
   private advancePositionSafely(agent: AmbientPedestrianAgent, stepX: number, stepZ: number, dt = 0.016): void {
@@ -923,8 +962,8 @@ export class AmbientPedestrianSystem {
 
     const dx = aimX - agent.x;
     const dz = aimZ - agent.z;
-    const targetYaw = Math.atan2(dx, dz);
-    agent.yaw = this.lerpAngle(agent.yaw, targetYaw, 8 * dt);
+    const steeredYaw = this.computeHumanSteeredYaw(agent, Math.atan2(dx, dz));
+    agent.yaw = this.lerpAngle(agent.yaw, steeredYaw, 10 * dt);
 
     if (distToTarget < 0.65) {
       const prev = agent.currentWaypoint;
@@ -1068,8 +1107,8 @@ export class AmbientPedestrianSystem {
     const dz = wpTarget.z - agent.z;
     const distToTarget = Math.hypot(dx, dz);
 
-    const targetYaw = Math.atan2(dx, dz);
-    agent.yaw = this.lerpAngle(agent.yaw, targetYaw, 10 * dt);
+    const targetYaw = this.computeHumanSteeredYaw(agent, Math.atan2(dx, dz));
+    agent.yaw = this.lerpAngle(agent.yaw, targetYaw, 11 * dt);
 
     agent.targetSpeed = WALK_SPEED_BASE * CROSSWALK_SPEED_MULT;
     agent.speed = this.lerp(agent.speed, agent.targetSpeed, 6 * dt);

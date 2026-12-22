@@ -23,13 +23,14 @@ test('Indian Police Station and Indian Hospitals have walkable interiors, lockup
   assert.equal(sampleCityGroundElevation(INDIAN_POLICE_STATION.centerX, INDIAN_POLICE_STATION.centerZ), 0.08);
   assert.equal(index.isBlockedCircle(INDIAN_POLICE_STATION.releasePos.x, INDIAN_POLICE_STATION.releasePos.z, 0.32), false);
   assert.equal(index.isBlockedCircle(INDIAN_POLICE_STATION.jailCellPos.x, INDIAN_POLICE_STATION.jailCellPos.z, 0.32), false);
-  // Parked police jeep stays on its side apron bay clear of the front doorway (-38.2, -20.5)
+  // Parked police jeep stays cleanly in its south side parking bay (z = -9.6, yaw = -Math.PI/2) clear of the front doorway (-38.2, -20.5)
+  assert.equal(INDIAN_POLICE_STATION.jeepSpot.yaw, -Math.PI / 2);
   assert.ok(
     Math.hypot(
       INDIAN_POLICE_STATION.jeepSpot.x - (INDIAN_POLICE_STATION.centerX - INDIAN_POLICE_STATION.depth * 0.5),
       INDIAN_POLICE_STATION.jeepSpot.z - INDIAN_POLICE_STATION.centerZ,
-    ) >= 3.5,
-    'Police jeep parking spot must not block front police station door entry',
+    ) >= 6.0,
+    'Police jeep side parking bay must sit cleanly beside police station and clear of front entrance',
   );
 
   // Verify Police Station is placed on a completely empty lot clear of roads, houses, shops & Grand Ave plaza

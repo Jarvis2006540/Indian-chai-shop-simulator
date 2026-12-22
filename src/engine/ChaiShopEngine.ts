@@ -923,6 +923,9 @@ export class ChaiShopEngine {
     this.hoverEdgeTurn = 0;
     this.virtualMoveX = 0;
     this.virtualMoveY = 0;
+    this.firstPersonRig.setBlocking(false);
+    this.policeAndMedical.setPlayerBlocking(false);
+    this.renderer.domElement.style.cursor = blocking || this.gameManager.getState() !== 'Playing' ? 'default' : 'grab';
     if (blocking) {
       if (document.pointerLockElement === this.renderer.domElement) {
         document.exitPointerLock?.();
@@ -1469,6 +1472,7 @@ export class ChaiShopEngine {
       this.playerPos.z,
       arrest.stationSpot.x,
       arrest.stationSpot.z,
+      arrest.stationSpot.yaw,
     );
     this.sound.playPoliceWhistle();
     this.callbacks.onPoliceEncounter?.(null);
@@ -1604,7 +1608,12 @@ export class ChaiShopEngine {
   }
 
   public sitInTheatreSeat(tier: SeatTierId): void {
-    const view = getSeatWatchView(tier);
+    const snap = this.theatreSystem.getSnapshot();
+    const assigned =
+      snap.playerAssignedSeat && snap.playerTicketTier === tier
+        ? snap.playerAssignedSeat
+        : null;
+    const view = getSeatWatchView(tier, assigned);
     this.theatreVisuals.unlockTheatreAudio();
     this.seatedInTheatreTier = tier;
     this.playerGroundY = view.standGroundY;
@@ -1620,16 +1629,22 @@ export class ChaiShopEngine {
     this.clearFocus();
     this.callbacks.onTheatreSeatedChange?.(tier);
     this.sound.playBrassBell();
-    const snap = this.theatreSystem.getSnapshot();
     this.gameManager.events.publish('notification', {
-      message: `Seated in Shanthi Cinemas (${tier.toUpperCase()}) watching ${snap.movie.title}. Press [E] or [Space] to stand up & exit!`,
+      message: assigned
+        ? `Seated in booked seat ${assigned.code} (${tier.toUpperCase()}) watching ${snap.movie.title}. Press [E] or [Space] to stand up & exit!`
+        : `Seated in Shanthi Cinemas (${tier.toUpperCase()}) watching ${snap.movie.title}. Press [E] or [Space] to stand up & exit!`,
       tone: 'success',
     });
   }
 
   public standUpFromTheatre(): void {
     if (!this.seatedInTheatreTier) return;
-    const view = getSeatWatchView(this.seatedInTheatreTier);
+    const snap = this.theatreSystem.getSnapshot();
+    const assigned =
+      snap.playerAssignedSeat && snap.playerTicketTier === this.seatedInTheatreTier
+        ? snap.playerAssignedSeat
+        : null;
+    const view = getSeatWatchView(this.seatedInTheatreTier, assigned);
     this.seatedInTheatreTier = null;
     this.playerGroundY = view.standGroundY;
     this.playerJumpOffsetY = 0;
@@ -2395,6 +2410,16 @@ export class ChaiShopEngine {
       return;
     }
 
+    if (e.code === 'KeyL' && !e.repeat && state === 'Playing' && !this.modalBlocking) {
+      e.preventDefault();
+      if (document.pointerLockElement === this.renderer.domElement) {
+        document.exitPointerLock?.();
+      } else {
+        this.requestMouseLookLock();
+      }
+      return;
+    }
+
     if (state !== 'Playing' || this.modalBlocking) return;
 
     if (e.code === 'KeyE' && !e.repeat) {
@@ -2496,6 +2521,7 @@ export class ChaiShopEngine {
     this.virtualMoveY = 0;
     this.firstPersonRig.setBlocking(false);
     this.policeAndMedical.setPlayerBlocking(false);
+    this.renderer.domElement.style.cursor = 'default';
   };
 
   private readonly onPointerLeave = (): void => {
@@ -2516,13 +2542,10 @@ export class ChaiShopEngine {
 
     this.dragButton = e.button;
 
-    // On PC mouse: left-clicking locks pointer for effortless 360-deg FPS look without accidental misfires
+    // On PC mouse: keep the browser cursor free & visible by default (hold-drag to look 360°, [L] for locked FPS mode)
     if (e.pointerType !== 'touch') {
       const alreadyLocked = document.pointerLockElement === this.renderer.domElement;
       this.lockedOnPointerDown = alreadyLocked;
-      if (e.button === 0 && !alreadyLocked) {
-        this.requestMouseLookLock();
-      }
       if (
         e.button === 2 &&
         !this.vehicleSystem.isDriving() &&
@@ -2538,6 +2561,14 @@ export class ChaiShopEngine {
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
       this.isDraggingLook = true;
+      if (!alreadyLocked) {
+        this.renderer.domElement.style.cursor = 'grabbing';
+        try {
+          this.renderer.domElement.setPointerCapture?.(e.pointerId);
+        } catch {
+          // Safe fallback if pointer capture is unsupported
+        }
+      }
       return;
     }
 
@@ -2552,7 +2583,7 @@ export class ChaiShopEngine {
   private readonly onPointerMove = (e: PointerEvent): void => {
     if (this.gameManager.getState() !== 'Playing' || this.modalBlocking) return;
 
-    // 1. Native Hardware Pointer Lock: infinite 360-degree FPS look with Chromium spike filtering
+    // 1. Optional Native Hardware Pointer Lock ([L] key): infinite 360-degree FPS look with Chromium spike filtering
     if (document.pointerLockElement === this.renderer.domElement) {
       const clamped = clampMouseLookDelta(e.movementX, e.movementY, 95);
       const next = applyMouseLookDelta(
@@ -2570,65 +2601,31 @@ export class ChaiShopEngine {
       return;
     }
 
-    // 2. Free-hover 360-degree mouse look on PC (zero layout reflows via cached canvasRect!)
+    // 2. Normal Free-Cursor Browser Mode: camera ONLY rotates while holding mouse button to drag-look
+    //    so casual cursor movement toward HUD, Minimap, or browser chrome never spins the view!
     if (e.pointerType === 'mouse') {
-      const overCanvas = e.target === this.renderer.domElement;
-      if (!overCanvas && !this.isDraggingLook) {
-        this.lastHoverMouseX = null;
-        this.lastHoverMouseY = null;
-        this.hoverEdgeTurn = 0;
+      this.hoverEdgeTurn = 0;
+      this.lastHoverMouseX = null;
+      this.lastHoverMouseY = null;
+      if (!this.isDraggingLook) {
         return;
       }
-
-      const relX = (e.clientX - this.canvasRect.left) / this.canvasRect.width;
-      const relY = (e.clientY - this.canvasRect.top) / this.canvasRect.height;
-
-      // Pause hover look in the top HUD bar strip so moving cursor to Finance/Staff/Store buttons never jerks camera
-      if (!this.isDraggingLook && relY < 0.14) {
-        this.lastHoverMouseX = e.clientX;
-        this.lastHoverMouseY = e.clientY;
-        this.hoverEdgeTurn = 0;
-        return;
-      }
-
-      if (this.lastHoverMouseX !== null && this.lastHoverMouseY !== null) {
-        const rawDx = e.clientX - this.lastHoverMouseX;
-        const rawDy = e.clientY - this.lastHoverMouseY;
-        if (Math.abs(rawDx) < 160 && Math.abs(rawDy) < 160) {
-          const clamped = clampMouseLookDelta(rawDx, rawDy, 95);
-          const next = applyMouseLookDelta(
-            { yaw: this.targetYaw, pitch: this.targetPitch },
-            clamped.dx,
-            clamped.dy,
-            0.0034,
-          );
-          this.targetYaw = next.yaw;
-          this.targetPitch = next.pitch;
-          if (Math.abs(clamped.dx) + Math.abs(clamped.dy) > 1.5 || this.isDraggingLook) {
-            this.lastDriveMouseLookMs = performance.now();
-          }
-        }
-      }
-      this.lastHoverMouseX = e.clientX;
-      this.lastHoverMouseY = e.clientY;
-
-      // Gentle edge-turn near extreme left/right 4.5% of canvas (never while dragging!)
-      if (!this.isDraggingLook && relY >= 0.14 && relY <= 0.92) {
-        if (relX >= 0 && relX < 0.045) {
-          this.hoverEdgeTurn = (0.045 - relX) / 0.045;
-        } else if (relX > 0.955 && relX <= 1) {
-          this.hoverEdgeTurn = -((relX - 0.955) / 0.045);
-        } else {
-          this.hoverEdgeTurn = 0;
-        }
-      } else {
-        this.hoverEdgeTurn = 0;
-      }
-
-      if (this.isDraggingLook) {
-        this.pointerTravelPx += Math.hypot(e.clientX - this.lastPointerX, e.clientY - this.lastPointerY);
-        this.lastPointerX = e.clientX;
-        this.lastPointerY = e.clientY;
+      const dx = e.clientX - this.lastPointerX;
+      const dy = e.clientY - this.lastPointerY;
+      this.pointerTravelPx += Math.hypot(dx, dy);
+      this.lastPointerX = e.clientX;
+      this.lastPointerY = e.clientY;
+      const clamped = clampMouseLookDelta(dx, dy, 95);
+      const next = applyMouseLookDelta(
+        { yaw: this.targetYaw, pitch: this.targetPitch },
+        clamped.dx,
+        clamped.dy,
+        0.0042,
+      );
+      this.targetYaw = next.yaw;
+      this.targetPitch = next.pitch;
+      if (Math.abs(clamped.dx) + Math.abs(clamped.dy) > 1.0) {
+        this.lastDriveMouseLookMs = performance.now();
       }
       return;
     }
@@ -2651,6 +2648,20 @@ export class ChaiShopEngine {
     }
   };
 
+  private readonly onPointerCancel = (e: PointerEvent): void => {
+    this.isDraggingLook = false;
+    this.firstPersonRig.setBlocking(false);
+    this.policeAndMedical.setPlayerBlocking(false);
+    this.renderer.domElement.style.cursor = this.modalBlocking ? 'default' : 'grab';
+    try {
+      if (this.renderer.domElement.hasPointerCapture?.(e.pointerId)) {
+        this.renderer.domElement.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Safe no-op
+    }
+  };
+
   private readonly onPointerUp = (e: PointerEvent): void => {
     if (e.button === 2) {
       this.firstPersonRig.setBlocking(false);
@@ -2660,6 +2671,14 @@ export class ChaiShopEngine {
     const buttonUsed = this.dragButton;
     const wasLockedOnDown = this.lockedOnPointerDown;
     this.isDraggingLook = false;
+    this.renderer.domElement.style.cursor = this.modalBlocking ? 'default' : 'grab';
+    try {
+      if (this.renderer.domElement.hasPointerCapture?.(e.pointerId)) {
+        this.renderer.domElement.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Safe no-op
+    }
 
     const isLockedNow = document.pointerLockElement === this.renderer.domElement;
     const isQuickClick =
@@ -2683,18 +2702,11 @@ export class ChaiShopEngine {
 
     if (buttonUsed !== 0) return;
 
-    // While driving, left-click locks/orbits camera without ejecting the driver
+    // While driving, left-click drags look without ejecting the driver
     if (this.vehicleSystem.isDriving()) return;
 
-    // If this click was solely to engage Pointer Lock from unlocked state, only interact if directly clicking the closed shutter or a build placement!
-    const justEngagedLock = !wasLockedOnDown && isLockedNow;
     const isShutterTarget = this.focusedHandle?.ref.kind === 'shop_shutter';
-    const isBuildActive = Boolean(this.construction?.getBuildModeState().active);
-    if (justEngagedLock && !isShutterTarget && !isBuildActive) {
-      return;
-    }
-
-    if (wasLockedOnDown || isQuickClick) {
+    if (wasLockedOnDown || isLockedNow || isQuickClick) {
       if (this.focusedFightTarget && !this.interaction.getHeldItem()) {
         this.triggerPunchAttack();
       } else if (
@@ -2709,6 +2721,13 @@ export class ChaiShopEngine {
         !this.focusedHospitalReceptionId &&
         !this.focusedHospitalBedId &&
         !this.focusedPoliceDesk &&
+        !this.focusedAtmId &&
+        !this.focusedBusStopId &&
+        !this.focusedLiftInfo &&
+        !this.focusedRtoCounter &&
+        !this.focusedTheatreDoor &&
+        !this.focusedTheatreTicket &&
+        !this.focusedTheatreSeatTier &&
         !this.focusedBranchActionKey &&
         !this.focusedPlacedEqId &&
         !this.interaction.getHeldItem() &&
@@ -2730,7 +2749,13 @@ export class ChaiShopEngine {
       this.lastHoverMouseX = null;
       this.lastHoverMouseY = null;
       this.hoverEdgeTurn = 0;
+      this.isDraggingLook = false;
     }
+    this.renderer.domElement.style.cursor = locked
+      ? 'none'
+      : this.modalBlocking || this.gameManager.getState() !== 'Playing'
+        ? 'default'
+        : 'grab';
     this.callbacks.onPointerLockChange(locked);
   };
 
@@ -2757,10 +2782,12 @@ export class ChaiShopEngine {
 
     const dom = this.renderer.domElement;
     dom.addEventListener('pointerdown', this.onPointerDown);
+    dom.addEventListener('pointercancel', this.onPointerCancel);
     dom.addEventListener('pointerleave', this.onPointerLeave);
     dom.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('pointermove', this.onPointerMove, { passive: true });
     window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerCancel);
     dom.addEventListener('webglcontextlost', this.onContextLost);
     dom.addEventListener('webglcontextrestored', this.onContextRestored);
   }
@@ -4097,22 +4124,21 @@ export class ChaiShopEngine {
     const shakeRoll = shakeSq * Math.sin(tShake * 2.6) * 0.022;
 
     if (escortJeep) {
-      // Ride inside the TN-38 Police Patrol Jeep rear seat heading to B-2 Lockup
-      let deltaYaw = escortJeep.yaw - this.lastEscortJeepYaw;
-      while (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
-      while (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
-      this.lastEscortJeepYaw = escortJeep.yaw;
-      this.targetYaw += deltaYaw;
-      this.playerYaw += deltaYaw;
-
+      // Smooth third-person Police Jeep Escort view heading cleanly into B-2 Side Parking Bay (zero roof mesh clipping!)
       const fwdX = Math.sin(escortJeep.yaw);
       const fwdZ = Math.cos(escortJeep.yaw);
+      const rightX = Math.cos(escortJeep.yaw);
+      const rightZ = -Math.sin(escortJeep.yaw);
       this.playerPos.set(
-        escortJeep.x - fwdX * 0.28,
-        escortJeep.y + 1.24,
-        escortJeep.z - fwdZ * 0.28,
+        escortJeep.x - fwdX * 4.4 + rightX * 0.45,
+        escortJeep.y + 2.35,
+        escortJeep.z - fwdZ * 4.4 + rightZ * 0.45,
       );
       this.playerGroundY = escortJeep.y;
+      const dampAlpha = 1 - Math.exp(-10 * dt);
+      this.camera.position.lerp(this.playerPos, dampAlpha);
+      this.camera.lookAt(escortJeep.x, escortJeep.y + 1.0, escortJeep.z);
+      return;
     } else if (!isSeatedMovie) {
       const targetGround = getOpenWorldElevationAt(
         this.playerPos.x,
@@ -4728,6 +4754,8 @@ export class ChaiShopEngine {
         unavailableReason: null,
       };
     } else if (hitTheatreSeatTier) {
+      const ts = this.theatreSystem.getSnapshot();
+      const hasTicketHere = ts.playerTicketTier === hitTheatreSeatTier && ts.playerAssignedSeat;
       const tierNames: Record<SeatTierId, string> = {
         stall: 'First Class / Stalls (Front)',
         circle: 'Deluxe Circle (Middle)',
@@ -4735,9 +4763,15 @@ export class ChaiShopEngine {
       };
       prompt = {
         targetKey: `theatresit:${hitTheatreSeatTier}`,
-        title: `Shanthi Cinemas · ${tierNames[hitTheatreSeatTier]}`,
-        subtitle: 'Take a seat & watch the movie on the 70mm CinemaScope screen',
-        primaryLabel: 'Sit & Watch Movie [E]',
+        title: hasTicketHere
+          ? `Your Booked Seat: ${ts.playerAssignedSeat!.code} (${tierNames[hitTheatreSeatTier]})`
+          : `Shanthi Cinemas · ${tierNames[hitTheatreSeatTier]}`,
+        subtitle: hasTicketHere
+          ? `Ticket Verified (${ts.movie.title}) · Sit & enjoy 70mm show`
+          : 'Take a seat & watch the movie on the 70mm CinemaScope screen',
+        primaryLabel: hasTicketHere
+          ? `Sit in Seat ${ts.playerAssignedSeat!.code} [E]`
+          : 'Sit & Watch Movie [E]',
         secondaryLabel: null,
         available: true,
         unavailableReason: null,
@@ -5406,9 +5440,11 @@ export class ChaiShopEngine {
     document.documentElement.removeEventListener('pointerleave', this.onPointerLeave);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerCancel);
 
     const dom = this.renderer.domElement;
     dom.removeEventListener('pointerdown', this.onPointerDown);
+    dom.removeEventListener('pointercancel', this.onPointerCancel);
     dom.removeEventListener('pointerleave', this.onPointerLeave);
     dom.removeEventListener('contextmenu', this.onContextMenu);
     dom.removeEventListener('webglcontextlost', this.onContextLost);

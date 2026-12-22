@@ -345,21 +345,21 @@ export interface TrafficPoint {
   z: number;
 }
 
-// Connected Left-Hand-Traffic (LHT) loops matching widened 4-lane CITY_ROADS with zero opposing-lane overlap
+// Connected Left-Hand-Traffic (LHT) loops matching widened 4-lane CITY_ROADS with generous curb shoulder for parked vehicles
 const TRAFFIC_LOOPS: readonly (readonly TrafficPoint[])[] = [
-  // Loop 0 (Clockwise Central-East Ring: Grand Ave Eastbound z=7.8 -> Transport East Southbound x=130.5 -> South College Westbound z=56.5 -> RS Puram Northbound x=-48.5)
+  // Loop 0 (Clockwise Central-East Ring: Grand Ave Eastbound z=8.4 -> Transport East Southbound x=130.5 -> South College Westbound z=56.5 -> RS Puram Northbound x=-48.5)
   [
-    { x: -48.5, z: 7.8 },
-    { x: 130.5, z: 7.8 },
+    { x: -48.5, z: 8.4 },
+    { x: 130.5, z: 8.4 },
     { x: 130.5, z: 56.5 },
     { x: -48.5, z: 56.5 },
   ],
-  // Loop 1 (Counter-Clockwise Inner Ring: RS Puram Southbound x=-43.5 -> South College Eastbound z=51.5 -> Downtown Northbound x=91.0 -> Grand Ave Westbound z=12.2)
+  // Loop 1 (Counter-Clockwise Inner Ring: RS Puram Southbound x=-43.5 -> South College Eastbound z=51.5 -> Downtown Northbound x=91.0 -> Grand Ave Westbound z=11.7)
   [
-    { x: -43.5, z: 12.2 },
+    { x: -43.5, z: 11.7 },
     { x: -43.5, z: 51.5 },
     { x: 91.0, z: 51.5 },
-    { x: 91.0, z: 12.2 },
+    { x: 91.0, z: 11.7 },
   ],
   // Loop 2 (Clockwise West Industrial Loop: Outer North Eastbound z=-104.5 -> RS Puram Southbound x=-43.5 -> South College Westbound z=56.5 -> Far West Northbound x=-166.5)
   [
@@ -428,6 +428,9 @@ export interface DrivableVehicleState {
     pickupZ: number;
     stationX: number;
     stationZ: number;
+    stationYaw: number;
+    waypoints: { x: number; z: number }[];
+    wpIdx: number;
     timer: number;
     transitSec: number;
   } | null;
@@ -516,7 +519,7 @@ export class DrivableVehicleSystem {
         label: 'TVS XL 100 (TN 38 CC 8634)',
         kind: 'tvs_xl100',
         x: -12.6,
-        z: 4.55,
+        z: 5.55,
         yaw: Math.PI / 2,
         colorHex: 0x2a668a,
       },
@@ -525,7 +528,7 @@ export class DrivableVehicleSystem {
         label: 'Auto Rickshaw (TN 38 AZ 5192)',
         kind: 'auto_rickshaw',
         x: -18.2,
-        z: 4.5,
+        z: 5.85,
         yaw: Math.PI / 2,
         colorHex: 0xefb422,
       },
@@ -534,7 +537,7 @@ export class DrivableVehicleSystem {
         label: 'Goods 3-Wheeler (TN 38 BL 7412)',
         kind: 'cargo_auto',
         x: -24.8,
-        z: 4.5,
+        z: 5.85,
         yaw: Math.PI / 2,
         colorHex: 0xdca11d,
       },
@@ -543,7 +546,7 @@ export class DrivableVehicleSystem {
         label: 'Maruti Omni Van (TN 38 AK 2105)',
         kind: 'omni_van',
         x: 20.8,
-        z: 4.5,
+        z: 5.95,
         yaw: -Math.PI / 2,
         colorHex: 0xdbe2e8,
       },
@@ -552,7 +555,7 @@ export class DrivableVehicleSystem {
         label: 'Mahindra Bolero Pik-Up (TN 38 CF 6720)',
         kind: 'bolero_pikup',
         x: 28.0,
-        z: 4.45,
+        z: 5.95,
         yaw: -Math.PI / 2,
         colorHex: 0xc9d2da,
       },
@@ -560,8 +563,8 @@ export class DrivableVehicleSystem {
         id: 'veh_warehouse_lorry',
         label: 'Ashok Leyland Lorry (TN 38)',
         kind: 'ashok_leyland_lorry',
-        x: -82.5,
-        z: 4.35,
+        x: -106.5,
+        z: 6.05,
         yaw: Math.PI / 2,
         colorHex: 0xd17e2a,
       },
@@ -570,7 +573,7 @@ export class DrivableVehicleSystem {
         label: 'Coimbatore Town Bus (TN 38 AB 4022)',
         kind: 'town_bus',
         x: -58.5,
-        z: 15.65,
+        z: 13.9,
         yaw: Math.PI / 2,
         colorHex: 0x25725a,
       },
@@ -579,7 +582,7 @@ export class DrivableVehicleSystem {
         label: 'Tata Ace (TN 38 BM 1845)',
         kind: 'tata_ace',
         x: 103.5,
-        z: 15.65,
+        z: 14.0,
         yaw: -Math.PI / 2,
         colorHex: 0x396b88,
       },
@@ -588,7 +591,7 @@ export class DrivableVehicleSystem {
         label: 'Downtown Auto Rickshaw (TN 38 AZ 5192)',
         kind: 'auto_rickshaw',
         x: 99.5,
-        z: 4.55,
+        z: 5.85,
         yaw: -Math.PI / 2,
         colorHex: 0xefb422,
       },
@@ -597,7 +600,7 @@ export class DrivableVehicleSystem {
         label: 'City Center TVS XL 100 (TN 38 CC 8634)',
         kind: 'tvs_xl100',
         x: 107.2,
-        z: 15.65,
+        z: 14.45,
         yaw: Math.PI,
         colorHex: 0x2b7566,
       },
@@ -605,9 +608,9 @@ export class DrivableVehicleSystem {
         id: 'veh_police_jeep_b2',
         label: 'Police Patrol Jeep (TN 38 G 0100)',
         kind: 'police_jeep',
-        x: -39.5,
-        z: -25.4,
-        yaw: Math.PI,
+        x: -34.2,
+        z: -9.6,
+        yaw: -Math.PI / 2,
         colorHex: 0xf4f4f6,
       },
       {
@@ -682,7 +685,7 @@ export class DrivableVehicleSystem {
         routeIdx: 0,
         targetWp: 1,
         x: -22,
-        z: 7.8,
+        z: 8.4,
         speed: 5.0,
         driver: 'man_kurta',
         colorHex: 0xefb422,
@@ -694,7 +697,7 @@ export class DrivableVehicleSystem {
         routeIdx: 0,
         targetWp: 1,
         x: 16,
-        z: 7.8,
+        z: 8.4,
         speed: 5.6,
         driver: 'man_sunglasses',
         colorHex: 0x2d698f,
@@ -706,7 +709,7 @@ export class DrivableVehicleSystem {
         routeIdx: 0,
         targetWp: 1,
         x: -38,
-        z: 7.8,
+        z: 8.4,
         speed: 4.8,
         driver: 'man_shaven',
         colorHex: 0xd17e2a,
@@ -718,7 +721,7 @@ export class DrivableVehicleSystem {
         routeIdx: 0,
         targetWp: 1,
         x: -3,
-        z: 7.8,
+        z: 8.4,
         speed: 4.8,
         driver: 'teenager',
         colorHex: 0x2f6b4e,
@@ -730,7 +733,7 @@ export class DrivableVehicleSystem {
         routeIdx: 1,
         targetWp: 0,
         x: 56,
-        z: 12.2,
+        z: 11.7,
         speed: 4.6,
         driver: 'man_kurta_2',
         colorHex: 0x1e6b54,
@@ -742,7 +745,7 @@ export class DrivableVehicleSystem {
         routeIdx: 1,
         targetWp: 0,
         x: 14,
-        z: 12.2,
+        z: 11.7,
         speed: 5.1,
         driver: 'man_casual',
         colorHex: 0xefb422,
@@ -838,7 +841,7 @@ export class DrivableVehicleSystem {
         routeIdx: 0,
         targetWp: 1,
         x: 24,
-        z: 7.8,
+        z: 8.4,
         speed: 6.2,
         driver: 'man_shaven',
         colorHex: 0xffffff,
@@ -1287,6 +1290,7 @@ export class DrivableVehicleSystem {
     pickupZ: number,
     stationX: number,
     stationZ: number,
+    stationYaw = -Math.PI / 2,
   ): DrivableVehicleState | null {
     const jeeps = [
       this.vehicles.get('traffic_police_jeep_grand'),
@@ -1300,12 +1304,43 @@ export class DrivableVehicleSystem {
     jeeps.sort((a, b) => Math.hypot(a.x - pickupX, a.z - pickupZ) - Math.hypot(b.x - pickupX, b.z - pickupZ));
     const jeep = jeeps[0];
 
-    // If farthest patrol jeep is very far away, stage an immediate visible approach 22m down the avenue
-    if (Math.hypot(jeep.x - pickupX, jeep.z - pickupZ) > 36) {
-      const signX = pickupX >= 0 ? -1 : 1;
-      jeep.x = Math.max(-165, Math.min(165, pickupX + signX * 20));
-      jeep.z = Math.abs(pickupZ - 54) < Math.abs(pickupZ - 10) ? 54.0 : 10.0;
-      jeep.yaw = Math.atan2(pickupX - jeep.x, pickupZ - jeep.z);
+    // Snap pickup point to the nearest open road lane near the suspect so the jeep arrives smoothly on asphalt
+    const roadZs = [-102, -38, 10, 54, 114];
+    let nearestRoadZ = 10;
+    let bestZDist = Infinity;
+    for (const rz of roadZs) {
+      const d = Math.abs(pickupZ - rz);
+      if (d < bestZDist) {
+        bestZDist = d;
+        nearestRoadZ = rz;
+      }
+    }
+    const roadXs = [-164, -96, -46, 31, 94, 128, 174];
+    let nearestRoadX = -46;
+    let bestXDist = Infinity;
+    for (const rx of roadXs) {
+      const d = Math.abs(pickupX - rx);
+      if (d < bestXDist) {
+        bestXDist = d;
+        nearestRoadX = rx;
+      }
+    }
+    const snapOnZ = bestZDist <= bestXDist;
+    const roadPickupX = snapOnZ ? Math.max(-164, Math.min(174, pickupX)) : nearestRoadX;
+    const roadPickupZ = snapOnZ ? nearestRoadZ : Math.max(-104, Math.min(114, pickupZ));
+
+    // Stage jeep smoothly on the same avenue 18m back if far away or behind the canal
+    if (Math.hypot(jeep.x - roadPickupX, jeep.z - roadPickupZ) > 34) {
+      if (snapOnZ) {
+        const signX = roadPickupX >= 0 ? -1 : 1;
+        jeep.x = Math.max(-162, Math.min(162, roadPickupX + signX * 18));
+        jeep.z = roadPickupZ;
+      } else {
+        const signZ = roadPickupZ >= 0 ? -1 : 1;
+        jeep.x = roadPickupX;
+        jeep.z = Math.max(-102, Math.min(110, roadPickupZ + signZ * 18));
+      }
+      jeep.yaw = Math.atan2(roadPickupX - jeep.x, roadPickupZ - jeep.z);
     }
 
     jeep.isTraffic = true;
@@ -1314,14 +1349,42 @@ export class DrivableVehicleSystem {
     jeep.doorsOpen = false;
     jeep.policeEscort = {
       phase: 'to_suspect',
-      pickupX,
-      pickupZ,
+      pickupX: roadPickupX,
+      pickupZ: roadPickupZ,
       stationX,
       stationZ,
+      stationYaw,
+      waypoints: [{ x: roadPickupX, z: roadPickupZ }],
+      wpIdx: 0,
       timer: 0,
       transitSec: 0,
     };
     return jeep;
+  }
+
+  private buildPoliceReturnWaypoints(fromX: number, fromZ: number, stationX: number, stationZ: number): { x: number; z: number }[] {
+    const pts: { x: number; z: number }[] = [];
+    const crossesCanal = fromX > 36;
+    if (crossesCanal) {
+      const bridgeZ = Math.abs(fromZ - 54) < Math.abs(fromZ - 10) ? 54.0 : 10.0;
+      if (Math.abs(fromZ - bridgeZ) > 4.0) {
+        pts.push({ x: fromX > 88 ? 94.0 : fromX, z: fromZ });
+        pts.push({ x: 94.0, z: bridgeZ });
+      }
+      pts.push({ x: 85.0, z: bridgeZ });
+      pts.push({ x: 39.0, z: bridgeZ });
+    } else if (fromZ > 32 || fromZ < -32 || Math.abs(fromX + 46) > 8) {
+      const nearEW = Math.abs(fromZ - 54) < Math.abs(fromZ - 10) ? 54.0 : Math.abs(fromZ + 38) < 16 ? -38.0 : 10.0;
+      if (Math.abs(fromZ - nearEW) > 4.0) {
+        pts.push({ x: fromX, z: nearEW });
+      }
+    }
+    // Enter RS Puram West Ave (x = -46) cleanly south of the Side Parking Bay (z = -9.6), then turn right into the Side Bay!
+    pts.push({ x: -46.0, z: Math.abs(fromZ - 10) < 22 ? 10.0 : fromZ > 0 ? 10.0 : -38.0 });
+    pts.push({ x: -46.0, z: stationZ });
+    pts.push({ x: -41.0, z: stationZ });
+    pts.push({ x: stationX, z: stationZ });
+    return pts;
   }
 
   public dispatchAmbulanceTo(
@@ -1668,61 +1731,48 @@ export class DrivableVehicleSystem {
         esc.transitSec += stepDt;
 
         if (esc.phase === 'to_suspect' || esc.phase === 'to_station') {
-          const destX = esc.phase === 'to_suspect' ? esc.pickupX : esc.stationX;
-          const destZ = esc.phase === 'to_suspect' ? esc.pickupZ : esc.stationZ;
-          let aimX = destX;
-          let aimZ = destZ;
-          const crossesCanal = (v.x < 40 && destX > 84) || (v.x > 84 && destX < 40);
-          const onBridge = v.x >= 38 && v.x <= 86;
-          if (crossesCanal && !onBridge) {
-            const useSouthBridge = Math.abs(v.z - 54) < Math.abs(v.z - 10);
-            const bridgeZ = useSouthBridge ? 54.0 : 10.0;
-            const entryX = v.x < 40 ? 39.0 : 85.0;
-            if (Math.hypot(v.x - entryX, v.z - bridgeZ) > 3.0) {
-              aimX = entryX;
-              aimZ = bridgeZ;
-            }
-          } else if (onBridge) {
-            aimZ = Math.abs(v.z - 54) < Math.abs(v.z - 10) ? 54.0 : 10.0;
+          const wp = esc.waypoints[Math.min(esc.wpIdx, esc.waypoints.length - 1)] ?? {
+            x: esc.phase === 'to_suspect' ? esc.pickupX : esc.stationX,
+            z: esc.phase === 'to_suspect' ? esc.pickupZ : esc.stationZ,
+          };
+          const dx = wp.x - v.x;
+          const dz = wp.z - v.z;
+          const distToWp = Math.hypot(dx, dz);
+          const isFinalWp = esc.wpIdx >= esc.waypoints.length - 1;
+
+          if (!isFinalWp && distToWp <= 2.6) {
+            esc.wpIdx += 1;
           }
 
-          const dx = aimX - v.x;
-          const dz = aimZ - v.z;
-          const dist = Math.hypot(dx, dz);
-          const destDist = Math.hypot(destX - v.x, destZ - v.z);
-          const pickupTimeout = esc.phase === 'to_suspect' && esc.transitSec > 5.0;
-          const stationTimeout = esc.phase === 'to_station' && esc.transitSec > 16.0;
+          const finalDestX = esc.phase === 'to_suspect' ? esc.pickupX : esc.stationX;
+          const finalDestZ = esc.phase === 'to_suspect' ? esc.pickupZ : esc.stationZ;
+          const destDist = Math.hypot(finalDestX - v.x, finalDestZ - v.z);
+          const pickupTimeout = esc.phase === 'to_suspect' && esc.transitSec > 3.6;
+          const stationTimeout = esc.phase === 'to_station' && esc.transitSec > 14.0;
 
-          if (destDist <= (esc.phase === 'to_suspect' ? 3.8 : 4.2) || pickupTimeout || stationTimeout) {
+          if ((isFinalWp && destDist <= (esc.phase === 'to_suspect' ? 3.5 : 1.6)) || pickupTimeout || stationTimeout) {
             v.speed = 0;
             v.brakeLightOn = true;
             v.doorsOpen = true;
-            if (stationTimeout) {
+            if (esc.phase === 'to_station') {
               v.x = esc.stationX;
               v.z = esc.stationZ;
+              v.yaw = esc.stationYaw;
             }
             esc.phase = esc.phase === 'to_suspect' ? 'boarding' : 'unloading';
-            esc.timer = esc.phase === 'boarding' ? 0.95 : 0.85;
-          } else if (dist > 0.2) {
+            esc.timer = esc.phase === 'boarding' ? 0.65 : 0.65;
+          } else if (distToWp > 0.15) {
             const targetYaw = Math.atan2(dx, dz);
-            v.yaw = lerpAngle(v.yaw, targetYaw, 7.2 * stepDt);
-            const desired = esc.phase === 'to_suspect' ? Math.min(10.5, Math.max(4.8, destDist * 1.1)) : Math.min(11.5, Math.max(5.5, destDist * 0.95));
-            v.speed += (desired - v.speed) * Math.min(1, 5.5 * stepDt);
+            v.yaw = lerpAngle(v.yaw, targetYaw, 8.5 * stepDt);
+            const desired =
+              esc.phase === 'to_suspect'
+                ? Math.min(11.5, Math.max(5.5, destDist * 1.25))
+                : Math.min(13.0, Math.max(4.2, destDist * 1.05));
+            v.speed += (desired - v.speed) * Math.min(1, 6.2 * stepDt);
             v.brakeLightOn = false;
             const stepDist = v.speed * stepDt;
-            const nx = v.x + Math.sin(v.yaw) * stepDist;
-            const nz = v.z + Math.cos(v.yaw) * stepDist;
-            if (!collision.isBlockedAt?.(nx, nz, v.radius * 0.78)) {
-              v.x = nx;
-              v.z = nz;
-            } else if (!collision.isBlockedAt?.(nx, v.z, v.radius * 0.78)) {
-              v.x = nx;
-            } else if (!collision.isBlockedAt?.(v.x, nz, v.radius * 0.78)) {
-              v.z = nz;
-            } else {
-              v.x = nx;
-              v.z = nz;
-            }
+            v.x += Math.sin(v.yaw) * stepDist;
+            v.z += Math.cos(v.yaw) * stepDist;
             v.wheelSpin += stepDist / 0.24;
           }
         } else {
@@ -1734,6 +1784,8 @@ export class DrivableVehicleSystem {
             if (esc.phase === 'boarding') {
               esc.phase = 'to_station';
               esc.transitSec = 0;
+              esc.waypoints = this.buildPoliceReturnWaypoints(v.x, v.z, esc.stationX, esc.stationZ);
+              esc.wpIdx = 0;
               this.pendingPoliceEscorts.push({
                 type: 'boarded',
                 vehicleId: v.id,
@@ -1742,6 +1794,9 @@ export class DrivableVehicleSystem {
                 yaw: v.yaw,
               });
             } else {
+              v.x = esc.stationX;
+              v.z = esc.stationZ;
+              v.yaw = esc.stationYaw;
               this.pendingPoliceEscorts.push({
                 type: 'arrived_station',
                 vehicleId: v.id,

@@ -5,6 +5,7 @@ import {
   INDIAN_HOSPITALS,
   INDIAN_PETROL_BUNK,
   INDIAN_POLICE_STATION,
+  POLICE_PARKING_PAD,
   type AtmKioskSpec,
   type IndianHospitalSpec,
 } from '../core/civicFacilities';
@@ -428,6 +429,52 @@ export class CivicFacilitiesVisuals {
       pole,
       flag,
     );
+
+    // === DEDICATED SIDE PARKING BAY SOUTH OF POLICE STATION (clean parallel patrol bay, clear of front doors!) ===
+    const parkGroup = new THREE.Group();
+    parkGroup.position.set(POLICE_PARKING_PAD.centerX, 0.02, POLICE_PARKING_PAD.centerZ);
+    this.group.add(parkGroup);
+
+    const parkAsphaltMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x2a2e35, roughness: 0.9 }));
+    const stripeMat = this.tm(new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+    const whiteStripeMat = this.tm(new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
+    const parkSlab = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(POLICE_PARKING_PAD.width + 2.2, 0.05, POLICE_PARKING_PAD.depth)),
+      parkAsphaltMat,
+    );
+    parkSlab.position.set(-0.9, -0.015, 0);
+    parkSlab.receiveShadow = true;
+    parkGroup.add(parkSlab);
+
+    for (const sz of [-2.45, 2.45]) {
+      const sideLine = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(7.2, 0.14)), stripeMat);
+      sideLine.rotation.x = -Math.PI / 2;
+      sideLine.position.set(0.2, 0.018, sz);
+      parkGroup.add(sideLine);
+    }
+    const backBar = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(0.16, 5.04)), stripeMat);
+    backBar.rotation.x = -Math.PI / 2;
+    backBar.position.set(3.75, 0.018, 0);
+    const stopper = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.24, 0.14, 2.3)), whiteStripeMat);
+    stopper.position.set(3.2, 0.07, 0);
+    const pSignTex = this.paintBoard(
+      'TN-38 POLICE PATROL PARKING',
+      'B-2 STATION SIDE BAY',
+      'KEEP CLEAR · PATROL JEEP',
+      '#1e3568',
+      '#facc15',
+      '#ffffff',
+      '#fde047',
+    );
+    const pSign = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(2.6, 0.68)),
+      this.tm(new THREE.MeshBasicMaterial({ map: pSignTex })),
+    );
+    pSign.position.set(4.15, 2.0, 0);
+    pSign.rotation.y = -Math.PI / 2;
+    const pPost = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 8)), steelMat);
+    pPost.position.set(4.2, 1.1, 0);
+    parkGroup.add(backBar, stopper, pSign, pPost);
 
     // === FULL INTERIOR ===
     const interior = new THREE.Group();

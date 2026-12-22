@@ -12,6 +12,7 @@ import type { BuildPreviewHudState, DrivingHudState } from '../engine/ChaiShopEn
 import type { EmergencyMissionHudState } from '../core/emergencyMissions';
 import type { JailStatusSnapshot, RadarBlipSnapshot } from '../core/policeAndMedical';
 import type { RtoSnapshot } from '../core/rtoLicensing';
+import type { TheatreSnapshot } from '../core/theatreSystem';
 import { Minimap, type MinimapWaypoint } from './Minimap';
 import { MobileTouchControls } from './MobileTouchControls';
 
@@ -79,6 +80,7 @@ interface GameHudProps {
   emergencyDuty?: EmergencyMissionHudState | null;
   festivalBanner?: { isFestival: boolean; name: string } | null;
   rtoSnapshot?: RtoSnapshot | null;
+  theatreSnapshot?: TheatreSnapshot | null;
   seatedInTheatreTier?: string | null;
   onStandUpFromTheatre?: () => void;
   onToggleEmergencyDuty?: () => void;
@@ -149,6 +151,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   emergencyDuty = null,
   festivalBanner = null,
   rtoSnapshot = null,
+  theatreSnapshot = null,
   seatedInTheatreTier = null,
   onStandUpFromTheatre,
   onToggleEmergencyDuty,
@@ -714,6 +717,26 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         )}
 
+        {theatreSnapshot?.playerAssignedSeat && !seatedInTheatreTier && !drivingState?.active && (
+          <div
+            data-testid="theatre-ticket-indicator"
+            className="inline-flex flex-wrap items-center gap-2.5 px-3.5 py-2 rounded-lg border border-[#4ade80]/70 text-xs shadow-lg shadow-black/60"
+            style={{ backgroundColor: 'rgba(14, 34, 24, 0.94)' }}
+          >
+            <span className="h-2 w-2 rounded-full bg-[#4ade80] animate-pulse shrink-0" />
+            <span className="font-semibold text-[#e2fce9]">
+              🎟 Ticket: <span className="text-[#fde047] font-bold">Seat {theatreSnapshot.playerAssignedSeat.code}</span> ·{' '}
+              {theatreSnapshot.playerTicketSeatLabel} ({theatreSnapshot.movie.title})
+              {playerNav && (
+                <span className="font-mono-num text-[#86efac]">
+                  {' '}
+                  · {Math.round(Math.hypot(theatreSnapshot.playerAssignedSeat.worldX - playerNav.x, theatreSnapshot.playerAssignedSeat.worldZ - playerNav.z))}m away
+                </span>
+              )}
+            </span>
+          </div>
+        )}
+
         {jailStatus?.isJailed && (
           <div
             data-testid="jail-status-banner"
@@ -854,144 +877,146 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Live 4-Step Chai Process & Copper Patila Gauge */}
-      {vessel &&
-        (vessel.ingredientCount > 0 ||
-          vessel.flameLevel > 0 ||
-          vessel.mortarCount > 0 ||
-          activeOrders.length > 0 ||
-          heldItem !== null) && (
-        <div
-          data-testid="vessel-cooking-gauge"
-          className="fixed bottom-12 left-5 hidden md:flex flex-col gap-1.5 w-72 px-3.5 py-2.5 rounded-lg border border-[#d4963a]/50 shadow-lg shadow-black/55"
-          style={{ backgroundColor: 'rgba(20, 14, 10, 0.92)' }}
-        >
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-[#f8ecd9] truncate">
-              {vessel.matchedRecipeName ??
-                (activeOrders[0]?.recipeName ? `Order: ${activeOrders[0].recipeName}` : 'Copper Patila')}
-            </span>
-            <span
-              className={`font-mono-num font-semibold shrink-0 ${
-                vessel.stage === 'Burnt' || vessel.stage === 'Overflowing'
-                  ? 'text-[#f2785c]'
-                  : vessel.stage === 'Ready'
-                    ? 'text-[#7fd4bc]'
-                    : 'text-[#f5cb78]'
-              }`}
-            >
-              {vessel.stage}
-            </span>
-          </div>
-
-          {/* 4-Step Tea Brewing Sequence */}
-          <div className="flex flex-col gap-1 pt-0.5">
-            {vessel.brewSteps.map((step) => (
-              <div
-                key={step.step}
-                className={`px-2 py-1 rounded border text-[11px] leading-tight transition-colors ${
-                  step.status === 'done'
-                    ? 'border-[#5ba395]/30 bg-[#152420]/70 text-[#86d4c0]'
-                    : step.status === 'active'
-                      ? 'border-[#d4963a]/60 bg-[#2a1d13] text-[#f8ecd9]'
-                      : 'border-white/5 bg-[#160f0b]/60 text-[#8e7a62]'
+      {/* Live 4-Step Chai Process & Held Item Stack (Bottom-Left on Desktop, Clear of Bottom-Right Minimap) */}
+      <div className="fixed bottom-12 left-5 hidden md:flex flex-col gap-2 items-start">
+        {vessel &&
+          (vessel.ingredientCount > 0 ||
+            vessel.flameLevel > 0 ||
+            vessel.mortarCount > 0 ||
+            activeOrders.length > 0 ||
+            heldItem !== null) && (
+          <div
+            data-testid="vessel-cooking-gauge"
+            className="flex flex-col gap-1.5 w-72 px-3.5 py-2.5 rounded-lg border border-[#d4963a]/50 shadow-lg shadow-black/55"
+            style={{ backgroundColor: 'rgba(20, 14, 10, 0.92)' }}
+          >
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#f8ecd9] truncate">
+                {vessel.matchedRecipeName ??
+                  (activeOrders[0]?.recipeName ? `Order: ${activeOrders[0].recipeName}` : 'Copper Patila')}
+              </span>
+              <span
+                className={`font-mono-num font-semibold shrink-0 ${
+                  vessel.stage === 'Burnt' || vessel.stage === 'Overflowing'
+                    ? 'text-[#f2785c]'
+                    : vessel.stage === 'Ready'
+                      ? 'text-[#7fd4bc]'
+                      : 'text-[#f5cb78]'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1.5 font-semibold">
-                  <span className="truncate">
-                    Step {step.step}: {step.label}
-                  </span>
-                  <span className="shrink-0 font-mono-num text-[10px]">
-                    {step.status === 'done' ? '✓' : step.status === 'active' ? '●' : ''}
-                  </span>
-                </div>
-                {step.status === 'active' && (
-                  <div className="text-[10px] text-[#f0ca86] mt-0.5">{step.detail}</div>
-                )}
-              </div>
-            ))}
-          </div>
+                {vessel.stage}
+              </span>
+            </div>
 
-          {(vessel.ingredientCount > 0 || vessel.flameLevel > 0) && (
-            <>
-              <div className="flex items-center justify-between text-[11px] text-[#cbb394] font-mono-num pt-0.5">
-                <span>Burner: {vessel.stoveLit ? 'Lit' : 'Off'}</span>
-                <span>{vessel.temperatureC}°C</span>
-                <span>
-                  {vessel.cookElapsedSeconds.toFixed(1)}s / {vessel.idealBoilSeconds}s
-                </span>
-              </div>
-
-              {/* Boiling Progress Bar */}
-              <div className="w-full h-1.5 rounded bg-[#110c09] overflow-hidden">
+            {/* 4-Step Tea Brewing Sequence */}
+            <div className="flex flex-col gap-1 pt-0.5">
+              {vessel.brewSteps.map((step) => (
                 <div
-                  className="h-full transition-all duration-150"
-                  style={{
-                    width: `${Math.round(vessel.boilProgress * 100)}%`,
-                    backgroundColor:
-                      vessel.stage === 'Burnt'
-                        ? '#c84b31'
-                        : vessel.stage === 'Ready'
-                          ? '#59b89c'
-                          : '#e3a84a',
-                  }}
-                />
-              </div>
-
-              {vessel.overflowMeter > 15 && (
-                <div className="flex items-center justify-between text-[10px] text-[#ffb085]">
-                  <span>Milk Overflow Risk (Stir w/ Ladle)</span>
-                  <span className="font-mono-num">{vessel.overflowMeter}%</span>
+                  key={step.step}
+                  className={`px-2 py-1 rounded border text-[11px] leading-tight transition-colors ${
+                    step.status === 'done'
+                      ? 'border-[#5ba395]/30 bg-[#152420]/70 text-[#86d4c0]'
+                      : step.status === 'active'
+                        ? 'border-[#d4963a]/60 bg-[#2a1d13] text-[#f8ecd9]'
+                        : 'border-white/5 bg-[#160f0b]/60 text-[#8e7a62]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5 font-semibold">
+                    <span className="truncate">
+                      Step {step.step}: {step.label}
+                    </span>
+                    <span className="shrink-0 font-mono-num text-[10px]">
+                      {step.status === 'done' ? '✓' : step.status === 'active' ? '●' : ''}
+                    </span>
+                  </div>
+                  {step.status === 'active' && (
+                    <div className="text-[10px] text-[#f0ca86] mt-0.5">{step.detail}</div>
+                  )}
                 </div>
-              )}
-              {vessel.burnMeter > 10 && (
-                <div className="flex items-center justify-between text-[10px] text-[#f2785c]">
-                  <span>Burn Warning</span>
-                  <span className="font-mono-num">{vessel.burnMeter}%</span>
-                </div>
-              )}
-            </>
-          )}
+              ))}
+            </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-[#a79075] pt-0.5 border-t border-white/10">
-            <span>Direct Pour (No Filter)</span>
-            <span>{vessel.ingredientCount} items · {vessel.servingsRemaining} cup{vessel.servingsRemaining === 1 ? '' : 's'}</span>
-            {vessel.ladleStirCount > 0 && (
-              <span className="text-[#86d4c0]">Ladle ×{vessel.ladleStirCount}</span>
+            {(vessel.ingredientCount > 0 || vessel.flameLevel > 0) && (
+              <>
+                <div className="flex items-center justify-between text-[11px] text-[#cbb394] font-mono-num pt-0.5">
+                  <span>Burner: {vessel.stoveLit ? 'Lit' : 'Off'}</span>
+                  <span>{vessel.temperatureC}°C</span>
+                  <span>
+                    {vessel.cookElapsedSeconds.toFixed(1)}s / {vessel.idealBoilSeconds}s
+                  </span>
+                </div>
+
+                {/* Boiling Progress Bar */}
+                <div className="w-full h-1.5 rounded bg-[#110c09] overflow-hidden">
+                  <div
+                    className="h-full transition-all duration-150"
+                    style={{
+                      width: `${Math.round(vessel.boilProgress * 100)}%`,
+                      backgroundColor:
+                        vessel.stage === 'Burnt'
+                          ? '#c84b31'
+                          : vessel.stage === 'Ready'
+                            ? '#59b89c'
+                            : '#e3a84a',
+                    }}
+                  />
+                </div>
+
+                {vessel.overflowMeter > 15 && (
+                  <div className="flex items-center justify-between text-[10px] text-[#ffb085]">
+                    <span>Milk Overflow Risk (Stir w/ Ladle)</span>
+                    <span className="font-mono-num">{vessel.overflowMeter}%</span>
+                  </div>
+                )}
+                {vessel.burnMeter > 10 && (
+                  <div className="flex items-center justify-between text-[10px] text-[#f2785c]">
+                    <span>Burn Warning</span>
+                    <span className="font-mono-num">{vessel.burnMeter}%</span>
+                  </div>
+                )}
+              </>
             )}
-          </div>
-        </div>
-      )}
 
-      {/* Compact Held Item Status Readout (Bottom-Right on Desktop) */}
-      {heldItem && (
-        <div
-          data-testid="held-item-indicator"
-          className="fixed bottom-12 right-5 hidden md:flex items-center gap-3 px-3.5 py-2 rounded-lg border border-[#d4963a]/50 shadow-lg shadow-black/55"
-          style={{ backgroundColor: 'rgba(20, 14, 10, 0.9)' }}
-        >
-          <svg viewBox="0 0 24 24" className="w-5 h-5 text-[#f4c062] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <path d="M6 8h10v7a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V8z" />
-            <path d="M16 10h2a2 2 0 0 1 0 4h-2" />
-          </svg>
-          <div className="leading-tight">
-            <div className="text-xs font-semibold text-[#f8ecd9] whitespace-nowrap">
-              Holding: {heldItem.displayName}
-            </div>
-            <div className="text-[11px] text-[#cbb394] whitespace-nowrap">
-              {heldItem.preparedDrink
-                ? `${heldItem.preparedDrink.displayName} · Grade ${heldItem.preparedDrink.grade} (${heldItem.preparedDrink.qualityScore}%)`
-                : heldItem.fillState === 'ready_chai'
-                  ? 'Filled · Hot Chai Ready'
-                  : heldItem.category === 'ladle'
-                    ? 'Aim at Copper Patila + E / LMB to stir rolling boil'
-                    : heldItem.category === 'ingredient_container'
-                      ? 'Aim at Copper Patila + E / Click to add (auto-returns!)'
-                      : 'Aim at Patila to pour or counter to place'}
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-[#a79075] pt-0.5 border-t border-white/10">
+              <span>Direct Pour (No Filter)</span>
+              <span>{vessel.ingredientCount} items · {vessel.servingsRemaining} cup{vessel.servingsRemaining === 1 ? '' : 's'}</span>
+              {vessel.ladleStirCount > 0 && (
+                <span className="text-[#86d4c0]">Ladle ×{vessel.ladleStirCount}</span>
+              )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+
+        {/* Compact Held Item Status Readout */}
+        {heldItem && (
+          <div
+            data-testid="held-item-indicator"
+            className="flex items-center gap-3 px-3.5 py-2 rounded-lg border border-[#d4963a]/50 shadow-lg shadow-black/55"
+            style={{ backgroundColor: 'rgba(20, 14, 10, 0.9)' }}
+          >
+            <svg viewBox="0 0 24 24" className="w-5 h-5 text-[#f4c062] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M6 8h10v7a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V8z" />
+              <path d="M16 10h2a2 2 0 0 1 0 4h-2" />
+            </svg>
+            <div className="leading-tight">
+              <div className="text-xs font-semibold text-[#f8ecd9] whitespace-nowrap">
+                Holding: {heldItem.displayName}
+              </div>
+              <div className="text-[11px] text-[#cbb394] whitespace-nowrap">
+                {heldItem.preparedDrink
+                  ? `${heldItem.preparedDrink.displayName} · Grade ${heldItem.preparedDrink.grade} (${heldItem.preparedDrink.qualityScore}%)`
+                  : heldItem.fillState === 'ready_chai'
+                    ? 'Filled · Hot Chai Ready'
+                    : heldItem.category === 'ladle'
+                      ? 'Aim at Copper Patila + E / LMB to stir rolling boil'
+                      : heldItem.category === 'ingredient_container'
+                        ? 'Aim at Copper Patila + E / Click to add (auto-returns!)'
+                        : 'Aim at Patila to pour or counter to place'}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Transient EventBus Notification Banner */}
       {notification && (
@@ -1168,7 +1193,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Interactive Bottom-Left Whole-City Minimap with Set & Remove Waypoint */}
+      {/* Interactive Medium Bottom-Right Whole-City Minimap with Set & Remove Waypoint */}
       {!buildPreview?.active && playerNav && onSetWaypoint && onClearWaypoint && (
         <Minimap
           playerX={playerNav.x}
@@ -1204,8 +1229,8 @@ export const GameHud: React.FC<GameHudProps> = ({
         >
           <p className="text-xs text-[#f2e2ca] tracking-wide hud-text-shadow whitespace-nowrap">
             {pointerLocked
-              ? '360° Look Locked (Esc) · WASD Move · Space Jump · F/Click Punch · E Interact · H Guide · B Finance · N City'
-              : 'Move Mouse: 360° Look · WASD Move · Space Jump · F/J Punch · E Interact · H Guide · B Finance · N City'}
+              ? '360° Look Locked (Esc/L) · WASD Move · Space Jump · F/Click Punch · E Interact · H Guide · B Finance · N City'
+              : 'Drag Mouse: 360° Look (L Lock Cursor) · WASD Move · Space Jump · F/J Punch · E/Click Interact · H Guide'}
           </p>
         </div>
       )}

@@ -36,6 +36,9 @@ export class IndianTheatreVisuals {
   private screenGlowLight!: THREE.PointLight;
   private lobbyWarmLight!: THREE.PointLight;
   private seatAudienceInst!: THREE.InstancedMesh;
+  private assignedSeatGroup!: THREE.Group;
+  private assignedSeatRing!: THREE.Mesh;
+  private assignedSeatBeacon!: THREE.Mesh;
   private readonly queueNpcs: { rig: ArticulatedHumanInstance; x: number; z: number; seed: number }[] = [];
 
   // Real HTML5 Video playback for big CinemaScope screen + auditorium sound
@@ -287,42 +290,122 @@ export class IndianTheatreVisuals {
       this.queueNpcs.push({ rig, x: qx, z: qz, seed: 70 + qi * 11 });
     }
 
-    // Lobby Snack Counter + Warm Spill Point Light + Auditorium Divider Wall
+    // Lobby Snack Counter + Warm Spill Point Light + Illuminated Movie Poster Display + Auditorium Divider Wall
     const snackCounter = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.4, 1.02, 0.85)), woodMat);
     snackCounter.position.set(6.0, 0.59, 11.4);
+    const snackTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(4.55, 0.08, 0.96)), brassMat);
+    snackTop.position.set(6.0, 1.12, 11.4);
     const popcornBox = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.75, 0.85, 0.65)), glassMat);
-    popcornBox.position.set(5.4, 1.52, 11.4);
-    const lobbyDivL = new THREE.Mesh(this.tg(new THREE.BoxGeometry(hw - 2.35, 3.3, 0.2)), acousticMat);
-    lobbyDivL.position.set(-hw + (hw - 2.35) * 0.5 + 0.35, 1.7, 8.5);
-    const lobbyDivR = new THREE.Mesh(this.tg(new THREE.BoxGeometry(hw - 2.35, 3.3, 0.2)), acousticMat);
-    lobbyDivR.position.set(hw - (hw - 2.35) * 0.5 - 0.35, 1.7, 8.5);
-    theatreRoot.add(snackCounter, popcornBox, lobbyDivL, lobbyDivR);
+    popcornBox.position.set(5.4, 1.56, 11.4);
+    const snackSignTex = this.paintTextSign('INTERVAL SNACKS · POPCORN ₹60', 'SAMOSA · COLD COFFEE · MASALA CORN', '#3b151a', '#f59e0b');
+    const snackSign = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(3.8, 0.72)),
+      this.tm(new THREE.MeshBasicMaterial({ map: snackSignTex })),
+    );
+    snackSign.position.set(6.0, 2.55, 11.9);
+    snackSign.rotation.y = Math.PI;
 
-    this.lobbyWarmLight = new THREE.PointLight(0xffcb77, isLowPower ? 0.8 : 1.5, 12, 1.6);
-    this.lobbyWarmLight.position.set(0, 2.8, 10.6);
+    // Illuminated Red-Gold Lobby Runner Rug + Framed Interior Poster Lightbox
+    const lobbyRug = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.2, 0.02, 4.2)), crimsonMat);
+    lobbyRug.position.set(0, 0.092, 10.6);
+    const stallCarpet = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.9, 0.02, 8.6)), crimsonMat);
+    stallCarpet.position.set(0, 0.092, -6.5);
+    const lobbyPosterTex = this.paintTextSign('70mm DOLBY ATMOS SOUND', 'AC AUDITORIUM · PUSH-BACK RECLINERS', '#1e0b12', '#facc15');
+    const lobbyPoster = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(2.6, 1.1)),
+      this.tm(new THREE.MeshBasicMaterial({ map: lobbyPosterTex })),
+    );
+    lobbyPoster.position.set(-4.8, 2.0, 8.64);
+
+    // Auditorium Divider Wall leaving Center Aisle (-2.0..+2.0) AND Left Balcony Stairway Arch (-9.65..-7.5) cleanly open!
+    const lobbyDivL = new THREE.Mesh(this.tg(new THREE.BoxGeometry(5.5, 3.3, 0.2)), acousticMat);
+    lobbyDivL.position.set(-4.75, 1.7, 8.5);
+    const lobbyDivR = new THREE.Mesh(this.tg(new THREE.BoxGeometry(7.65, 3.3, 0.2)), acousticMat);
+    lobbyDivR.position.set(5.825, 1.7, 8.5);
+    const balconyArchHeader = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.15, 0.75, 0.24)), crimsonMat);
+    balconyArchHeader.position.set(-8.58, 2.98, 8.5);
+    const balSignTex = this.paintTextSign('BALCONY STAIRS ▲', 'UPPER VIP DECK', '#1b0c12', '#fde047');
+    const balSign = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(1.9, 0.45)),
+      this.tm(new THREE.MeshBasicMaterial({ map: balSignTex })),
+    );
+    balSign.position.set(-8.58, 2.98, 8.64);
+    theatreRoot.add(snackCounter, snackTop, popcornBox, snackSign, lobbyRug, stallCarpet, lobbyPoster, lobbyDivL, lobbyDivR, balconyArchHeader, balSign);
+
+    this.lobbyWarmLight = new THREE.PointLight(0xffcb77, isLowPower ? 0.85 : 1.7, 13, 1.6);
+    this.lobbyWarmLight.position.set(0, 2.9, 10.6);
     theatreRoot.add(this.lobbyWarmLight);
 
-    // === 3-TIER FLOORS, RAMPS, BALCONY OVERHANG & SIDE STAIRS ===
-    // Circle Sloped Floor (lz: -3.5..+2.4 rising 0.08..1.43)
+    // === 3-TIER FLOORS, CARPETED STEPPED RISERS, BALCONY OVERHANG & ALIGNED SIDE STAIRS ===
+    // Circle Sloped Floor (lz: -3.6..+2.4 rising 0.08..1.53) + 5 stepped risers under Rows E-I
     const circleSlope = new THREE.Mesh(this.tg(new THREE.BoxGeometry(17.8, 0.22, 6.2)), steelMat);
-    circleSlope.position.set(0, 0.72, -0.55);
-    circleSlope.rotation.x = Math.atan2(1.35, 5.9);
-    // Balcony Overhang Slab (y=3.88, lz: +3.2..+8.5) + Parapet + Stepped balcony stairs
-    const balconySlab = new THREE.Mesh(this.tg(new THREE.BoxGeometry(17.0, 0.22, 5.4)), steelMat);
-    balconySlab.position.set(1.1, 3.77, 5.85);
-    const balconyRail = new THREE.Mesh(this.tg(new THREE.BoxGeometry(17.0, 0.96, 0.14)), brassMat);
-    balconyRail.position.set(1.1, 4.35, 3.22);
-    const balconyGlass = new THREE.Mesh(this.tg(new THREE.BoxGeometry(16.8, 0.65, 0.06)), glassMat);
-    balconyGlass.position.set(1.1, 4.45, 3.22);
-    theatreRoot.add(circleSlope, balconySlab, balconyRail, balconyGlass);
+    circleSlope.position.set(0, 0.75, -0.6);
+    circleSlope.rotation.x = Math.atan2(1.45, 6.0);
+    const circleAisleCarpet = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.85, 0.04, 6.1)), crimsonMat);
+    circleAisleCarpet.position.set(0, 0.87, -0.6);
+    circleAisleCarpet.rotation.x = Math.atan2(1.45, 6.0);
+    theatreRoot.add(circleSlope, circleAisleCarpet);
 
-    // Walkable Side Balcony Staircase (lx: -8.6, lz: 8.4 -> 3.5)
-    for (let st = 0; st < 14; st++) {
-      const fr = (st + 0.5) / 14;
-      const tread = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.75, 0.14, 0.36)), wallMat);
-      tread.position.set(-8.6, 0.08 + (st + 1) * (3.8 / 14) - 0.06, 8.4 - fr * 4.9);
-      theatreRoot.add(tread);
+    for (let cr = 0; cr < 5; cr++) {
+      const rY = 0.28 + cr * 0.28;
+      const rZ = -3.4 + cr * 1.25;
+      const riser = new THREE.Mesh(this.tg(new THREE.BoxGeometry(16.0, 0.28, 1.24)), darkWallMat);
+      riser.position.set(0, rY - 0.14, rZ);
+      theatreRoot.add(riser);
     }
+
+    // Balcony Overhang Slab covering lz: 2.2..8.5 (left Stairway Arch stays open around lx:-9.65..-7.55, lz:3.4..8.4)
+    const balconyTopLanding = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.3, 0.22, 1.4)), steelMat);
+    balconyTopLanding.position.set(-8.5, 3.77, 2.8);
+    const balconyLandingCarpet = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.1, 0.03, 1.15)), crimsonMat);
+    balconyLandingCarpet.position.set(-8.5, 3.895, 2.85);
+    const balconyMainSlab = new THREE.Mesh(this.tg(new THREE.BoxGeometry(17.15, 0.22, 6.3)), steelMat);
+    balconyMainSlab.position.set(1.07, 3.77, 5.35);
+    const balconyPromenadeCarpet = new THREE.Mesh(this.tg(new THREE.BoxGeometry(16.8, 0.03, 1.45)), crimsonMat);
+    balconyPromenadeCarpet.position.set(1.05, 3.895, 2.95);
+    const balconyFrontRail = new THREE.Mesh(this.tg(new THREE.BoxGeometry(19.2, 0.96, 0.14)), brassMat);
+    balconyFrontRail.position.set(0, 4.35, 2.24);
+    const balconyGlass = new THREE.Mesh(this.tg(new THREE.BoxGeometry(19.0, 0.65, 0.06)), glassMat);
+    balconyGlass.position.set(0, 4.45, 2.24);
+    // Stairwell Side Guard Rail (only along lz: 3.5..8.2 so top landing lz: 2.2..3.5 stays open to Balcony!)
+    const stairDropRail = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.12, 0.96, 4.75)), brassMat);
+    stairDropRail.position.set(-7.52, 4.35, 5.88);
+    theatreRoot.add(
+      balconyTopLanding,
+      balconyLandingCarpet,
+      balconyMainSlab,
+      balconyPromenadeCarpet,
+      balconyFrontRail,
+      balconyGlass,
+      stairDropRail,
+    );
+
+    // 3 Stepped Balcony Tiers (Rows J, K, L matching sampleTheatreElevation)
+    for (let br = 0; br < 3; br++) {
+      const bY = 3.88 + br * 0.34;
+      const bZ = 4.2 + br * 1.3;
+      const tierPad = new THREE.Mesh(this.tg(new THREE.BoxGeometry(15.2, 0.34, 1.28)), darkWallMat);
+      tierPad.position.set(0, bY - 0.17, bZ);
+      const tierStepLight = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.75, 0.025, 0.05)), stepStripMat);
+      tierStepLight.position.set(0, bY + 0.015, bZ - 0.62);
+      theatreRoot.add(tierPad, tierStepLight);
+    }
+
+    // Walkable Carpeted Side Balcony Staircase (lx: -8.6, lz: 8.2 -> 3.4) with glowing LED step strips & stringers
+    for (let st = 0; st < 18; st++) {
+      const fr = (st + 0.5) / 18;
+      const stepY = 0.08 + ((st + 1) / 18) * 3.8;
+      const stepZ = 8.2 - fr * 4.8;
+      const tread = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.85, 0.22, 0.28)), crimsonMat);
+      tread.position.set(-8.6, stepY - 0.11, stepZ);
+      const led = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.78, 0.025, 0.04)), stepStripMat);
+      led.position.set(-8.6, stepY + 0.012, stepZ + 0.12);
+      theatreRoot.add(tread, led);
+    }
+    const stairHandrail = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.08, 0.08, 6.1)), brassMat);
+    stairHandrail.position.set(-7.62, 2.8, 5.8);
+    stairHandrail.rotation.x = Math.atan2(3.8, 4.8);
+    theatreRoot.add(stairHandrail);
 
     // Glowing Aisle Step Strips along Central Aisle & Side Aisles
     for (const ax of [-0.95, 0.95, -7.8, 7.8]) {
@@ -370,16 +453,27 @@ export class IndianTheatreVisuals {
     this.screenGlowLight.position.set(0, 4.5, -hd + 3.4);
     theatreRoot.add(stage, frameMask, bigScreen, this.screenGlowLight);
 
-    // === STEP 3: INSTANCEDMESH 154 SEATS + AUDIENCE + ROW LETTERS A-L ===
-    const seatFabricMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x8c1620, roughness: 0.78 }));
-    const seatMetalMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x16181e, roughness: 0.5 }));
+    // === STEP 3: PLUSH MULTI-PART INSTANCEDMESH RECLINERS (154 SEATS) + AUDIENCE + ROW LETTERS A-L ===
+    const seatFabricMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x991b22, roughness: 0.72 }));
+    const seatBackMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x7f131a, roughness: 0.74 }));
+    const seatMetalMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x16181e, roughness: 0.48 }));
     const fabricInst = new THREE.InstancedMesh(
-      this.tg(new THREE.BoxGeometry(0.54, 0.52, 0.5)),
+      this.tg(new THREE.BoxGeometry(0.52, 0.16, 0.46)),
       seatFabricMat,
       THEATRE_TOTAL_SEATS,
     );
+    const backInst = new THREE.InstancedMesh(
+      this.tg(new THREE.BoxGeometry(0.5, 0.66, 0.13)),
+      seatBackMat,
+      THEATRE_TOTAL_SEATS,
+    );
     const armInst = new THREE.InstancedMesh(
-      this.tg(new THREE.BoxGeometry(0.62, 0.28, 0.54)),
+      this.tg(new THREE.BoxGeometry(0.64, 0.28, 0.48)),
+      seatMetalMat,
+      THEATRE_TOTAL_SEATS,
+    );
+    const legInst = new THREE.InstancedMesh(
+      this.tg(new THREE.CylinderGeometry(0.06, 0.09, 0.26, 6)),
       seatMetalMat,
       THEATRE_TOTAL_SEATS,
     );
@@ -393,15 +487,26 @@ export class IndianTheatreVisuals {
     const dummy = new THREE.Object3D();
     const seenRowLetters = new Set<string>();
     for (const s of THEATRE_SEAT_LAYOUT) {
-      dummy.position.set(s.lx, s.ly + 0.36, s.lz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(s.lx, s.ly + 0.36, s.lz - 0.02);
       dummy.updateMatrix();
       fabricInst.setMatrixAt(s.index, dummy.matrix);
 
-      dummy.position.set(s.lx, s.ly + 0.22, s.lz);
+      dummy.rotation.set(-0.18, 0, 0);
+      dummy.position.set(s.lx, s.ly + 0.66, s.lz + 0.21);
+      dummy.updateMatrix();
+      backInst.setMatrixAt(s.index, dummy.matrix);
+
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(s.lx, s.ly + 0.32, s.lz);
       dummy.updateMatrix();
       armInst.setMatrixAt(s.index, dummy.matrix);
 
-      dummy.position.set(s.lx, s.ly + 0.82, s.lz + 0.04);
+      dummy.position.set(s.lx, s.ly + 0.14, s.lz);
+      dummy.updateMatrix();
+      legInst.setMatrixAt(s.index, dummy.matrix);
+
+      dummy.position.set(s.lx, s.ly + 0.86, s.lz + 0.06);
       dummy.updateMatrix();
       this.seatAudienceInst.setMatrixAt(s.index, dummy.matrix);
 
@@ -418,10 +523,45 @@ export class IndianTheatreVisuals {
       }
     }
     fabricInst.instanceMatrix.needsUpdate = true;
+    backInst.instanceMatrix.needsUpdate = true;
     armInst.instanceMatrix.needsUpdate = true;
+    legInst.instanceMatrix.needsUpdate = true;
     this.seatAudienceInst.instanceMatrix.needsUpdate = true;
     this.seatAudienceInst.count = 118;
-    theatreRoot.add(fabricInst, armInst, this.seatAudienceInst);
+    theatreRoot.add(fabricInst, backInst, armInst, legInst, this.seatAudienceInst);
+
+    // 3D Glowing Assigned Seat Marker (visible right over player's booked seat after buying a ticket!)
+    this.assignedSeatGroup = new THREE.Group();
+    this.assignedSeatGroup.visible = false;
+    this.assignedSeatRing = new THREE.Mesh(
+      this.tg(new THREE.RingGeometry(0.28, 0.42, 20)),
+      this.tm(
+        new THREE.MeshBasicMaterial({
+          color: 0x22c55e,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      ),
+    );
+    this.assignedSeatRing.rotation.x = -Math.PI / 2;
+    this.assignedSeatRing.position.y = 0.06;
+    this.assignedSeatBeacon = new THREE.Mesh(
+      this.tg(new THREE.CylinderGeometry(0.06, 0.22, 1.4, 12, 1, true)),
+      this.tm(
+        new THREE.MeshBasicMaterial({
+          color: 0x4ade80,
+          transparent: true,
+          opacity: 0.42,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      ),
+    );
+    this.assignedSeatBeacon.position.y = 0.95;
+    this.assignedSeatGroup.add(this.assignedSeatRing, this.assignedSeatBeacon);
+    this.group.add(this.assignedSeatGroup);
 
     // Interactive "Sit & Watch Movie [E]" tier proxies reachable from central aisle (Stalls, Circle, Balcony)
     for (const [tierKey, px, py, pz] of [
@@ -597,7 +737,21 @@ export class IndianTheatreVisuals {
     this.leftDoorPivot.rotation.y = this.doorAngle;
     this.rightDoorPivot.rotation.y = -this.doorAngle;
 
-    // 2. Dynamic Housefull / Box Office Board + Marquee Now-Showing Sign + Audience Crowd Count
+    // 2. Dynamic Housefull / Box Office Board + Marquee Now-Showing Sign + Audience Crowd + Booked Seat Marker
+    if (snapshot.playerAssignedSeat) {
+      this.assignedSeatGroup.visible = true;
+      this.assignedSeatGroup.position.set(
+        snapshot.playerAssignedSeat.worldX,
+        snapshot.playerAssignedSeat.worldY,
+        snapshot.playerAssignedSeat.worldZ,
+      );
+      this.assignedSeatRing.rotation.z = tSec * 1.4;
+      const pulse = 0.88 + 0.2 * Math.sin(tSec * 4.5);
+      this.assignedSeatBeacon.scale.set(pulse, 1, pulse);
+    } else {
+      this.assignedSeatGroup.visible = false;
+    }
+
     const hSig = `${snapshot.movie.id}|${snapshot.activeShowSlotLabel}|${snapshot.occupiedSeats}|${snapshot.isHousefull}`;
     if (hSig !== this.lastHousefullSig) {
       this.lastHousefullSig = hSig;

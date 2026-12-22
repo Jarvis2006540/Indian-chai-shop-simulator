@@ -73,8 +73,8 @@ export const Minimap: React.FC<MinimapProps> = ({
   const [expanded, setExpanded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const widthPx = expanded ? 344 : 172;
-  const heightPx = expanded ? 296 : 148;
+  const widthPx = expanded ? 376 : 228;
+  const heightPx = expanded ? 304 : 172;
 
   const worldSpanX = CITY_WORLD_BOUNDS.maxX - CITY_WORLD_BOUNDS.minX;
   const worldSpanZ = CITY_WORLD_BOUNDS.maxZ - CITY_WORLD_BOUNDS.minZ;
@@ -410,7 +410,7 @@ export const Minimap: React.FC<MinimapProps> = ({
   return (
     <div
       data-testid="minimap-widget"
-      className={`fixed ${isTouchControlsActive ? 'bottom-36 left-2.5' : 'bottom-3 left-3'} z-20 pointer-events-auto rounded-xl border border-[#d4963a]/55 shadow-2xl shadow-black/75 overflow-hidden select-none`}
+      className={`fixed ${isTouchControlsActive ? 'bottom-44 right-3' : 'bottom-11 right-3'} z-20 pointer-events-auto rounded-xl border border-[#d4963a]/55 shadow-2xl shadow-black/75 overflow-hidden select-none`}
       style={{ backgroundColor: 'rgba(18, 13, 9, 0.92)' }}
     >
       {/* Top Bar */}

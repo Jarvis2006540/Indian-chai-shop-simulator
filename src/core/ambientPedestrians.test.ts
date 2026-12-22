@@ -207,4 +207,8 @@ test('Pedestrians never ghost inside stopped vehicles parked on sidewalks or roa
     const inside = resolveCircleVsVehicleObb(agent.x, agent.z, 0.34, stoppedAuto);
     assert.equal(inside.collided, false, `Pedestrian ghosted inside stopped vehicle at step ${i}`);
   }
+  assert.ok(
+    Math.hypot(agent.x - parkedX, agent.z - parkedZ) > 0.6,
+    'Pedestrian should steer around the stopped vehicle instead of getting stuck against it',
+  );
 });

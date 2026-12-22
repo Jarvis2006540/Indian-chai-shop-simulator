@@ -7,6 +7,7 @@ import {
   INDIAN_HOSPITALS,
   INDIAN_PETROL_BUNK,
   INDIAN_POLICE_STATION,
+  POLICE_PARKING_PAD,
 } from './civicFacilities';
 import {
   buildMultiFloorLandmarkColliders,
@@ -699,6 +700,12 @@ export function sampleCityGroundElevation(
     if (Math.abs(lx) <= ps.width * 0.5 && Math.abs(lz) <= ps.depth * 0.5) {
       return 0.08;
     }
+  }
+  if (
+    Math.abs(x - POLICE_PARKING_PAD.centerX) <= POLICE_PARKING_PAD.width * 0.5 + 1.5 &&
+    Math.abs(z - POLICE_PARKING_PAD.centerZ) <= POLICE_PARKING_PAD.depth * 0.5
+  ) {
+    return 0.02;
   }
   for (let i = 0; i < INDIAN_HOSPITALS.length; i++) {
     const h = INDIAN_HOSPITALS[i];
