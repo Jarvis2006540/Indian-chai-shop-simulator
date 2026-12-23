@@ -1,3 +1,8 @@
+import { BUILDING_GLB_SPECS } from './buildingGlbSpecs';
+import {
+  buildGlbBuildingColliders,
+  sampleGlbBuildingElevation,
+} from './campusInteriorsSpec';
 import type { DistrictId } from './cityWorld';
 import type { AabbCollider } from './playerController';
 
@@ -101,15 +106,18 @@ export function localToWorldBox(
   };
 }
 
-const PS_CX = -33.0;
-const PS_CZ = -20.5;
+const PS_CX = -24.5;
+const PS_CZ = -17.4;
 const PS_YAW = -Math.PI / 2;
 
+export const POLICE_COMPOUND_SCALE = { x: 0.78, z: 0.96 } as const;
+export const POLICE_STATION_FLOOR_Y = BUILDING_GLB_SPECS.police_station.floorYs[0];
+
 export const POLICE_PARKING_PAD = {
-  centerX: -34.0,
-  centerZ: -9.6,
-  width: 8.4,
-  depth: 5.8,
+  centerX: -33.6,
+  centerZ: -10.8,
+  width: 5.8,
+  depth: 4.4,
 };
 
 export const INDIAN_POLICE_STATION: PoliceStationSpec = {
@@ -120,24 +128,24 @@ export const INDIAN_POLICE_STATION: PoliceStationSpec = {
   district: 'central_market',
   centerX: PS_CX,
   centerZ: PS_CZ,
-  width: 14.0,
-  depth: 10.4,
+  width: 22.0,
+  depth: 16.0,
   facingYaw: PS_YAW,
   jailCellPos: {
-    ...localToWorldPoint(PS_CX, PS_CZ, PS_YAW, 2.9, -3.1),
+    ...localToWorldPoint(PS_CX, PS_CZ, PS_YAW, 6.5, -6.5),
     yaw: PS_YAW,
   },
   releasePos: {
-    ...localToWorldPoint(PS_CX, PS_CZ, PS_YAW, 0.0, 1.4),
+    ...localToWorldPoint(PS_CX, PS_CZ, PS_YAW, 0.0, 2.0),
     yaw: PS_YAW,
   },
   dutyDeskPos: {
-    ...localToWorldPoint(PS_CX, PS_CZ, PS_YAW, -3.6, -0.5),
+    ...localToWorldPoint(PS_CX, PS_CZ, PS_YAW, -7.0, -1.35),
     yaw: PS_YAW,
   },
   jeepSpot: {
-    x: -34.2,
-    z: -9.6,
+    x: -33.6,
+    z: -10.8,
     yaw: -Math.PI / 2,
   },
 };
@@ -232,39 +240,46 @@ export const HOSPITAL_REPLACED_BLOCK_IDS = new Set<string>(
   INDIAN_HOSPITALS.map((h) => h.replacesBlockId).filter((id): id is string => Boolean(id)),
 );
 
+export function samplePoliceStationElevation(
+  x: number,
+  z: number,
+  currentGroundY = 0,
+): number | null {
+  const ps = INDIAN_POLICE_STATION;
+  const cosY = Math.cos(ps.facingYaw);
+  const sinY = Math.sin(ps.facingYaw);
+  const dx = x - ps.centerX;
+  const dz = z - ps.centerZ;
+  const lx = dx * cosY - dz * sinY;
+  const lz = dx * sinY + dz * cosY;
+  return sampleGlbBuildingElevation(
+    BUILDING_GLB_SPECS.police_station,
+    lx,
+    lz,
+    currentGroundY,
+    POLICE_COMPOUND_SCALE.x,
+    POLICE_COMPOUND_SCALE.z,
+  );
+}
+
 export function getPoliceStationColliders(): AabbCollider[] {
   const ps = INDIAN_POLICE_STATION;
-  const hw = ps.width * 0.5;
-  const hd = ps.depth * 0.5;
-  const doorHalf = 1.6;
-  const box = (x1: number, x2: number, z1: number, z2: number) =>
-    localToWorldBox(ps.centerX, ps.centerZ, ps.facingYaw, x1, x2, z1, z2);
-
-  return [
-    // Outer perimeter walls leaving 3.2m front doorway open
-    box(-hw, hw, -hd, -hd + 0.3),
-    box(-hw, -hw + 0.3, -hd, hd),
-    box(hw - 0.3, hw, -hd, hd),
-    box(-hw, -doorHalf, hd - 0.3, hd),
-    box(doorHalf, hw, hd - 0.3, hd),
-    // Reception / Duty Inspector Desk
-    box(-5.6, -1.6, 0.05, 0.85),
-    // Constable desks & evidence locker
-    box(-6.4, -2.5, -4.6, -3.5),
-    // Twin Lockup Cell side & divider bars
-    box(1.5, 1.75, -hd, -1.1),
-    box(4.15, 4.35, -hd, -1.1),
-    // Fixed iron bars left & right of Cell A gate (gate gap at lx: 2.35..3.55 is dynamic)
-    box(1.6, 2.35, -1.3, -1.05),
-    box(3.55, 6.8, -1.3, -1.05),
-    // Waiting bench in lobby
-    box(-6.1, -3.2, 3.3, 3.95),
-  ];
+  return buildGlbBuildingColliders(
+    BUILDING_GLB_SPECS.police_station,
+    ps.centerX,
+    ps.centerZ,
+    ps.facingYaw,
+    POLICE_COMPOUND_SCALE.x,
+    POLICE_COMPOUND_SCALE.z,
+  );
 }
 
 export function getPoliceCellGateCollider(): AabbCollider {
   const ps = INDIAN_POLICE_STATION;
-  return localToWorldBox(ps.centerX, ps.centerZ, ps.facingYaw, 2.35, 3.55, -1.3, -1.05);
+  return localToWorldBox(ps.centerX, ps.centerZ, ps.facingYaw, 2.3, 2.5, -8.5, -7.1, {
+    minY: 0,
+    maxY: 3.6,
+  });
 }
 
 export function getHospitalColliders(h: IndianHospitalSpec): AabbCollider[] {
@@ -304,10 +319,10 @@ export function isInsideCivicFacility(x: number, z: number): 'police' | string |
   const sinP = Math.sin(ps.facingYaw);
   const dxP = x - ps.centerX;
   const dzP = z - ps.centerZ;
-  if (
-    Math.abs(dxP * cosP - dzP * sinP) <= ps.width * 0.5 &&
-    Math.abs(dxP * sinP + dzP * cosP) <= ps.depth * 0.5
-  ) {
+  const psLx = dxP * cosP - dzP * sinP;
+  const psLz = dxP * sinP + dzP * cosP;
+  const psB = BUILDING_GLB_SPECS.police_station.buildingBounds;
+  if (psLx >= psB.minX && psLx <= psB.maxX && psLz >= psB.minZ && psLz <= psB.maxZ) {
     return ps.id;
   }
   for (const h of INDIAN_HOSPITALS) {

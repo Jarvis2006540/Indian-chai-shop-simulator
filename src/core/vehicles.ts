@@ -18,6 +18,7 @@ export type VehicleKind =
   | 'bolero_pikup'
   | 'ashok_leyland_lorry'
   | 'town_bus'
+  | 'ice_cream_cart'
   | 'ambulance'
   | 'police_jeep';
 
@@ -48,6 +49,7 @@ export interface VehiclePhysicsSpec {
 
 export const VEHICLE_HALF_EXTENTS: Record<VehicleKind, { hw: number; hl: number }> = {
   tvs_xl100: { hw: 0.40, hl: 0.94 },
+  ice_cream_cart: { hw: 0.48, hl: 0.90 },
   auto_rickshaw: { hw: 0.68, hl: 1.32 },
   cargo_auto: { hw: 0.76, hl: 1.56 },
   omni_van: { hw: 0.84, hl: 1.75 },
@@ -116,6 +118,28 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehiclePhysicsSpec> = {
     eyeOffset: { x: 0, y: 1.28, z: -0.18 },
     chaseDistance: 3.9,
     chaseHeight: 1.95,
+  },
+  ice_cream_cart: {
+    kind: 'ice_cream_cart',
+    displayName: 'Chill Out Ice Cream Cart',
+    category: 'Street Ice Cream Cycle Cart',
+    plateNumber: 'KOVAI ICE 01',
+    maxForwardSpeed: 10.5,
+    maxReverseSpeed: 2.8,
+    accel: 7.2,
+    brakeDecel: 16.0,
+    coastDrag: 2.9,
+    turnRate: 2.45,
+    maxSteerRad: 0.58,
+    wheels: [
+      { id: 'front_l', radius: 0.28, steerable: true },
+      { id: 'front_r', radius: 0.28, steerable: true },
+      { id: 'rear', radius: 0.30, steerable: false },
+    ],
+    collisionRadius: 0.72,
+    eyeOffset: { x: 0, y: 1.46, z: -0.62 },
+    chaseDistance: 4.1,
+    chaseHeight: 2.15,
   },
   auto_rickshaw: {
     kind: 'auto_rickshaw',
@@ -329,6 +353,7 @@ const VEHICLE_HANDLING: Record<
   { grip: number; driftGrip: number; rollScale: number; pitchScale: number }
 > = {
   tvs_xl100: { grip: 11.5, driftGrip: 3.4, rollScale: 0.19, pitchScale: 0.022 },
+  ice_cream_cart: { grip: 10.5, driftGrip: 2.8, rollScale: 0.06, pitchScale: 0.020 },
   auto_rickshaw: { grip: 8.6, driftGrip: 2.1, rollScale: 0.068, pitchScale: 0.028 },
   cargo_auto: { grip: 8.2, driftGrip: 2.2, rollScale: 0.062, pitchScale: 0.026 },
   omni_van: { grip: 8.8, driftGrip: 2.0, rollScale: 0.056, pitchScale: 0.024 },
@@ -630,6 +655,24 @@ export class DrivableVehicleSystem {
         z: 64.0,
         yaw: -Math.PI / 2,
         colorHex: 0xffffff,
+      },
+      {
+        id: 'veh_ice_cream_cart',
+        label: 'Chill Out Ice Cream Cart (Kovai Nagar)',
+        kind: 'ice_cream_cart',
+        x: 6.8,
+        z: 5.55,
+        yaw: -Math.PI / 2,
+        colorHex: 0x33a1a8,
+      },
+      {
+        id: 'veh_psg_ice_cream',
+        label: 'Campus Chill Ice Cream Cart (PSG Road)',
+        kind: 'ice_cream_cart',
+        x: -14.0,
+        z: 59.5,
+        yaw: Math.PI / 2,
+        colorHex: 0x33a1a8,
       },
     ];
 

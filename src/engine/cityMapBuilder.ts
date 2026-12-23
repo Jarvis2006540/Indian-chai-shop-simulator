@@ -53,7 +53,7 @@ export class CityMapLayer {
 
     this.openWorldCity = new OpenWorldCityVisuals(this.group, textures, assets, isLowPower);
     this.canalWater = new CanalWaterSystem(this.group);
-    this.cityBuildings = new CityBuildingsVisuals(this.group, textures, isLowPower);
+    this.cityBuildings = new CityBuildingsVisuals(this.group, textures, assets, isLowPower);
 
     for (const b of this.spatialIndex.getSolidBlockColliders()) {
       this.colliders.push({

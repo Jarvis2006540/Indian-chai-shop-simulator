@@ -165,7 +165,6 @@ export function buildChaiShopWorld(
     if (
       isSoftwareGl &&
       (key === 'fridge' ||
-        key === 'lpg_cylinder' ||
         key === 'wafers' ||
         key === 'man_kurta_2' ||
         key === 'man_shaven')
@@ -810,28 +809,70 @@ export function buildChaiShopWorld(
     [stoveBase],
   );
 
-  // Real Indian LPG Cylinder tucked neatly under counter behind stove + connecting gas hose
+  // Real Indian LPG Cylinder positioned visibly in the open inside corner next to the left L-counter + connecting gas hose
   {
+    const lpgX = -4.95;
+    const lpgZ = -1.16;
     const lpgMount = new THREE.Group();
-    lpgMount.position.set(stoveX + 0.2, FLOOR_Y, -1.05);
+    lpgMount.position.set(lpgX, FLOOR_Y, lpgZ);
     root.add(lpgMount);
-    addContactShadow(stoveX + 0.2, -1.05, 0.26, 0.26);
+    addContactShadow(lpgX, lpgZ, 0.28, 0.28);
+
+    // Instant visible Indian Indane/HP domestic red LPG cylinder + brass regulator (hidden once GLB loads cleanly)
+    const lpgFallback = new THREE.Group();
+    const cylRedMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xb9221c, roughness: 0.44, metalness: 0.36 }),
+    );
+    const cylDarkMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x202226, roughness: 0.65, metalness: 0.35 }),
+    );
+    const brassMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xd4a441, roughness: 0.32, metalness: 0.8 }),
+    );
+    const footRing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.145, 0.155, 0.055, 16)), cylDarkMat);
+    footRing.position.y = 0.028;
+    const bodyCyl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.165, 0.165, 0.42, 18)), cylRedMat);
+    bodyCyl.position.y = 0.265;
+    bodyCyl.castShadow = !isSoftwareGl;
+    const dome = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.165, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)),
+      cylRedMat,
+    );
+    dome.scale.y = 0.68;
+    dome.position.y = 0.475;
+    const collarPostGeo = trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.11, 8));
+    for (const ang of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
+      const post = new THREE.Mesh(collarPostGeo, cylRedMat);
+      post.position.set(Math.cos(ang) * 0.09, 0.61, Math.sin(ang) * 0.09);
+      lpgFallback.add(post);
+    }
+    const guardRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.095, 0.014, 8, 18)), cylRedMat);
+    guardRing.rotation.x = Math.PI / 2;
+    guardRing.position.y = 0.665;
+    const regValve = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.075, 10)), brassMat);
+    regValve.position.y = 0.62;
+    lpgFallback.add(footRing, bodyCyl, dome, guardRing, regValve);
+    lpgMount.add(lpgFallback);
+
     const hoseCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(stoveX + 0.2, FLOOR_Y + 0.64, -1.05),
-      new THREE.Vector3(stoveX + 0.15, FLOOR_Y + 0.85, -0.82),
-      new THREE.Vector3(stoveX + 0.08, COUNTER_Y - 0.04, -0.52),
+      new THREE.Vector3(lpgX, FLOOR_Y + 0.68, lpgZ),
+      new THREE.Vector3(lpgX + 0.18, FLOOR_Y + 0.92, lpgZ + 0.24),
+      new THREE.Vector3(stoveX - 0.18, COUNTER_Y - 0.02, -0.68),
       new THREE.Vector3(stoveX, COUNTER_Y + 0.04, stoveZ - 0.22),
     ]);
     const hoseMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1e2022, roughness: 0.76, metalness: 0.08 }));
-    const hoseMesh = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(hoseCurve, 14, 0.013, 8, false)), hoseMat);
+    const hoseMesh = new THREE.Mesh(trackGeo(new THREE.TubeGeometry(hoseCurve, 16, 0.013, 8, false)), hoseMat);
     root.add(hoseMesh);
     whenModelReady('lpg_cylinder', () => {
       const cyl = assets!.instantiateStaticModel('lpg_cylinder', {
-        targetHeight: 0.64,
+        targetHeight: 0.72,
         castShadow: true,
         receiveShadow: true,
       });
-      if (cyl) lpgMount.add(cyl);
+      if (cyl) {
+        lpgFallback.visible = false;
+        lpgMount.add(cyl);
+      }
     });
   }
 

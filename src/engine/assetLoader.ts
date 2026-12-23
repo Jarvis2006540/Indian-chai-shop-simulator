@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import {
@@ -38,7 +39,12 @@ export type EnvironmentModelKey =
   | 'coimbatore_clock_tower'
   | 'coimbatore_tea_warehouse'
   | 'coimbatore_temple_gopuram'
-  | 'chai_adda_shop';
+  | 'chai_adda_shop'
+  | 'govt_college'
+  | 'private_uni'
+  | 'techpark'
+  | 'police_station'
+  | 'kaveri_theatre';
 
 export type VehicleModelKey =
   | 'ashok_leyland_lorry'
@@ -49,6 +55,7 @@ export type VehicleModelKey =
   | 'tata_ace'
   | 'town_bus'
   | 'tvs_xl100'
+  | 'ice_cream_cart'
   | 'ambulance'
   | 'police_jeep';
 
@@ -75,6 +82,7 @@ const VEHICLE_KEY_SET = new Set<string>([
   'tata_ace',
   'town_bus',
   'tvs_xl100',
+  'ice_cream_cart',
   'ambulance',
   'police_jeep',
 ]);
@@ -91,6 +99,14 @@ const CHARACTER_KEY_SET = new Set<string>([
   'teenager',
   'woman_hoodie',
 ]);
+
+const WALKABLE_BUILDING_FRONT_WALL_Z: Partial<Record<ModelKey, number>> = {
+  govt_college: 14.0,
+  private_uni: 17.0,
+  techpark: 15.0,
+  police_station: 14.0,
+  kaveri_theatre: 15.5,
+};
 
 export const CUSTOMER_CHARACTER_MODELS: readonly CharacterModelKey[] = [
   'woman_saree',
@@ -121,6 +137,11 @@ const MODEL_PATHS: Record<ModelKey, string> = {
   coimbatore_tea_warehouse: '/models/environment/coimbatore-tea-warehouse.glb',
   coimbatore_temple_gopuram: '/models/environment/coimbatore-temple-gopuram.glb',
   chai_adda_shop: '/models/coimbatore/buildings/chai-adda-shop.glb',
+  govt_college: '/models/coimbatore/buildings/govt_college_building_1m.glb',
+  private_uni: '/models/coimbatore/buildings/private_uni_building_1m.glb',
+  techpark: '/models/coimbatore/buildings/techpark_building_1m.glb',
+  police_station: '/models/coimbatore/buildings/police_building_1m.glb',
+  kaveri_theatre: '/models/coimbatore/buildings/kaveri_theatre_building_1m.glb',
   tea_boiler: '/models/props/tea_boiler.glb',
   lpg_cylinder: '/models/props/lpg_cylinder.glb',
   fridge: '/models/props/fridge.glb',
@@ -152,6 +173,7 @@ const MODEL_PATHS: Record<ModelKey, string> = {
   tata_ace: '/models/vehicles/tata-ace-tn38.glb',
   town_bus: '/models/vehicles/town-bus-tn38.glb',
   tvs_xl100: '/models/vehicles/tvs-xl100-tn38.glb',
+  ice_cream_cart: '/models/vehicles/ice-cream-cart/cara_ic1_01.FBX',
   ambulance: '/models/vehicles/ambulance-tn38.glb',
   police_jeep: '/models/vehicles/police-jeep-tn38.glb',
   man_kurta: '/models/characters/man_kurta.glb',
@@ -183,6 +205,7 @@ export const VEHICLE_MODEL_FORWARD_YAW: Record<VehicleModelKey, number> = {
   tata_ace: 0,
   town_bus: 0,
   tvs_xl100: 0,
+  ice_cream_cart: 0,
   ambulance: 0,
   police_jeep: 0,
 };
@@ -283,6 +306,7 @@ function findBone(root: THREE.Object3D, candidates: string[]): THREE.Bone | null
 
 export class RealAssetLibrary {
   private readonly loader: GLTFLoader;
+  private readonly fbxLoader: FBXLoader;
   private readonly texLoader: THREE.TextureLoader;
   private readonly gltfCache = new Map<ModelKey, Promise<GLTF | null>>();
   private readonly readyModels = new Map<ModelKey, GLTF>();
@@ -300,6 +324,7 @@ export class RealAssetLibrary {
     const manager = new THREE.LoadingManager();
     this.loader = new GLTFLoader(manager);
     this.loader.setMeshoptDecoder(MeshoptDecoder);
+    this.fbxLoader = new FBXLoader(manager);
     this.texLoader = new THREE.TextureLoader(manager);
   }
 
@@ -329,8 +354,32 @@ export class RealAssetLibrary {
     if (existing) return existing;
 
     const url = MODEL_PATHS[key];
-    const p = this.loader
-      .loadAsync(url)
+    const rawPromise: Promise<GLTF> = url.toLowerCase().endsWith('.fbx')
+      ? this.fbxLoader.loadAsync(url).then((fbxScene) => {
+          if (key === 'ice_cream_cart') {
+            const base = '/models/vehicles/ice-cream-cart';
+            const iceCreamMat = new THREE.MeshStandardMaterial({
+              map: this.loadTexture(`${base}/T_DefaultMaterial_BaseColor.jpg`, true),
+              normalMap: this.loadTexture(`${base}/T_DefaultMaterial_Normal.jpg`, false),
+              roughnessMap: this.loadTexture(`${base}/T_DefaultMaterial_Roughness.jpg`, false),
+              metalnessMap: this.loadTexture(`${base}/T_DefaultMaterial_metallic.jpg`, false),
+              aoMap: this.loadTexture(`${base}/T_DefaultMaterial_AmbientOcclusion.jpg`, false),
+              roughness: 0.92,
+              metalness: 0.65,
+              color: 0xffffff,
+            });
+            fbxScene.traverse((obj) => {
+              const mesh = obj as THREE.Mesh;
+              if (mesh.isMesh) {
+                mesh.material = iceCreamMat;
+              }
+            });
+          }
+          return { scene: fbxScene, animations: [] } as unknown as GLTF;
+        })
+      : this.loader.loadAsync(url);
+
+    const p = rawPromise
       .then(async (gltf) => {
         const embeddedLights: THREE.Object3D[] = [];
         gltf.scene.traverse((obj) => {
@@ -349,6 +398,75 @@ export class RealAssetLibrary {
               im.computeBoundingSphere();
             }
           });
+          const walkableFrontWallZ = WALKABLE_BUILDING_FRONT_WALL_Z[key];
+          if (walkableFrontWallZ !== undefined) {
+            // Strip embedded external Approach_Road + dashed lines + outer sidewalk curb outside compound wall
+            // and keep Site_Compound_Exterior + front Door_Pivots unmerged so each city lot can trim compound & animate doors.
+            gltf.scene.updateMatrixWorld(true);
+            const compoundPerimeter = gltf.scene.getObjectByName('Compound_Perimeter');
+            if (compoundPerimeter) {
+              const toRemove: THREE.Object3D[] = [];
+              const tmpBox = new THREE.Box3();
+              for (const child of compoundPerimeter.children) {
+                if (key === 'kaveri_theatre') {
+                  if (
+                    child.name === 'Approach_Road' ||
+                    /Gate_Pivot/i.test(child.name)
+                  ) {
+                    toRemove.push(child);
+                    continue;
+                  }
+                  if (child.name === 'Courtyard_Paving') continue;
+                  tmpBox.setFromObject(child);
+                  if (
+                    !tmpBox.isEmpty() &&
+                    (tmpBox.max.z > 15.4 || tmpBox.min.z < -15.6 || Math.abs(tmpBox.max.x) > 18.2)
+                  ) {
+                    toRemove.push(child);
+                  }
+                  continue;
+                }
+                if (child.name === 'Approach_Road') {
+                  toRemove.push(child);
+                  continue;
+                }
+                if (/Gate_Pivot|Security_Guard_Booth|Courtyard_Paving/i.test(child.name)) continue;
+                tmpBox.setFromObject(child);
+                if (
+                  !tmpBox.isEmpty() &&
+                  ((tmpBox.min.z > walkableFrontWallZ + 0.35) ||
+                    (tmpBox.min.z >= walkableFrontWallZ - 0.05 && tmpBox.max.y <= 0.02))
+                ) {
+                  toRemove.push(child);
+                }
+              }
+              for (const r of toRemove) {
+                r.parent?.remove(r);
+              }
+            }
+            const siteCompound = gltf.scene.getObjectByName('Site_Compound_Exterior');
+            if (siteCompound) {
+              siteCompound.userData.noMerge = true;
+            }
+            gltf.scene.traverse((obj) => {
+              if (
+                /Door_Pivot_.*(Front|Auditorium|Balcony).*_Door_/i.test(obj.name) ||
+                /Exterior_Portico/i.test(obj.name) ||
+                obj.name === 'Cinema_Movie_Screen' ||
+                obj.name === 'Top_Flex_Banner_Sheet' ||
+                obj.name === 'Kaveri_Cinemas_Parapet_Nameplate' ||
+                obj.name === 'Steel_Rod_Flex_Banner_Hoarding'
+              ) {
+                obj.userData.noMerge = true;
+              }
+            });
+            const porticoGroup = gltf.scene.getObjectByName('Exterior_Portico_Posters_Signage');
+            if (porticoGroup) {
+              porticoGroup.traverse((child) => {
+                child.userData.noMerge = true;
+              });
+            }
+          }
           if (VEHICLE_KEY_SET.has(key)) {
             // Preserve WheelPivot_*, Wheel_*, and animated DoorsOpenClose target nodes unmerged
             // while still batching static ChassisBody geometry into minimal draw calls.
@@ -373,6 +491,7 @@ export class RealAssetLibrary {
           const keepBrandTexture =
             key === 'coimbatore_full_map' ||
             key === 'chai_adda_shop' ||
+            walkableFrontWallZ !== undefined ||
             key === 'wooden_shelf' ||
             key === 'metal_rack' ||
             key === 'tea_boiler' ||
@@ -405,6 +524,7 @@ export class RealAssetLibrary {
           if (
             this.lowPowerMode &&
             !skipOpt &&
+            walkableFrontWallZ === undefined &&
             gltf.animations.length === 0
           ) {
             await simplifyGroupForPotato(gltf.scene, {
@@ -461,14 +581,16 @@ export class RealAssetLibrary {
     const heroBatch: ModelKey[] = [
       'chai_adda_shop',
       'tea_boiler',
+      'lpg_cylinder',
       'milk_bottle',
       'sugar_jar',
       'tea_jar',
     ];
 
-    // Secondary Wave 1: prioritize all 8 TN-38 vehicles & city landmarks first so roads never look empty or pop in
+    // Secondary Wave 1: prioritize all TN-38 vehicles & city landmarks first so roads never look empty or pop in
     const secondaryBatch: ModelKey[] = [
       'tvs_xl100',
+      'ice_cream_cart',
       'auto_rickshaw',
       'cargo_auto',
       'omni_van',
@@ -481,6 +603,11 @@ export class RealAssetLibrary {
       'coimbatore_clock_tower',
       'coimbatore_tea_warehouse',
       'coimbatore_temple_gopuram',
+      'police_station',
+      'govt_college',
+      'private_uni',
+      'techpark',
+      'kaveri_theatre',
       'rupees',
       'wooden_shelf',
       'metal_rack',
@@ -498,7 +625,7 @@ export class RealAssetLibrary {
       'black_pepper',
     ];
     if (tier !== 'potato') {
-      secondaryBatch.push('wafers', 'lpg_cylinder', 'fridge');
+      secondaryBatch.push('wafers', 'fridge');
     }
 
     const characterBatch: ModelKey[] = [
@@ -608,6 +735,110 @@ export class RealAssetLibrary {
 
     wrapper.add(cloned);
     return wrapper;
+  }
+
+  /**
+   * Instantiates one of the 1:1 scale walkable multi-floor GLB buildings (`govt_college`,
+   * `private_uni`, `techpark`, `police_station`), keeping building interiors at exact 1:1 meters
+   * while trimming/scaling only the outer `Compound_Perimeter` to fit the city lot cleanly.
+   */
+  public instantiateWalkableBuildingModel(
+    key: 'govt_college' | 'private_uni' | 'techpark' | 'police_station' | 'kaveri_theatre',
+    opts: {
+      compoundScaleX?: number;
+      compoundScaleZ?: number;
+      buildingHalfX: number;
+      buildingFrontZ: number;
+      compoundHalfX: number;
+      compoundHalfZ: number;
+      castShadow?: boolean;
+      receiveShadow?: boolean;
+    },
+  ): THREE.Group | null {
+    const gltf = this.readyModels.get(key);
+    if (!gltf) return null;
+
+    const cloned = gltf.scene.clone(true);
+    const sx = opts.compoundScaleX ?? 1;
+    const sz = opts.compoundScaleZ ?? 1;
+
+    cloned.traverse((obj) => {
+      if ((obj as THREE.InstancedMesh).isInstancedMesh) {
+        const im = obj as THREE.InstancedMesh;
+        im.computeBoundingBox();
+        im.computeBoundingSphere();
+      }
+    });
+
+    if (Math.abs(sx - 1) > 0.005 || Math.abs(sz - 1) > 0.005) {
+      const siteCompound = cloned.getObjectByName('Site_Compound_Exterior');
+      if (siteCompound) {
+        siteCompound.updateMatrixWorld(true);
+        const compoundPerimeter = siteCompound.getObjectByName('Compound_Perimeter');
+        if (compoundPerimeter) {
+          compoundPerimeter.scale.set(sx, 1, sz);
+          const guardBooth = compoundPerimeter.getObjectByName('Security_Guard_Booth');
+          if (guardBooth) {
+            guardBooth.scale.set(1 / sx, 1, 1 / sz);
+          }
+        }
+
+        const trimmedHalfX = opts.compoundHalfX * sx;
+        const trimmedHalfZ = opts.compoundHalfZ * sz;
+        const sideMargin = trimmedHalfX - opts.buildingHalfX;
+        const tmpBox = new THREE.Box3();
+        const tmpCenter = new THREE.Vector3();
+
+        for (const child of [...siteCompound.children]) {
+          if (child.name === 'Compound_Perimeter') continue;
+          tmpBox.setFromObject(child);
+          if (tmpBox.isEmpty()) continue;
+          tmpBox.getCenter(tmpCenter);
+
+          // Leave central entrance steps/ramps directly aligned to the 1:1 front doors
+          if (Math.abs(tmpCenter.x) < 5.5 && tmpCenter.z > opts.buildingFrontZ - 0.5 && tmpBox.max.y < 1.0) {
+            continue;
+          }
+
+          // Side props/trees that fall inside or outside a narrow trimmed side alley
+          if (Math.abs(tmpCenter.x) > opts.buildingHalfX - 0.2 && tmpCenter.z <= opts.buildingFrontZ + 0.5) {
+            if (sideMargin < 2.2) {
+              if (/Diesel_Generator/i.test(child.name)) {
+                // Move generator safely into front-left courtyard instead of hiding it
+                child.position.x += (-opts.buildingHalfX + 1.8) - tmpCenter.x;
+                child.position.z += (opts.buildingFrontZ + 2.2) - tmpCenter.z;
+              } else {
+                child.parent?.remove(child);
+              }
+              continue;
+            }
+          }
+
+          const targetX = Math.max(
+            -trimmedHalfX + 1.15,
+            Math.min(trimmedHalfX - 1.15, tmpCenter.x * sx),
+          );
+          const targetZ = Math.max(
+            -trimmedHalfZ + 1.15,
+            Math.min(trimmedHalfZ - 1.15, tmpCenter.z * sz),
+          );
+          child.position.x += targetX - tmpCenter.x;
+          child.position.z += targetZ - tmpCenter.z;
+        }
+      }
+    }
+
+    const cast = opts.castShadow ?? true;
+    const receive = opts.receiveShadow ?? true;
+    cloned.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.castShadow = cast;
+        mesh.receiveShadow = receive;
+      }
+    });
+
+    return cloned;
   }
 
   /**
@@ -1098,7 +1329,7 @@ export function poseSeatedDriverCharacter(
 ): void {
   const { bones } = inst;
 
-  if (vehicleKind === 'tvs_xl100') {
+  if (vehicleKind === 'tvs_xl100' || vehicleKind === 'ice_cream_cart') {
     aimBoneInRootSpace(inst, bones.spine, bones.head, 0, 0.98, 0.2);
     aimBoneInRootSpace(inst, bones.leftUpLeg, bones.leftLeg, 0.28, -0.42, 0.86);
     aimBoneInRootSpace(inst, bones.rightUpLeg, bones.rightLeg, -0.28, -0.42, 0.86);

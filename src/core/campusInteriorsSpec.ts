@@ -1,9 +1,22 @@
+import {
+  BUILDING_GLB_SPECS,
+  type BuildingGlbKey,
+  type GlbBuildingSpec,
+} from './buildingGlbSpecs';
 import type { AabbCollider } from './playerController';
 
 export const CAMPUS_FLOOR_HEIGHT = 3.6;
 export const CAMPUS_BASE_FLOOR_Y = 0.08;
 
-export function getCampusFloorY(floorIndexZeroBased: number): number {
+export function getCampusFloorY(
+  floorIndexZeroBased: number,
+  lm?: LandmarkFootprintLike,
+): number {
+  if (lm?.glbKey) {
+    const floorYs = BUILDING_GLB_SPECS[lm.glbKey].floorYs;
+    const idx = Math.max(0, Math.min(floorYs.length - 1, floorIndexZeroBased));
+    return floorYs[idx];
+  }
   return Math.round((CAMPUS_BASE_FLOOR_Y + floorIndexZeroBased * CAMPUS_FLOOR_HEIGHT) * 100) / 100;
 }
 
@@ -197,6 +210,8 @@ export const LIFT_LOCAL_POS = { x: -1.15, z: -1.0 };
 export interface LandmarkFootprintLike {
   id: string;
   kind: 'college' | 'it_office' | 'shopping_mall';
+  glbKey?: Exclude<BuildingGlbKey, 'police_station'>;
+  compoundScale?: { x: number; z: number };
   centerX: number;
   centerZ: number;
   width: number;
@@ -204,6 +219,13 @@ export interface LandmarkFootprintLike {
   floors: number;
   floorHeight: number;
   facingYaw: number;
+}
+
+export function getLandmarkLiftPos(lm: LandmarkFootprintLike): { x: number; z: number } {
+  if (lm.glbKey) {
+    return BUILDING_GLB_SPECS[lm.glbKey].liftPos;
+  }
+  return LIFT_LOCAL_POS;
 }
 
 export function worldToLandmarkLocal(
@@ -222,6 +244,212 @@ export function worldToLandmarkLocal(
 }
 
 /**
+ * Shared local-coordinate elevation sampler for all 1:1 walkable multi-floor GLB buildings
+ * (Colleges, IT Offices, and Police Station): entrance steps/ramps, courtyard paving,
+ * switchback U-turn staircases, and multi-floor slabs.
+ */
+export function sampleGlbBuildingElevation(
+  spec: GlbBuildingSpec,
+  lx: number,
+  lz: number,
+  currentGroundY: number,
+  compoundScaleX = 1,
+  compoundScaleZ = 1,
+): number | null {
+  const b = spec.buildingBounds;
+  const steps = spec.entranceSteps;
+
+  // 1. TechPark accessible wheelchair ramp (front-left portico)
+  if (
+    spec.key === 'techpark' &&
+    lx >= -5.0 &&
+    lx <= -3.4 &&
+    lz >= 9.8 &&
+    lz <= 13.0
+  ) {
+    const t = Math.max(0, Math.min(1, (13.0 - lz) / 3.2));
+    return Math.round(t * steps.topY * 100) / 100;
+  }
+
+  // 2. Front portico platform & entrance steps descending from F1 slab height to courtyard (0.0m)
+  if (
+    lx >= steps.minX &&
+    lx <= steps.maxX &&
+    lz > b.maxZ &&
+    lz <= steps.bottomZ + 0.1
+  ) {
+    if (lz <= steps.topZ) {
+      return steps.topY;
+    }
+    const span = Math.max(0.1, steps.bottomZ - steps.topZ);
+    const t = Math.max(0, Math.min(1, (steps.bottomZ - lz) / span));
+    return Math.round(t * steps.topY * 100) / 100;
+  }
+
+  // 3. Inside main building footprint
+  if (lx >= b.minX && lx <= b.maxX && lz >= b.minZ && lz <= b.maxZ) {
+    const floorYs = spec.floorYs;
+    const maxFloors = floorYs.length;
+    const floorH = spec.floorHeight;
+    const st = spec.stairs;
+
+    if (
+      lz >= st.landingBackZ - 0.08 &&
+      lz <= st.frontZ + 0.08 &&
+      lx >= st.westMinX - 0.08 &&
+      lx <= st.eastMaxX + 0.08 &&
+      maxFloors >= 2
+    ) {
+      // Mid-landing (between landingBackZ and landingFrontZ)
+      if (lz <= st.landingFrontZ) {
+        const band = Math.max(
+          0,
+          Math.min(maxFloors - 2, Math.floor((currentGroundY - floorYs[0] + 0.1) / floorH)),
+        );
+        return Math.round((floorYs[band] + floorH * 0.5) * 100) / 100;
+      }
+
+      const spanZ = Math.max(0.1, st.frontZ - st.landingFrontZ);
+      // West flight: ascends from floorYs[f] (at frontZ) to mid-landing (at landingFrontZ)
+      if (lx <= st.dividerMinX) {
+        const band = Math.max(
+          0,
+          Math.min(maxFloors - 2, Math.floor((currentGroundY - floorYs[0] + 0.25) / floorH)),
+        );
+        const t = Math.max(0, Math.min(1, (st.frontZ - lz) / spanZ));
+        const stepped = Math.round(t * 18) / 18;
+        return Math.round((floorYs[band] + stepped * floorH * 0.5) * 100) / 100;
+      }
+      // East flight: ascends from mid-landing (at landingFrontZ) to floorYs[f+1] (at frontZ)
+      if (lx >= st.dividerMaxX) {
+        const band = Math.max(
+          0,
+          Math.min(maxFloors - 2, Math.floor((currentGroundY - floorYs[0] - 0.25) / floorH)),
+        );
+        const t = Math.max(0, Math.min(1, (lz - st.landingFrontZ) / spanZ));
+        const stepped = Math.round(t * 18) / 18;
+        return Math.round((floorYs[band] + (0.5 + stepped * 0.5) * floorH) * 100) / 100;
+      }
+    }
+
+    // Nearest active floor slab matching player's vertical level
+    let bestIdx = 0;
+    let bestDiff = Infinity;
+    for (let i = 0; i < maxFloors; i++) {
+      const diff = Math.abs(currentGroundY - floorYs[i]);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = i;
+      }
+    }
+    return floorYs[bestIdx];
+  }
+
+  // 4. Exterior courtyard paving inside compound perimeter
+  const cHx = spec.compoundBounds.maxX * compoundScaleX;
+  const cHz = spec.compoundBounds.maxZ * compoundScaleZ;
+  if (Math.abs(lx) <= cHx && Math.abs(lz) <= cHz) {
+    return 0.0;
+  }
+
+  return null;
+}
+
+/**
+ * Shared local-to-world AABB collider generator for 1:1 walkable GLB buildings:
+ * exterior walls (with F1 doorway open), stairwell dividers/guardrails, extracted interior wall
+ * piers, major interior furniture, and trimmed compound perimeter walls (with front gate open).
+ */
+export function buildGlbBuildingColliders(
+  spec: GlbBuildingSpec,
+  centerX: number,
+  centerZ: number,
+  facingYaw: number,
+  compoundScaleX = 1,
+  compoundScaleZ = 1,
+): AabbCollider[] {
+  const cosY = Math.cos(facingYaw);
+  const sinY = Math.sin(facingYaw);
+  const toWorldBox = (
+    lx1: number,
+    lx2: number,
+    lz1: number,
+    lz2: number,
+    minY = 0,
+    maxY = 30,
+  ): AabbCollider => {
+    const cx = (lx1 + lx2) * 0.5;
+    const cz = (lz1 + lz2) * 0.5;
+    const wx = centerX + cx * cosY + cz * sinY;
+    const wz = centerZ - cx * sinY + cz * cosY;
+    const wHalf = Math.abs(lx2 - lx1) * 0.5;
+    const dHalf = Math.abs(lz2 - lz1) * 0.5;
+    const rCos = Math.abs(cosY);
+    const rSin = Math.abs(sinY);
+    const rw = wHalf * rCos + dHalf * rSin;
+    const rd = wHalf * rSin + dHalf * rCos;
+    return { minX: wx - rw, maxX: wx + rw, minZ: wz - rd, maxZ: wz + rd, minY, maxY };
+  };
+
+  const b = spec.buildingBounds;
+  const wallT = 0.28;
+  const totalH = spec.floorYs[spec.floorYs.length - 1] + spec.floorHeight + 1.0;
+  const f1Top = spec.floorYs.length > 1 ? spec.floorYs[1] - 0.1 : totalH;
+  const cols: AabbCollider[] = [
+    // Continuous exterior shell (back, left, right, front leaving F1 doorway open)
+    toWorldBox(b.minX, b.maxX, b.minZ, b.minZ + wallT, 0, totalH),
+    toWorldBox(b.minX, b.minX + wallT, b.minZ, b.maxZ, 0, totalH),
+    toWorldBox(b.maxX - wallT, b.maxX, b.minZ, b.maxZ, 0, totalH),
+    toWorldBox(b.minX, -spec.frontDoor.halfX, b.maxZ - wallT, b.maxZ, 0, f1Top),
+    toWorldBox(spec.frontDoor.halfX, b.maxX, b.maxZ - wallT, b.maxZ, 0, f1Top),
+    toWorldBox(b.minX, b.maxX, b.maxZ - wallT, b.maxZ, f1Top, totalH),
+  ];
+
+  // Stairwell center divider & upper-floor opening guardrails
+  const st = spec.stairs;
+  for (let f = 0; f < spec.floorYs.length; f++) {
+    const fy = spec.floorYs[f];
+    if (f < spec.floorYs.length - 1) {
+      cols.push(
+        toWorldBox(st.dividerMinX, st.dividerMaxX, st.landingFrontZ, st.frontZ, fy + 0.1, fy + spec.floorHeight - 0.3),
+      );
+    }
+    if (f > 0) {
+      cols.push(
+        toWorldBox(st.westMinX - 0.18, st.westMinX, st.landingBackZ, st.frontZ, fy, fy + 1.4),
+        toWorldBox(st.eastMaxX, st.eastMaxX + 0.18, st.landingBackZ, st.frontZ, fy, fy + 1.4),
+        toWorldBox(st.westMinX - 0.18, st.eastMaxX + 0.18, st.landingBackZ - 0.18, st.landingBackZ, fy, fy + 1.4),
+      );
+    }
+  }
+
+  // Exact interior wall piers from GLB
+  for (const p of spec.interiorPiers) {
+    cols.push(toWorldBox(p.minX, p.maxX, p.minZ, p.maxZ, p.minY, p.maxY));
+  }
+
+  // Major solid furniture items from GLB
+  for (const fb of spec.furnitureBoxes) {
+    cols.push(toWorldBox(fb.minX, fb.maxX, fb.minZ, fb.maxZ, fb.minY, fb.maxY));
+  }
+
+  // Trimmed compound perimeter walls (front entrance gate remains open)
+  const cHx = spec.compoundBounds.maxX * compoundScaleX;
+  const cHz = spec.compoundBounds.maxZ * compoundScaleZ;
+  const gHx = spec.compoundBounds.gateHalfX * compoundScaleX;
+  const wh = spec.compoundBounds.wallHeight;
+  cols.push(
+    toWorldBox(-cHx, cHx, -cHz, -cHz + 0.32, 0, wh),
+    toWorldBox(-cHx, -cHx + 0.32, -cHz, cHz, 0, wh),
+    toWorldBox(cHx - 0.32, cHx, -cHz, cHz, 0, wh),
+    toWorldBox(-cHx, -gHx, cHz - 0.32, cHz, 0, wh),
+    toWorldBox(gHx, cHx, cHz - 0.32, cHz, 0, wh),
+  );
+
+  return cols;
+}
+
+/**
  * Multi-floor elevation sampler for 4-Floor Colleges, 5-Floor IT Offices, wheelchair ramps,
  * central switchback staircases (Flights A & B), and rooftop terraces.
  */
@@ -231,9 +459,21 @@ export function sampleLandmarkElevation(
   z: number,
   currentGroundY: number,
 ): number | null {
+  const { lx, lz } = worldToLandmarkLocal(lm, x, z);
+
+  if (lm.glbKey) {
+    return sampleGlbBuildingElevation(
+      BUILDING_GLB_SPECS[lm.glbKey],
+      lx,
+      lz,
+      currentGroundY,
+      lm.compoundScale?.x ?? 1,
+      lm.compoundScale?.z ?? 1,
+    );
+  }
+
   const hw = lm.width * 0.5;
   const hd = lm.depth * 0.5;
-  const { lx, lz } = worldToLandmarkLocal(lm, x, z);
 
   // Exterior accessible wheelchair entrance ramp on Colleges (front-left apron)
   if (
@@ -293,6 +533,16 @@ export function sampleLandmarkElevation(
  * leaving doorways, central/cross corridors, elevator lobbies, staircases, and open roof terraces walkable.
  */
 export function buildMultiFloorLandmarkColliders(lm: LandmarkFootprintLike): AabbCollider[] {
+  if (lm.glbKey) {
+    return buildGlbBuildingColliders(
+      BUILDING_GLB_SPECS[lm.glbKey],
+      lm.centerX,
+      lm.centerZ,
+      lm.facingYaw,
+      lm.compoundScale?.x ?? 1,
+      lm.compoundScale?.z ?? 1,
+    );
+  }
   const hw = lm.width * 0.5;
   const hd = lm.depth * 0.5;
   const doorHalf = 1.6;

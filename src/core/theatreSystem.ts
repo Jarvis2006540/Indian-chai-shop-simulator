@@ -9,23 +9,23 @@ export interface TheatreSpec {
   subtitle: string;
   centerX: number;
   centerZ: number;
-  width: number; // 20.0m
+  width: number; // 24.0m
   depth: number; // 26.0m
-  height: number; // 10.0m
+  height: number; // 17.4m (incl. Roof Banner Hoarding)
   facingYaw: number; // Math.PI -> +Z local points -Z world (Grand Ave)
   replacesBlockId: string;
 }
 
-export const SHANTHI_THEATRE_SPEC: TheatreSpec = {
-  id: 'theatre_shanthi_70mm',
-  name: 'SHANTHI CINEMAS · 70mm DOLBY ATMOS',
-  tamilTitle: 'சாந்தி திரையரங்கம் · 4K லேசர்',
-  subtitle: 'Coimbatore Iconic Theatre · Banners, Box Office & 3-Tier Auditorium',
+export const KAVERI_THEATRE_SPEC: TheatreSpec = {
+  id: 'theatre_kaveri_4k',
+  name: 'KAVERI CINEMAS · 4K LASER DOLBY ATMOS',
+  tamilTitle: 'காவேரி சினிமாஸ் · 4K லேசர் டால்பி அட்மாஸ்',
+  subtitle: 'Coimbatore Iconic Multiplex · Banners, Box Office & 2-Level Auditorium',
   centerX: -135.0,
-  centerZ: 31.5,
-  width: 20.0,
+  centerZ: 31.2,
+  width: 24.0,
   depth: 26.0,
-  height: 10.0,
+  height: 17.4,
   facingYaw: Math.PI,
   replacesBlockId: 'blk_ind_w5',
 };
@@ -70,6 +70,25 @@ export const THEATRE_MOVIES: readonly TheatreMovieSpec[] = [
   },
 ];
 
+export interface CinemaLightZones {
+  stageSpot: number;
+  screenGlow: number;
+  orchestraHouse: number;
+  balconyHouse: number;
+}
+
+export interface CinemaPlaybackState {
+  sourceKind: 'demo' | 'video';
+  playing: boolean;
+  muted: boolean;
+  dimmedLights: boolean;
+  lights: CinemaLightZones;
+  currentTime: number;
+  duration: number;
+  title: string;
+  url: string;
+}
+
 export type SeatTierId = 'stall' | 'circle' | 'balcony';
 
 export interface SeatTierPrice {
@@ -80,9 +99,9 @@ export interface SeatTierPrice {
 }
 
 export const THEATRE_TICKET_TIERS: readonly SeatTierPrice[] = [
-  { tier: 'stall', label: 'First Class / Stalls', rowsLabel: 'Rows A – D (Front)', priceRs: 80 },
-  { tier: 'circle', label: 'Deluxe Circle', rowsLabel: 'Rows E – I (Middle)', priceRs: 120 },
-  { tier: 'balcony', label: 'VIP Balcony', rowsLabel: 'Rows J – L (Upper)', priceRs: 180 },
+  { tier: 'stall', label: 'First Class / Stalls', rowsLabel: 'Rows A – D (Lower Hall)', priceRs: 80 },
+  { tier: 'circle', label: 'Deluxe Circle', rowsLabel: 'Rows E – H (Upper Stalls)', priceRs: 120 },
+  { tier: 'balcony', label: 'VIP Balcony', rowsLabel: 'Rows J – L (2F Deck)', priceRs: 180 },
 ];
 
 export interface SeatInstanceTransform {
@@ -94,25 +113,30 @@ export interface SeatInstanceTransform {
   lz: number;
 }
 
+// Central aisle inside Kaveri GLB Auditorium runs cleanly along lx = -2.25m
+export const KAVERI_AISLE_LX = -2.25;
+
 /**
- * Generates exact 156 seats across the 3 Indian Theatre Tiers (Stalls 48, Circle 60, Balcony 48)
- * with a wide 1.8m central aisle and twin 1.2m side aisles cleanly unobstructed!
+ * Generates exact 170 seats matching kaveri_theatre_building_1m.glb:
+ * - Orchestra Floor 1 (Rows A-D Stalls: 64, Rows E-H Circle: 64 -> 8 left + 8 right/row)
+ * - Balcony Floor 2 (Rows J-L VIP Balcony: 42 -> 7 left + 7 right/row)
  */
 export function buildTheatreSeatLayout(): SeatInstanceTransform[] {
   const seats: SeatInstanceTransform[] = [];
-  const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
-  // Left wing xs and Right wing xs (central aisle lx: -0.9..+0.9 open, side aisles |lx| > 7.8 open)
-  const wingXs = [
-    -7.1, -6.1, -5.1, -4.1, -3.1, -2.1, -1.35,
-    1.35, 2.1, 3.1, 4.1, 5.1, 6.1, 7.1,
-  ]; // Wait: 14 per row * 12 = 168 seats, or 13 -> let's pick 12/row? 6 left + 6 right = 12 * 13 = 156 or 12 rows * 13? Wait: symmetrical 6 left + 6 right = 12/row * 12 rows = 144 seats, or add 14 -> let's use 6 left + 7 right? Better symmetrical 6+6 = 12 seats/row * 12 rows = 144 seats OR 13 rows? Let's use 7 left + 7 right on Rows E-I (14/row -> Circle) + 6 left + 6 right on Stalls/Balcony -> 48 + 70 + 36 = 154 seats!
-  void wingXs;
+  const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K', 'L'];
 
-  const colXs6 = [-6.8, -5.7, -4.6, -3.5, -2.4, -1.35, 1.35, 2.4, 3.5, 4.6, 5.7, 6.8];
-  const colXs7 = [-7.35, -6.35, -5.35, -4.35, -3.35, -2.35, -1.35, 1.35, 2.35, 3.35, 4.35, 5.35, 6.35, 7.35];
+  // Exact GLB column centers matching Cinema_Seat_Row_8 (F1) & Cinema_Seat_Row_7 (F2)
+  const f1Cols = [
+    -7.69, -7.12, -6.55, -5.98, -5.41, -4.84, -4.27, -3.71,
+    -0.79, -0.22, 0.35, 0.92, 1.49, 2.06, 2.63, 3.19,
+  ];
+  const f2Cols = [
+    -7.14, -6.58, -6.02, -5.45, -4.89, -4.33, -3.76,
+    -0.74, -0.18, 0.38, 0.95, 1.51, 2.07, 2.64,
+  ];
 
   let idx = 0;
-  for (let r = 0; r < 12; r++) {
+  for (let r = 0; r < 11; r++) {
     const letter = letters[r];
     let tier: SeatTierId;
     let ly: number;
@@ -120,46 +144,43 @@ export function buildTheatreSeatLayout(): SeatInstanceTransform[] {
     let cols: readonly number[];
 
     if (r < 4) {
-      // Tier 1: Stalls (Rows A-D), flat floor y=0.08 leaving ~3.6m front stage gap from screen (-12.5)
       tier = 'stall';
-      ly = 0.08;
-      lz = -8.8 + r * 1.15; // -8.8 to -5.35
-      cols = colXs6;
-    } else if (r < 9) {
-      // Tier 2: Circle (Rows E-I), gently sloped +0.28m per row
+      ly = 0.45 + r * 0.1;
+      lz = -8.91 + r * 1.68;
+      cols = f1Cols;
+    } else if (r < 8) {
       tier = 'circle';
-      const cr = r - 4;
-      ly = 0.28 + cr * 0.28; // 0.28 to 1.40
-      lz = -3.4 + cr * 1.25; // -3.4 to +1.6
-      cols = colXs7;
+      ly = 0.45 + r * 0.1;
+      lz = -8.91 + r * 1.68;
+      cols = f1Cols;
     } else {
-      // Tier 3: Balcony Overhang (Rows J-L), raised starting ~3.88m with stepped tiers
       tier = 'balcony';
-      const br = r - 9;
-      ly = 3.88 + br * 0.34; // 3.88, 4.22, 4.56
-      lz = 4.2 + br * 1.3; // +4.2 to +6.8
-      cols = colXs6;
+      const br = r - 8;
+      ly = 4.55 + br * 0.28;
+      lz = 1.44 + br * 1.65;
+      cols = f2Cols;
     }
 
     for (const lx of cols) {
       seats.push({ index: idx++, rowLetter: letter, tier, lx, ly, lz });
     }
   }
-  return seats; // Exact 166 seats (Stalls 48, Circle 70, Balcony 36 -> 154 seats)
+  return seats; // Exact 170 seats (64 + 64 + 42)
 }
 
 export const THEATRE_SEAT_LAYOUT: readonly SeatInstanceTransform[] = buildTheatreSeatLayout();
-export const THEATRE_TOTAL_SEATS = THEATRE_SEAT_LAYOUT.length; // 154
+export const THEATRE_TOTAL_SEATS = THEATRE_SEAT_LAYOUT.length; // 170
 
 /**
- * Samples floor height inside Shanthi Cinemas:
- * - Front Porch, Lobby & Stalls floor: 0.08m
- * - Circle Middle Tier sloped ramp (lz: -3.5 .. +3.2): smooth 0.08m -> 1.50m
- * - Balcony side stairs (lx: -9.5..-7.7, lz: +3.5..+8.5): 0.08m -> 3.88m
- * - Balcony upper overhang deck (lz: +3.2..+8.5): 3.88m..4.56m
+ * Samples walkable floor elevation inside Kaveri Cinemas 1m GLB:
+ * - Front entrance steps (lx: -8.2..0.2, lz: 14.0..15.44): 0.0 -> 0.45m
+ * - Front veranda, Lobby, Restroom & F1 Rear Corridor: 0.45m
+ * - Orchestra stepped risers (lx: -11.8..7.3, lz: -9.5..3.7): 0.45m..1.15m
+ * - Balcony Staircase (lx: 8.5..11.7, lz: 1.7..5.6): 0.45m -> 4.55m
+ * - Balcony Floor 2 (lz: 0.2..10.8 when elevated >= 2.4m): 4.55m + Rows K/L risers (4.83m, 5.11m)
  */
 export function sampleTheatreElevation(x: number, z: number, currentGroundY: number): number | null {
-  const t = SHANTHI_THEATRE_SPEC;
+  const t = KAVERI_THEATRE_SPEC;
   const cosY = Math.cos(t.facingYaw);
   const sinY = Math.sin(t.facingYaw);
   const dx = x - t.centerX;
@@ -167,41 +188,49 @@ export function sampleTheatreElevation(x: number, z: number, currentGroundY: num
   const lx = dx * cosY - dz * sinY;
   const lz = dx * sinY + dz * cosY;
 
-  const hw = t.width * 0.5;
-  const hd = t.depth * 0.5;
-  if (Math.abs(lx) > hw || Math.abs(lz) > hd + 2.2) {
+  if (Math.abs(lx) > 12.6 || lz < -15.4 || lz > 15.6) {
     return null;
   }
 
-  // Porch exterior apron outside doors (lz > hd)
-  if (lz > hd) {
-    return 0.06;
-  }
-
-  // Balcony Side Staircase (lx: -9.6 .. -7.6, lz: +3.4 .. +8.2 rising smoothly from Lobby 0.08m up to 3.88m!)
-  if (lx >= -9.6 && lx <= -7.6 && lz >= 3.4 && lz <= 8.2) {
-    const frac = Math.max(0, Math.min(1, (8.2 - lz) / (8.2 - 3.4)));
-    const stepped = Math.round(frac * 18) / 18;
-    return 0.08 + stepped * 3.8;
-  }
-
-  // Balcony Upper Overhang Deck & Top Stair Landing (lz: +2.2 .. +8.2 when elevated >= 2.2m)
-  if (currentGroundY >= 2.2 && lz >= 2.2 && lz <= 8.4 && lx >= -9.6 && lx <= 9.6) {
-    // Stepped seat tiers on Balcony Rows J, K, L (lz >= 4.0, within seat deck lx >= -7.4)
-    if (lz >= 4.0 && lz <= 7.6 && Math.abs(lx) <= 7.4) {
-      const br = Math.max(0, Math.min(2, Math.floor((lz - 4.0) / 1.3)));
-      return 3.88 + br * 0.34;
+  // Front entrance steps & apron
+  if (lz > 14.0) {
+    if (lx >= -8.3 && lx <= 0.3 && lz <= 15.5) {
+      const frac = Math.max(0, Math.min(1, (15.44 - lz) / 1.44));
+      return Math.round(frac * 3) * 0.15;
     }
-    return 3.88;
+    return 0.04;
   }
 
-  // Circle Sloped Tier (ground-floor auditorium middle lz: -3.6 .. +2.4)
-  if (lz >= -3.6 && lz <= 2.4 && Math.abs(lx) <= 9.2 && currentGroundY < 2.2) {
-    const frac = Math.max(0, Math.min(1, (lz - -3.6) / (2.4 - -3.6)));
-    return 0.08 + frac * 1.45;
+  // Front Veranda (lz: 10.8..14.0)
+  if (lz > 10.8 && Math.abs(lx) <= 12.0) {
+    return 0.45;
   }
 
-  return 0.08;
+  // Balcony Staircase (lx: 8.45..11.75, lz: 1.65..5.65 rising south->north from F1 0.45m to F2 4.55m)
+  if (lx >= 8.45 && lx <= 11.75 && lz >= 1.65 && lz <= 5.65) {
+    const frac = Math.max(0, Math.min(1, (5.6 - lz) / (5.6 - 1.7)));
+    return 0.45 + frac * 4.1;
+  }
+
+  // Floor 2 Balcony Deck (lz: 0.2..10.8 when elevated >= 2.35m)
+  if (currentGroundY >= 2.35 && lz >= 0.2 && lz <= 10.8 && Math.abs(lx) <= 12.0) {
+    if (lx >= -9.65 && lx <= 5.15) {
+      if (lz >= 3.94 && lz <= 5.56) return 5.11;
+      if (lz >= 2.29 && lz < 3.94) return 4.83;
+    }
+    return 4.55;
+  }
+
+  // Floor 1 Orchestra stepped tiers inside auditorium (lz: -8.04..3.68)
+  if (lx >= -11.8 && lx <= 7.3 && lz >= -8.04 && lz <= 3.68 && currentGroundY < 2.35) {
+    const step = Math.min(6, Math.max(0, Math.floor((lz - -8.04) / 1.68)));
+    return 0.55 + step * 0.1;
+  }
+
+  if (Math.abs(lx) <= 12.0 && lz >= -15.2 && lz <= 10.8) {
+    return 0.45;
+  }
+  return 0.04;
 }
 
 export interface TheatreSeatWatchView {
@@ -218,7 +247,7 @@ export interface TheatreSeatWatchView {
 }
 
 export function getTheatreSeatWorldPos(seat: SeatInstanceTransform): { x: number; y: number; z: number } {
-  const t = SHANTHI_THEATRE_SPEC;
+  const t = KAVERI_THEATRE_SPEC;
   const cosY = Math.cos(t.facingYaw);
   const sinY = Math.sin(t.facingYaw);
   return {
@@ -229,31 +258,30 @@ export function getTheatreSeatWorldPos(seat: SeatInstanceTransform): { x: number
 }
 
 /**
- * Returns exact world seat coordinates (using the player's booked seat when provided),
- * camera look yaw toward the 70mm CinemaScope screen,
- * and safe central-aisle standing coordinates when the player gets up to exit.
+ * Returns exact world seat coordinates (or tier default), camera look yaw toward
+ * Kaveri Cinemas' Cinema_Movie_Screen (-2.25, 3.80, -14.52), and walkable aisle stand point.
  */
 export function getSeatWatchView(
   tier: SeatTierId,
   assignedSeat?: { row: string; number: number; lx: number; ly: number; lz: number } | null,
 ): TheatreSeatWatchView {
-  const t = SHANTHI_THEATRE_SPEC;
+  const t = KAVERI_THEATRE_SPEC;
   const seatLocal = assignedSeat
     ? { lx: assignedSeat.lx, floorY: assignedSeat.ly, lz: assignedSeat.lz, aisleZ: assignedSeat.lz }
     : tier === 'balcony'
-      ? { lx: -2.4, floorY: 3.88, lz: 4.2, aisleZ: 3.0 }
+      ? { lx: -3.76, floorY: 4.55, lz: 1.44, aisleZ: 1.44 }
       : tier === 'circle'
-        ? { lx: -2.35, floorY: 0.56, lz: -2.15, aisleZ: -1.8 }
-        : { lx: -2.4, floorY: 0.08, lz: -7.65, aisleZ: -7.4 };
+        ? { lx: -3.71, floorY: 0.95, lz: -0.51, aisleZ: -0.51 }
+        : { lx: -3.71, floorY: 0.55, lz: -7.23, aisleZ: -7.23 };
 
   const cosY = Math.cos(t.facingYaw);
   const sinY = Math.sin(t.facingYaw);
   const seatX = t.centerX + seatLocal.lx * cosY + seatLocal.lz * sinY;
   const seatZ = t.centerZ - seatLocal.lx * sinY + seatLocal.lz * cosY;
-  const standX = t.centerX + 0 * cosY + seatLocal.aisleZ * sinY;
-  const standZ = t.centerZ - 0 * sinY + seatLocal.aisleZ * cosY;
-  const screenX = t.centerX + 0 * cosY + -12.4 * sinY;
-  const screenZ = t.centerZ - 0 * sinY + -12.4 * cosY;
+  const standX = t.centerX + KAVERI_AISLE_LX * cosY + seatLocal.aisleZ * sinY;
+  const standZ = t.centerZ - KAVERI_AISLE_LX * sinY + seatLocal.aisleZ * cosY;
+  const screenX = t.centerX + KAVERI_AISLE_LX * cosY + -14.52 * sinY;
+  const screenZ = t.centerZ - KAVERI_AISLE_LX * sinY + -14.52 * cosY;
   const screenYaw = Math.atan2(-(screenX - seatX), -(screenZ - seatZ));
 
   return {
@@ -271,39 +299,52 @@ export function getSeatWatchView(
 }
 
 export function getTheatreColliders(): AabbCollider[] {
-  const t = SHANTHI_THEATRE_SPEC;
-  const hw = t.width * 0.5; // 10.0
-  const hd = t.depth * 0.5; // 13.0
-  const doorHalf = 1.65;
+  const t = KAVERI_THEATRE_SPEC;
   const box = (x1: number, x2: number, z1: number, z2: number, minY = 0, maxY = 12) =>
     localToWorldBox(t.centerX, t.centerZ, t.facingYaw, x1, x2, z1, z2, { minY, maxY });
 
   return [
-    // Exterior Perimeter Walls leaving Front Lobby Doors (-doorHalf..+doorHalf) open
-    box(-hw, hw, -hd, -hd + 0.35),
-    box(-hw, -hw + 0.35, -hd, hd),
-    box(hw - 0.35, hw, -hd, hd),
-    box(-hw, -doorHalf, hd - 0.35, hd, 0, 3.2),
-    box(doorHalf, hw, hd - 0.35, hd, 0, 3.2),
-    box(-hw, hw, hd - 0.35, hd, 3.3, 12),
-    // Exterior Ticket Counter Booth (on porch at lx: -4.8..-2.8, lz: +13.1..+14.4)
-    box(-5.2, -3.0, hd + 0.1, hd + 1.5, 0, 3.2),
-    // Auditorium Divider Wall between Lobby & Dark Hall at lz = +8.5:
-    // Leaves Central Aisle (-2.0..+2.0) AND Left Balcony Stairway Arch (-9.65..-7.5) cleanly open!
-    box(-7.5, -2.0, 8.35, 8.65, 0, 3.4),
-    box(2.0, hw - 0.35, 8.35, 8.65, 0, 3.4),
-    // Snack Counter inside Lobby
-    box(3.5, 8.5, 10.8, 12.2, 0, 2.5),
-    // Low Stage Platform edge right below screen (lx: -8.5..8.5, lz: -12.6..-11.1)
-    box(-8.5, 8.5, -hd + 0.4, -hd + 1.7, 0, 2.5),
-    // Seat Banks keeping Center Aisle (-1.0..+1.0) & Side Aisles (|lx| > 7.7) completely walkable!
-    box(-7.5, -1.1, -9.2, -4.2, 0, 2.0), // Stalls Left
-    box(1.1, 7.5, -9.2, -4.2, 0, 2.0), // Stalls Right
-    box(-7.6, -1.1, -3.8, 2.1, 0, 2.5), // Circle Left
-    box(1.1, 7.6, -3.8, 2.1, 0, 2.5), // Circle Right
-    // Balcony Front Parapet Safety Railing (front edge lz = 2.25) + Stairwell Drop-off Rail (lx = -7.55, lz = 3.55..8.2 ONLY -> leaves top landing lz=2.25..3.55 wide open!)
-    box(-9.65, hw - 0.35, 2.15, 2.42, 3.3, 6.2),
-    box(-7.68, -7.42, 3.55, 8.3, 3.3, 6.2),
+    // Exterior Perimeter Walls (F1 + F2) leaving front double entrance doors (-7.6..-5.6 & -3.8..-1.8) open
+    box(-12.14, 12.14, -15.34, -15.0, 0.4, 9.0), // Back wall
+    box(-12.14, -11.86, -15.2, 10.9, 0.4, 9.0), // West wall
+    box(11.86, 12.14, -15.2, 10.9, 0.4, 9.0), // East wall
+    box(-12.0, -7.65, 10.66, 10.94, 0.4, 4.35), // Front wall left pier
+    box(-5.55, -3.85, 10.66, 10.94, 0.4, 4.35), // Front wall center pier
+    box(-1.75, 12.0, 10.66, 10.94, 0.4, 4.35), // Front wall right of doorways
+    box(-12.0, 12.0, 10.66, 10.94, 4.5, 9.0), // F2 upper front wall
+
+    // F1 Interior Walls (preserving exact doorways into Auditorium, East Lobby & Ticket Booth)
+    box(-11.85, -7.2, 5.48, 5.72, 0.4, 4.35), // Auditorium entry pier left
+    box(-5.2, 0.4, 5.48, 5.72, 0.4, 4.35), // Auditorium entry pier mid
+    box(2.4, 7.4, 5.48, 5.72, 0.4, 4.35), // Auditorium entry pier right
+    box(7.3, 7.5, -15.05, -8.1, 0.4, 4.35), // Auditorium east wall back
+    box(7.3, 7.5, -6.3, 5.6, 0.4, 4.35), // Auditorium east wall south
+    box(1.72, 8.48, 8.62, 10.66, 0.4, 4.35), // Ticket booth core enclosure
+    box(8.72, 11.85, 6.92, 10.66, 0.4, 4.35), // East restroom block
+    box(-4.06, -0.54, 6.37, 7.31, 0.4, 2.5), // Lobby Canteen Counter
+
+    // Stage & Proscenium (lz: -15.0..-12.3)
+    box(-10.1, 5.6, -15.0, -12.3, 0.4, 7.0),
+
+    // Orchestra Seat Banks leaving central aisle (-3.4..-1.1) and side aisles unobstructed
+    box(-8.0, -3.45, -9.2, 3.15, 0.4, 2.4),
+    box(-1.05, 3.5, -9.2, 3.15, 0.4, 2.4),
+
+    // F2 Balcony Front Guardrail & Stairwell Guardrail + Projection Booth
+    box(-11.8, 7.4, 0.15, 0.42, 4.5, 6.2), // Balcony front glass railing
+    box(8.2, 8.45, 1.65, 5.8, 4.5, 6.2), // Stairwell drop guard (leaves top landing z=0.2..1.65 open!)
+    box(-6.09, 1.69, 6.51, 10.65, 4.5, 8.4), // Projection Room enclosure
+    box(-11.85, -9.75, 6.5, 6.7, 4.5, 8.4), // Balcony WestEntry pier
+    box(-8.15, -6.0, 6.5, 6.7, 4.5, 8.4),
+    box(1.6, 3.7, 6.5, 6.7, 4.5, 8.4), // Balcony EastEntry pier
+    box(5.3, 7.4, 6.5, 6.7, 4.5, 8.4),
+    // Balcony Seat Banks (Rows J-L) leaving center aisle (-3.45..-1.05) unobstructed
+    box(-7.5, -3.45, 1.15, 5.05, 4.5, 6.4),
+    box(-1.05, 3.0, 1.15, 5.05, 4.5, 6.4),
+
+    // Exterior Plaza Props (Outdoor Snack Kiosk & Ticket Queue Railings)
+    box(12.2, 15.4, 12.3, 14.9, 0, 2.6),
+    box(3.55, 6.85, 11.0, 13.6, 0.4, 1.6),
   ];
 }
 
@@ -312,12 +353,6 @@ export interface TheatreShowSlot {
   slotLabel: string;
 }
 
-/**
- * Automatically maps game time-of-day across 3 daily Indian theatre showtimes:
- * - Morning Show (06:00 AM - 01:59 PM): Movie 1 (JANA NAYAGAN)
- * - Matinee / Evening Show (02:00 PM - 07:29 PM): Movie 2 (LEO)
- * - Night Show (07:30 PM - 05:59 AM): Movie 3 (THE GREATEST OF ALL TIME)
- */
 export function getScheduledMovieSlot(minuteOfDay: number): TheatreShowSlot {
   const m = ((Math.floor(minuteOfDay) % 1440) + 1440) % 1440;
   if (m >= 360 && m < 840) {
@@ -357,7 +392,7 @@ export class TheatreBookingSystem {
   private currentMovieIndex = 0;
   private lastScheduledSlotIdx: number | null = null;
   private activeShowSlotLabel = 'Morning Show · 10:30 AM Slot';
-  private occupiedSeats = 118; // Default busy show with ~36 seats open
+  private occupiedSeats = 128; // Default busy show with ~42 seats open
   private playerTicketTier: SeatTierId | null = null;
   private playerTicketSeatLabel: string | null = null;
   private playerAssignedSeat: TheatreSnapshot['playerAssignedSeat'] = null;
@@ -371,7 +406,7 @@ export class TheatreBookingSystem {
     this.currentMovieIndex = slot.slotIndex;
     this.lastScheduledSlotIdx = slot.slotIndex;
     this.activeShowSlotLabel = slot.slotLabel;
-    this.occupiedSeats = 118;
+    this.occupiedSeats = 128;
     this.playerTicketTier = null;
     this.playerTicketSeatLabel = null;
     this.playerAssignedSeat = null;
@@ -384,7 +419,7 @@ export class TheatreBookingSystem {
       this.lastScheduledSlotIdx = slot.slotIndex;
       this.currentMovieIndex = slot.slotIndex;
       this.activeShowSlotLabel = slot.slotLabel;
-      this.occupiedSeats = 114 + slot.slotIndex * 12;
+      this.occupiedSeats = 124 + slot.slotIndex * 14;
       this.playerTicketTier = null;
       this.playerTicketSeatLabel = null;
       this.playerAssignedSeat = null;
@@ -416,8 +451,7 @@ export class TheatreBookingSystem {
   public switchMovie(movieIdx: number): TheatreSnapshot {
     const next = ((movieIdx % THEATRE_MOVIES.length) + THEATRE_MOVIES.length) % THEATRE_MOVIES.length;
     this.currentMovieIndex = next;
-    // Reset seat count per show so Housefull or open shows feel dynamic
-    this.occupiedSeats = next === 1 ? THEATRE_TOTAL_SEATS : 112 + next * 14;
+    this.occupiedSeats = next === 1 ? THEATRE_TOTAL_SEATS : 122 + next * 14;
     if (this.occupiedSeats > THEATRE_TOTAL_SEATS) this.occupiedSeats = THEATRE_TOTAL_SEATS;
     this.playerTicketTier = null;
     this.playerTicketSeatLabel = null;
@@ -426,7 +460,7 @@ export class TheatreBookingSystem {
   }
 
   public setHousefull(full: boolean): TheatreSnapshot {
-    this.occupiedSeats = full ? THEATRE_TOTAL_SEATS : 118;
+    this.occupiedSeats = full ? THEATRE_TOTAL_SEATS : 128;
     return this.getSnapshot();
   }
 
@@ -440,7 +474,7 @@ export class TheatreBookingSystem {
     if (available <= 0) {
       return {
         ok: false,
-        message: 'HOUSEFULL! All 154 seats for this show are sold out. Switch movie/show or clear rush!',
+        message: 'HOUSEFULL! All 170 seats for this show are sold out. Switch movie/show or clear rush!',
         snapshot: this.getSnapshot(),
       };
     }
@@ -465,7 +499,7 @@ export class TheatreBookingSystem {
     const clock = this.gm.time.getSnapshot();
     this.gm.economy.debit(
       totalCost,
-      `Shanthi Cinemas: ${qty}x ${tierDef.label} (${THEATRE_MOVIES[this.currentMovieIndex].title})`,
+      `Kaveri Cinemas: ${qty}x ${tierDef.label} (${THEATRE_MOVIES[this.currentMovieIndex].title})`,
       clock.day,
       clock.formattedTime,
       'Other',
@@ -473,7 +507,7 @@ export class TheatreBookingSystem {
     this.occupiedSeats = Math.min(THEATRE_TOTAL_SEATS, this.occupiedSeats + qty);
 
     const tierSeats = THEATRE_SEAT_LAYOUT.filter((s) => s.tier === tier);
-    const aislePreferred = tierSeats.filter((s) => Math.abs(s.lx) <= 2.6);
+    const aislePreferred = tierSeats.filter((s) => Math.abs(s.lx - KAVERI_AISLE_LX) <= 2.2);
     const pool = aislePreferred.length > 0 ? aislePreferred : tierSeats;
     const picked = pool[(this.occupiedSeats + clock.minuteOfDay) % pool.length];
     const rowSeats = THEATRE_SEAT_LAYOUT.filter((s) => s.rowLetter === picked.rowLetter);
@@ -494,7 +528,7 @@ export class TheatreBookingSystem {
       worldY: worldPos.y,
       worldZ: worldPos.z,
     };
-    this.gm.progression.addXp(12, 'Booked Shanthi Cinemas Ticket');
+    this.gm.progression.addXp(12, 'Booked Kaveri Cinemas Ticket');
     this.gm.progression.adjustReputation(2);
 
     return {

@@ -51,6 +51,7 @@ interface DriverSeatSpec {
 
 const DRIVER_SEAT_SPECS: Record<VehicleKind, DriverSeatSpec> = {
   tvs_xl100: { height: 1.66, x: 0, artY: 0.24, realY: -0.07, z: -0.26 },
+  ice_cream_cart: { height: 1.64, x: 0, artY: 0.28, realY: -0.02, z: -0.78 },
   auto_rickshaw: { height: 1.64, x: 0, artY: 0.10, realY: -0.27, z: 0.24 },
   cargo_auto: { height: 1.64, x: 0, artY: 0.10, realY: -0.27, z: 0.56 },
   omni_van: { height: 1.66, x: 0.32, artY: 0.16, realY: -0.18, z: 0.86 },
@@ -64,6 +65,7 @@ const DRIVER_SEAT_SPECS: Record<VehicleKind, DriverSeatSpec> = {
 
 const VEHICLE_HEIGHT_METERS: Record<VehicleKind, number> = {
   tvs_xl100: 1.15,
+  ice_cream_cart: 1.87,
   auto_rickshaw: 1.76,
   cargo_auto: 1.74,
   omni_van: 1.76,
@@ -88,6 +90,12 @@ const LAMP_SPECS: Record<
     head: [[0, 0.80, 0.72]],
     tail: [[0, 0.62, -0.88]],
     headSize: [0.15, 0.12, 0.04],
+    tailSize: [0.10, 0.08, 0.04],
+  },
+  ice_cream_cart: {
+    head: [[-0.28, 0.78, 0.56], [0.28, 0.78, 0.56]],
+    tail: [[0, 0.56, -1.16]],
+    headSize: [0.11, 0.10, 0.04],
     tailSize: [0.10, 0.08, 0.04],
   },
   auto_rickshaw: {
@@ -346,6 +354,7 @@ export class DrivableVehicleVisuals {
         spec.maxSteerRad,
         {
           rotationY: VEHICLE_MODEL_FORWARD_YAW[modelKey],
+          targetHeight: v.kind === 'ice_cream_cart' ? VEHICLE_HEIGHT_METERS[v.kind] : undefined,
           castShadow: !isLowPower,
           receiveShadow: true,
         },

@@ -1,14 +1,63 @@
 {
-  "name": "react-example",
+  "name": "coimbatore-city-chai-shop",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Coimbatore City - Chai shop 3D open-world life & business simulator",
+  "author": "Coimbatore City Chai shop",
+  "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "desktop:run": "vite build && electron .",
+    "desktop:dir": "vite build && electron-builder --win dir",
+    "desktop:win": "vite build && electron-builder --win nsis portable"
+  },
+  "build": {
+    "appId": "com.coimbatorecity.chaishop",
+    "productName": "Coimbatore City - Chai shop",
+    "directories": {
+      "output": "release",
+      "buildResources": "desktop-resources"
+    },
+    "files": [
+      "electron/**/*",
+      "desktop-resources/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "dist",
+        "to": "dist"
+      }
+    ],
+    "win": {
+      "icon": "desktop-resources/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -25,14 +74,16 @@
     "vite": "^8.3.0"
   },
   "devDependencies": {
+    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
   }
 }

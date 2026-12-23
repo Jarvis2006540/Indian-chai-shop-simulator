@@ -590,7 +590,10 @@ export function poseArticulatedDriver(
     vehicleType === 'town_bus' ||
     vehicleType === 'ambulance' ||
     vehicleType === 'police_jeep';
-  const isThreeWheeler = vehicleType === 'auto_rickshaw' || vehicleType === 'cargo_auto';
+  const isThreeWheeler =
+    vehicleType === 'auto_rickshaw' ||
+    vehicleType === 'cargo_auto' ||
+    vehicleType === 'ice_cream_cart';
 
   inst.hips.position.y = isCabFourWheeler ? 0.54 : 0.48;
   inst.hips.rotation.set(0, 0, 0);

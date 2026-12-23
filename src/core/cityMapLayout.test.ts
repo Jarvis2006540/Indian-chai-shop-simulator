@@ -187,18 +187,18 @@ test('Named Colleges, IT Offices, Shopping Malls, 10 Districts & WorldChunkStrea
   assert.equal(stateMap.get('office_google'), true);
 });
 
-test('College and IT Office landmarks allow walking through front doorways into 0.08m interior lobbies', () => {
+test('College and IT Office landmarks allow walking through front doorways into GLB interior lobbies', () => {
   const index = new CitySpatialIndex();
 
-  // PSG College (center (-20, 74), facingYaw Math.PI -> front doorway at z = 67)
-  assert.equal(index.isBlockedCircle(-20, 67, 0.34, 0.08), false, 'PSG front doorway must be passable');
-  assert.equal(index.isBlockedCircle(-20, 69.8, 0.34, 0.08), false, 'PSG interior lobby must be passable');
-  assert.equal(sampleCityGroundElevation(-20, 70), 0.08);
+  // PSG College (govt_college GLB at (-20, 76), facingYaw Math.PI -> front doorway at local z=+6.8 -> world z=69.2)
+  assert.equal(index.isBlockedCircle(-20, 69.2, 0.34, 0.45), false, 'PSG front doorway must be passable');
+  assert.equal(index.isBlockedCircle(-20, 72.0, 0.34, 0.45), false, 'PSG interior lobby must be passable');
+  assert.equal(sampleCityGroundElevation(-20, 72.0, 0.45), 0.45);
   // Exterior side wall remains solid at floor level
-  assert.equal(index.isBlockedCircle(-28, 67, 0.34, 0.08), true, 'PSG solid front wall beside doorway must block');
+  assert.equal(index.isBlockedCircle(-28, 69.2, 0.34, 0.45), true, 'PSG solid front wall beside doorway must block');
 
-  // TCS IT Office (center (151, -14), facingYaw 0 -> front doorway at z = -6)
-  assert.equal(index.isBlockedCircle(151, -6, 0.34, 0.08), false, 'TCS front doorway must be passable');
-  assert.equal(index.isBlockedCircle(151, -9.2, 0.34, 0.08), false, 'TCS interior lobby must be passable');
-  assert.equal(sampleCityGroundElevation(151, -10), 0.08);
+  // TCS IT Office (techpark GLB at (151, -14), facingYaw 0 -> front doorway at local z=+10 -> world z=-4)
+  assert.equal(index.isBlockedCircle(151, -4, 0.34, 0.24), false, 'TCS front doorway must be passable');
+  assert.equal(index.isBlockedCircle(151, -7.2, 0.34, 0.24), false, 'TCS interior lobby must be passable');
+  assert.equal(sampleCityGroundElevation(151, -7.2, 0.24), 0.24);
 });

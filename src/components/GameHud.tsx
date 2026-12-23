@@ -83,6 +83,7 @@ interface GameHudProps {
   theatreSnapshot?: TheatreSnapshot | null;
   seatedInTheatreTier?: string | null;
   onStandUpFromTheatre?: () => void;
+  onOpenTheatreControls?: () => void;
   onToggleEmergencyDuty?: () => void;
   onDial100?: () => void;
 }
@@ -154,6 +155,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   theatreSnapshot = null,
   seatedInTheatreTier = null,
   onStandUpFromTheatre,
+  onOpenTheatreControls,
   onToggleEmergencyDuty,
   onDial100,
 }) => {
@@ -1061,12 +1063,21 @@ export const GameHud: React.FC<GameHudProps> = ({
         >
           <div className="leading-tight">
             <div className="text-xs font-bold text-[#fde68a]">
-              Watching Movie · Shanthi Cinemas ({seatedInTheatreTier.toUpperCase()})
+              Watching Movie · Kaveri Cinemas ({seatedInTheatreTier.toUpperCase()})
             </div>
             <div className="text-[11px] text-[#e2d4c0]">
-              Look around freely with mouse · Stand up to walk down the aisle & exit
+              Look around freely with mouse · Adjust Movie &amp; Dimmers or Stand Up to exit
             </div>
           </div>
+          {onOpenTheatreControls && (
+            <button
+              type="button"
+              onClick={onOpenTheatreControls}
+              className="px-2.5 py-1.5 rounded bg-[#1e293b] hover:bg-[#334155] border border-white/15 text-[#fde68a] text-xs font-bold cursor-pointer"
+            >
+              Movie &amp; Dimmers
+            </button>
+          )}
           <button
             type="button"
             onClick={onStandUpFromTheatre}
@@ -1229,8 +1240,8 @@ export const GameHud: React.FC<GameHudProps> = ({
         >
           <p className="text-xs text-[#f2e2ca] tracking-wide hud-text-shadow whitespace-nowrap">
             {pointerLocked
-              ? '360° Look Locked (Esc/L) · WASD Move · Space Jump · F/Click Punch · E Interact · H Guide · B Finance · N City'
-              : 'Drag Mouse: 360° Look (L Lock Cursor) · WASD Move · Space Jump · F/J Punch · E/Click Interact · H Guide'}
+              ? 'Mouse: 360° Look · Esc: Free Cursor · WASD Move · Space Jump · Click/F Punch · E Interact · H Guide · B Finance · N City'
+              : 'Click Game View: Lock Mouse Look · WASD Move · Space Jump · E Interact · H Guide · B Finance · N City'}
           </p>
         </div>
       )}

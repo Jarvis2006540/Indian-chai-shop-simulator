@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { BUILDING_GLB_SPECS } from '../core/buildingGlbSpecs';
 import { mergeStaticMeshesWithVertexColors } from './meshBatcher';
-import { CampusInteriorsManager } from './campusInteriorsBuilder';
+import type { ModelKey, RealAssetLibrary } from './assetLoader';
 import {
   CAMPUS_AND_OFFICE_LANDMARKS,
   CITY_BUILDING_BLOCKS,
@@ -69,9 +70,10 @@ export interface LandmarkDoorHandle {
   doorKey: string;
   landmarkId: string;
   title: string;
-  leftPivot: THREE.Group;
-  rightPivot: THREE.Group;
+  leftPivot: THREE.Object3D;
+  rightPivot: THREE.Object3D;
   isOpen: boolean;
+  isGlbDoor?: boolean;
   currentAngle: number;
   collider: AabbCollider;
   proxyMesh: THREE.Mesh;
@@ -87,7 +89,8 @@ export class CityBuildingsVisuals {
   public readonly liftProxies: THREE.Mesh[] = [];
   public readonly landmarkDoors = new Map<string, LandmarkDoorHandle>();
 
-  private readonly campusInteriors: CampusInteriorsManager;
+  private readonly assets: RealAssetLibrary;
+  private readonly assetUnsubs: (() => void)[] = [];
 
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
   private readonly disposableMats: THREE.Material[] = [];
@@ -112,9 +115,14 @@ export class CityBuildingsVisuals {
   private lastUpdateTSec = -1;
   private disposed = false;
 
-  constructor(parent: THREE.Group, textures: ProceduralTextureSet, isLowPower = false) {
+  constructor(
+    parent: THREE.Group,
+    textures: ProceduralTextureSet,
+    assets: RealAssetLibrary,
+    isLowPower = false,
+  ) {
+    this.assets = assets;
     this.isLowPower = isLowPower;
-    this.campusInteriors = new CampusInteriorsManager(isLowPower);
     this.group.name = 'KovaiNagarCityBuildings';
     parent.add(this.group);
 
@@ -157,6 +165,21 @@ export class CityBuildingsVisuals {
   private tm<T extends THREE.Material>(m: T): T {
     this.disposableMats.push(m);
     return m;
+  }
+
+  private whenModelReady(key: ModelKey, cb: () => void): void {
+    if (this.assets.isLoaded(key)) {
+      cb();
+      return;
+    }
+    const unsub = this.assets.onModelReady((loadedKey) => {
+      if (loadedKey === key) {
+        unsub();
+        cb();
+      }
+    });
+    this.assetUnsubs.push(unsub);
+    this.assets.loadModel(key);
   }
 
   private buildDistrictBlocksInstanced(textures: ProceduralTextureSet): void {
@@ -440,69 +463,37 @@ export class CityBuildingsVisuals {
         }),
       );
 
-      // Build Full Multi-Floor Interiors for 4-Floor Colleges & 5-Floor IT Offices
-      if (lm.kind === 'college' || lm.kind === 'it_office') {
-        const whiteWallMat = this.tm(
-          new THREE.MeshStandardMaterial({
-            color: lm.kind === 'it_office' ? 0xeaf0f5 : 0xf2ece0,
-            roughness: 0.78,
-          }),
-        );
-        this.campusInteriors.buildMultiFloorLandmark(
-          lm,
-          lg,
-          facadeMat,
-          accentMat,
-          whiteWallMat,
-          lobbyGlassMat,
-          lm.kind === 'it_office' ? itFloorMat : tileLobbyMat,
-          teakWoodMat,
-          chairMat,
-          steelFrameMat,
-          doorHalf,
-          wallT,
-        );
-
-        // Hinged Entrance Doors + Banner on Front Street Facade
-        const leftPivot = new THREE.Group();
-        leftPivot.position.set(-doorHalf, 0.08, hd - wallT * 0.5);
-        leftPivot.userData.noMerge = true;
-        const leftDoor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf - 0.04, 2.72, 0.08)), lobbyGlassMat);
-        leftDoor.position.set(doorHalf * 0.5, 1.36, 0);
-        const leftFrame = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf, 2.76, 0.05)), steelFrameMat);
-        leftFrame.position.set(doorHalf * 0.5, 1.38, 0);
-        leftPivot.add(leftFrame, leftDoor);
-
-        const rightPivot = new THREE.Group();
-        rightPivot.position.set(doorHalf, 0.08, hd - wallT * 0.5);
-        rightPivot.userData.noMerge = true;
-        const rightDoor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf - 0.04, 2.72, 0.08)), lobbyGlassMat);
-        rightDoor.position.set(-doorHalf * 0.5, 1.36, 0);
-        const rightFrame = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf, 2.76, 0.05)), steelFrameMat);
-        rightFrame.position.set(-doorHalf * 0.5, 1.38, 0);
-        rightPivot.add(rightFrame, rightDoor);
+      // Mount authentic 1:1 Scale GLB Buildings for 4-Floor Colleges & 5-Floor IT Offices
+      if (lm.glbKey) {
+        const glbKey = lm.glbKey;
+        const spec = BUILDING_GLB_SPECS[glbKey];
+        const sx = lm.compoundScale?.x ?? 1;
+        const sz = lm.compoundScale?.z ?? 1;
 
         const doorKey = `landmarkdoor:${lm.id}`;
-        const doorProxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf * 2 + 0.3, 2.8, 0.7)), proxyMat);
-        doorProxy.position.set(0, 1.48, hd - wallT * 0.5);
+        const doorProxy = new THREE.Mesh(
+          this.tg(new THREE.BoxGeometry(spec.frontDoor.halfX * 2 + 0.4, 2.7, 0.85)),
+          proxyMat,
+        );
+        doorProxy.position.set(0, spec.floorYs[0] + 1.35, spec.frontDoor.z);
         doorProxy.userData.interactKey = doorKey;
-        doorProxy.userData.noMerge = true;
-        lg.add(leftPivot, rightPivot, doorProxy);
+        lg.add(doorProxy);
         this.landmarkDoorProxies.push(doorProxy);
 
         const cosY = Math.cos(lm.facingYaw);
         const sinY = Math.sin(lm.facingYaw);
-        const dWx = lm.centerX + (hd - wallT * 0.5) * sinY;
-        const dWz = lm.centerZ + (hd - wallT * 0.5) * cosY;
-        const dHalfW = 1.6 * Math.abs(cosY) + 0.25 * Math.abs(sinY);
-        const dHalfD = 1.6 * Math.abs(sinY) + 0.25 * Math.abs(cosY);
-        this.landmarkDoors.set(doorKey, {
+        const dWx = lm.centerX + spec.frontDoor.z * sinY;
+        const dWz = lm.centerZ + spec.frontDoor.z * cosY;
+        const dHalfW = spec.frontDoor.halfX * Math.abs(cosY) + 0.25 * Math.abs(sinY);
+        const dHalfD = spec.frontDoor.halfX * Math.abs(sinY) + 0.25 * Math.abs(cosY);
+        const doorHandle: LandmarkDoorHandle = {
           doorKey,
           landmarkId: lm.id,
           title: lm.title,
-          leftPivot,
-          rightPivot,
-          isOpen: false,
+          leftPivot: new THREE.Group(),
+          rightPivot: new THREE.Group(),
+          isOpen: true,
+          isGlbDoor: true,
           currentAngle: 0,
           collider: {
             minX: dWx - dHalfW,
@@ -511,22 +502,87 @@ export class CityBuildingsVisuals {
             maxZ: dWz + dHalfD,
           },
           proxyMesh: doorProxy,
-        });
+        };
+        this.landmarkDoors.set(doorKey, doorHandle);
 
+        // Elevator / Floor Directory interaction panel on every floor
+        const liftMat = this.tm(
+          new THREE.MeshStandardMaterial({
+            color: 0x1e293b,
+            emissive: 0x38bdf8,
+            emissiveIntensity: 0.65,
+            roughness: 0.3,
+          }),
+        );
+        for (let f = 0; f < spec.floorYs.length; f++) {
+          const fy = spec.floorYs[f];
+          const callBtn = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.18, 0.36, 0.14)), liftMat);
+          callBtn.position.set(spec.liftPos.x, fy + 1.25, spec.liftPos.z);
+          const liftProxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.4, 2.2, 1.4)), proxyMat);
+          liftProxy.position.set(spec.liftPos.x, fy + 1.1, spec.liftPos.z);
+          liftProxy.userData.interactKey = `lift:${lm.id}:${f + 1}`;
+          lg.add(callBtn, liftProxy);
+          this.liftProxies.push(liftProxy);
+        }
+
+        // Crisp Coimbatore Campus / IT Company Signboards on Portico & Roofline
         const signTex = this.paintSign(lm.title, lm.subtitle, lm.accentHex);
-        const signMesh = new THREE.Mesh(
-          this.tg(new THREE.PlaneGeometry(Math.min(18.5, lm.width * 0.86), 2.5)),
+        const porticoSign = new THREE.Mesh(
+          this.tg(
+            new THREE.PlaneGeometry(
+              glbKey === 'private_uni' ? 8.8 : glbKey === 'techpark' ? 7.2 : 6.6,
+              1.05,
+            ),
+          ),
           this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
         );
-        signMesh.position.set(0, lm.kind === 'it_office' ? totalH - 1.4 : totalH + 1.45, hd + 0.36);
-        signMesh.userData.noMerge = true;
-        lg.add(signMesh);
+        porticoSign.position.set(
+          0,
+          glbKey === 'techpark' ? 4.35 : 4.78,
+          glbKey === 'private_uni' ? 12.78 : glbKey === 'techpark' ? 13.42 : 10.48,
+        );
+        const roofSign = new THREE.Mesh(
+          this.tg(new THREE.PlaneGeometry(14.0, 2.1)),
+          this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
+        );
+        roofSign.position.set(
+          0,
+          glbKey === 'techpark' ? 19.3 : glbKey === 'private_uni' ? 16.7 : 16.3,
+          glbKey === 'techpark' ? 10.12 : glbKey === 'private_uni' ? 8.55 : 6.95,
+        );
+        lg.add(porticoSign, roofSign);
+
+        this.whenModelReady(glbKey, () => {
+          if (this.disposed) return;
+          const built = this.assets.instantiateWalkableBuildingModel(glbKey, {
+            compoundScaleX: sx,
+            compoundScaleZ: sz,
+            buildingHalfX: spec.buildingBounds.maxX,
+            buildingFrontZ: spec.buildingBounds.maxZ,
+            compoundHalfX: spec.compoundBounds.maxX,
+            compoundHalfZ: spec.compoundBounds.maxZ,
+            castShadow: !this.isLowPower,
+            receiveShadow: true,
+          });
+          if (!built) return;
+          lg.add(built);
+
+          let foundL: THREE.Object3D | null = null;
+          let foundR: THREE.Object3D | null = null;
+          built.traverse((obj) => {
+            if (!obj.name) return;
+            if (/^Door_Pivot_.*Front.*_Door_.*_L$/i.test(obj.name)) foundL = obj;
+            if (/^Door_Pivot_.*Front.*_Door_.*_R$/i.test(obj.name)) foundR = obj;
+          });
+          if (foundL) doorHandle.leftPivot = foundL;
+          if (foundR) doorHandle.rightPivot = foundR;
+        });
 
         const ref = lg;
         this.streamer.register({
           x: lm.centerX,
           z: lm.centerZ,
-          radiusBias: 42,
+          radiusBias: 48,
           setVisible: (vis) => {
             ref.visible = vis;
           },
@@ -677,7 +733,9 @@ export class CityBuildingsVisuals {
         },
       });
     }
-    this.liftProxies.push(...this.campusInteriors.liftProxies);
+    // Shopping mall lift proxies (colleges & IT offices already added their GLB lift proxies above)
+    void itFloorMat;
+    void chairMat;
   }
 
   private buildDistrictBusShelters(): void {
@@ -1369,12 +1427,11 @@ export class CityBuildingsVisuals {
     const isNight = sunElevation < 0.22;
     this.nightWindowMat.emissiveIntensity = isNight ? 0.52 : 0.06;
     this.streamer.update(playerX, playerZ, qualityTier);
-    this.campusInteriors.update(playerX, playerZ, minuteOfDay, tSec, qualityTier);
 
     // Animate hinged double glass doors on Colleges, IT Offices & Shopping Malls
     const lAlpha = 1 - Math.exp(-9.0 * dt);
     for (const door of this.landmarkDoors.values()) {
-      const target = door.isOpen ? 1.48 : 0;
+      const target = door.isGlbDoor ? (door.isOpen ? 0 : 1.48) : (door.isOpen ? 1.48 : 0);
       door.currentAngle = THREE.MathUtils.lerp(door.currentAngle, target, lAlpha);
       door.leftPivot.rotation.y = -door.currentAngle;
       door.rightPivot.rotation.y = door.currentAngle;
@@ -1523,7 +1580,8 @@ export class CityBuildingsVisuals {
   public dispose(): void {
     this.disposed = true;
     this.streamer.clear();
-    this.campusInteriors.dispose();
+    for (const unsub of this.assetUnsubs) unsub();
+    this.assetUnsubs.length = 0;
     for (const v of this.venues) v.coimbatoreClerk?.dispose();
     for (const g of this.disposableGeos) g.dispose();
     for (const m of this.disposableMats) m.dispose();

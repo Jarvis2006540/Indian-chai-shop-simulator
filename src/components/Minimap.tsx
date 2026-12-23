@@ -300,11 +300,11 @@ export const Minimap: React.FC<MinimapProps> = ({
         ctx.fillStyle = '#15803d';
         ctx.fillRect(aPt.cx - 2.5, aPt.cy - 2.5, 5, 5);
       }
-      // TN-38 RTO Office (R) & Shanthi Cinemas Theatre (T)
+      // TN-38 RTO Office (R) & Kaveri Cinemas Theatre (T)
       const rtoPt = toCanvas(-72.0, -25.5);
       ctx.fillStyle = '#1d4ed8';
       ctx.fillRect(rtoPt.cx - 3.5, rtoPt.cy - 3.5, 7, 7);
-      const thPt = toCanvas(-135.0, 31.5);
+      const thPt = toCanvas(-135.0, 31.2);
       ctx.fillStyle = '#991b1b';
       ctx.fillRect(thPt.cx - 3.5, thPt.cy - 3.5, 7, 7);
       if (expanded) {

@@ -37,7 +37,7 @@ import {
   DISTRICT_BUS_STOPS,
   DISTRICT_KIOSK_SPOTS,
 } from '../core/cityMapLayout';
-import { getCampusFloorY, LIFT_LOCAL_POS } from '../core/campusInteriorsSpec';
+import { getCampusFloorY, getLandmarkLiftPos } from '../core/campusInteriorsSpec';
 import type { DistrictId } from '../core/cityWorld';
 import {
   EmergencyMissionSystem,
@@ -84,11 +84,14 @@ import { AmbientPedestrianVisuals } from './ambientPedestrianBuilder';
 import { applyShadowCasterBudget } from './meshBatcher';
 import { CivicFacilitiesVisuals } from './civicFacilitiesBuilder';
 import { PoliceAndHospitalVisuals } from './policeAndHospitalVisuals';
-import { IndianTheatreVisuals } from './theatreBuilder';
+import { KaveriTheatreVisuals } from './theatreBuilder';
+import type { BannerSummary } from './theatreBannerRenderer';
 import { RtoLicensingSystem, type RtoSnapshot } from '../core/rtoLicensing';
 import {
   getSeatWatchView,
   TheatreBookingSystem,
+  type CinemaLightZones,
+  type CinemaPlaybackState,
   type SeatTierId,
   type TheatreSnapshot,
 } from '../core/theatreSystem';
@@ -108,6 +111,7 @@ import {
   INDIAN_HOSPITALS,
   INDIAN_PETROL_BUNK,
   INDIAN_POLICE_STATION,
+  POLICE_STATION_FLOOR_Y,
 } from '../core/civicFacilities';
 
 export interface DrivingHudState {
@@ -303,7 +307,7 @@ export class ChaiShopEngine {
   private readonly policeHospitalVisuals: PoliceAndHospitalVisuals;
   private readonly rtoSystem: RtoLicensingSystem;
   private readonly theatreSystem: TheatreBookingSystem;
-  private readonly theatreVisuals: IndianTheatreVisuals;
+  private readonly theatreVisuals: KaveriTheatreVisuals;
 
   // Driving camera & focus tracking
   private focusedVehicleId: string | null = null;
@@ -395,6 +399,7 @@ export class ChaiShopEngine {
   private isDraggingLook = false;
   private dragButton = 0;
   private lockedOnPointerDown = false;
+  private lockRequestedOnPointerDown = false;
   private pointerLockExitTime = 0;
   private pointerDownX = 0;
   private pointerDownY = 0;
@@ -734,10 +739,15 @@ export class ChaiShopEngine {
       this.dutyBeaconGroup.visible = false;
       this.scene.add(this.dutyBeaconGroup);
     }
-    this.civicFacilities = new CivicFacilitiesVisuals(this.world.root, this.textures, isLowPower);
+    this.civicFacilities = new CivicFacilitiesVisuals(
+      this.world.root,
+      this.textures,
+      this.assetLibrary,
+      isLowPower,
+    );
     this.rtoSystem = new RtoLicensingSystem(this.gameManager);
     this.theatreSystem = new TheatreBookingSystem(this.gameManager);
-    this.theatreVisuals = new IndianTheatreVisuals(this.world.root, isLowPower);
+    this.theatreVisuals = new KaveriTheatreVisuals(this.world.root, this.assetLibrary, isLowPower);
     this.policeHospitalVisuals = new PoliceAndHospitalVisuals(
       this.world.root,
       this.textures.contactShadowAlpha,
@@ -925,7 +935,8 @@ export class ChaiShopEngine {
     this.virtualMoveY = 0;
     this.firstPersonRig.setBlocking(false);
     this.policeAndMedical.setPlayerBlocking(false);
-    this.renderer.domElement.style.cursor = blocking || this.gameManager.getState() !== 'Playing' ? 'default' : 'grab';
+    this.renderer.domElement.style.cursor =
+      document.pointerLockElement === this.renderer.domElement ? 'none' : 'default';
     if (blocking) {
       if (document.pointerLockElement === this.renderer.domElement) {
         document.exitPointerLock?.();
@@ -1481,8 +1492,12 @@ export class ChaiShopEngine {
       // Fallback if all police jeeps are unavailable: move straight into cell
       this.policeAndMedical.advancePoliceCustodyPhase('in_cell');
       this.sound.playDoorSwing(false);
-      this.playerPos.set(INDIAN_POLICE_STATION.jailCellPos.x, EYE_HEIGHT + 0.08, INDIAN_POLICE_STATION.jailCellPos.z);
-      this.playerGroundY = 0.08;
+      this.playerPos.set(
+        INDIAN_POLICE_STATION.jailCellPos.x,
+        EYE_HEIGHT + POLICE_STATION_FLOOR_Y,
+        INDIAN_POLICE_STATION.jailCellPos.z,
+      );
+      this.playerGroundY = POLICE_STATION_FLOOR_Y;
       this.playerYaw = INDIAN_POLICE_STATION.jailCellPos.yaw;
       this.targetYaw = INDIAN_POLICE_STATION.jailCellPos.yaw;
       this.callbacks.onJailStatusChange?.(this.policeAndMedical.getJailStatus());
@@ -1503,8 +1518,8 @@ export class ChaiShopEngine {
     const res = this.policeAndMedical.serveJailSentenceFast();
     if (res.released) {
       this.sound.playDoorSwing(true);
-      this.playerPos.set(res.releasePos.x, EYE_HEIGHT + 0.08, res.releasePos.z);
-      this.playerGroundY = 0.08;
+      this.playerPos.set(res.releasePos.x, EYE_HEIGHT + POLICE_STATION_FLOOR_Y, res.releasePos.z);
+      this.playerGroundY = POLICE_STATION_FLOOR_Y;
       this.playerYaw = res.releasePos.yaw;
       this.targetYaw = res.releasePos.yaw;
       this.callbacks.onJailStatusChange?.(this.policeAndMedical.getJailStatus());
@@ -1632,7 +1647,7 @@ export class ChaiShopEngine {
     this.gameManager.events.publish('notification', {
       message: assigned
         ? `Seated in booked seat ${assigned.code} (${tier.toUpperCase()}) watching ${snap.movie.title}. Press [E] or [Space] to stand up & exit!`
-        : `Seated in Shanthi Cinemas (${tier.toUpperCase()}) watching ${snap.movie.title}. Press [E] or [Space] to stand up & exit!`,
+        : `Seated in Kaveri Cinemas (${tier.toUpperCase()}) watching ${snap.movie.title}. Press [E] or [Space] to stand up & exit!`,
       tone: 'success',
     });
   }
@@ -1668,11 +1683,12 @@ export class ChaiShopEngine {
     const lm = CAMPUS_AND_OFFICE_LANDMARKS.find((l) => l.id === landmarkId);
     if (!lm) return { ok: false, message: 'Building not found.' };
     const clampedFloor = Math.max(1, Math.min(lm.floors, Math.round(floorNumber)));
-    const targetY = getCampusFloorY(clampedFloor - 1);
+    const targetY = getCampusFloorY(clampedFloor - 1, lm);
     const cosY = Math.cos(lm.facingYaw);
     const sinY = Math.sin(lm.facingYaw);
-    const lx = LIFT_LOCAL_POS.x;
-    const lz = LIFT_LOCAL_POS.z + 1.15;
+    const liftPos = getLandmarkLiftPos(lm);
+    const lx = liftPos.x;
+    const lz = liftPos.z + (lm.glbKey ? 0 : 1.15);
     const wx = lm.centerX + lx * cosY + lz * sinY;
     const wz = lm.centerZ - lx * sinY + lz * cosY;
 
@@ -1814,6 +1830,69 @@ export class ChaiShopEngine {
     this.sound.playWoodTap();
     this.callbacks.onTheatreStateChange?.(snap);
     return snap;
+  }
+
+  public getCinemaPlaybackState(): CinemaPlaybackState {
+    return this.theatreVisuals.getCinemaPlaybackState();
+  }
+
+  public loadCinemaDemo(): CinemaPlaybackState {
+    const st = this.theatreVisuals.loadCinemaDemo();
+    this.sound.playWoodTap();
+    return st;
+  }
+
+  public loadCinemaVideo(url: string, title: string): Promise<CinemaPlaybackState> {
+    this.theatreVisuals.unlockTheatreAudio();
+    this.sound.playWoodTap();
+    return this.theatreVisuals.loadCinemaVideo(url, title, true);
+  }
+
+  public toggleCinemaPlay(): CinemaPlaybackState {
+    return this.theatreVisuals.toggleCinemaPlay();
+  }
+
+  public setCinemaMuted(muted: boolean): CinemaPlaybackState {
+    return this.theatreVisuals.setCinemaMuted(muted);
+  }
+
+  public seekCinema(seconds: number): CinemaPlaybackState {
+    return this.theatreVisuals.seekCinema(seconds);
+  }
+
+  public setCinemaLightZone(zone: keyof CinemaLightZones, value: number): CinemaPlaybackState {
+    return this.theatreVisuals.setCinemaLightZone(zone, value);
+  }
+
+  public applyCinemaLightingPreset(
+    preset: 'showtime' | 'intermission' | 'housefull',
+  ): CinemaPlaybackState {
+    this.sound.playWoodTap();
+    return this.theatreVisuals.applyCinemaLightingPreset(preset);
+  }
+
+  public getTheatreBanners(): BannerSummary[] {
+    return this.theatreVisuals.getBannerSummaries();
+  }
+
+  public updateTheatreBannerText(
+    bannerId: string,
+    patch: { title?: string; subtitle?: string; bgHex?: string; fgHex?: string; accentHex?: string },
+  ): BannerSummary[] {
+    return this.theatreVisuals.updateBannerText(bannerId, patch);
+  }
+
+  public updateTheatreBannerImage(
+    bannerId: string,
+    imageDataUrl: string,
+    imageName: string,
+  ): Promise<BannerSummary[]> {
+    return this.theatreVisuals.updateBannerImage(bannerId, imageDataUrl, imageName);
+  }
+
+  public resetTheatreBanner(bannerId: string): BannerSummary[] {
+    this.sound.playWoodTap();
+    return this.theatreVisuals.resetBanner(bannerId);
   }
 
   public triggerFocusedAction(action: InteractionActionType): void {
@@ -2542,10 +2621,14 @@ export class ChaiShopEngine {
 
     this.dragButton = e.button;
 
-    // On PC mouse: keep the browser cursor free & visible by default (hold-drag to look 360°, [L] for locked FPS mode)
+    // Clicking the 3D game viewport automatically locks the mouse into 360° look (standard Windows 3D game cursor)
     if (e.pointerType !== 'touch') {
       const alreadyLocked = document.pointerLockElement === this.renderer.domElement;
       this.lockedOnPointerDown = alreadyLocked;
+      this.lockRequestedOnPointerDown = !alreadyLocked;
+      if (!alreadyLocked) {
+        this.requestMouseLookLock();
+      }
       if (
         e.button === 2 &&
         !this.vehicleSystem.isDriving() &&
@@ -2561,8 +2644,9 @@ export class ChaiShopEngine {
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
       this.isDraggingLook = true;
-      if (!alreadyLocked) {
-        this.renderer.domElement.style.cursor = 'grabbing';
+      this.renderer.domElement.style.cursor =
+        document.pointerLockElement === this.renderer.domElement ? 'none' : 'default';
+      if (!alreadyLocked && document.pointerLockElement !== this.renderer.domElement) {
         try {
           this.renderer.domElement.setPointerCapture?.(e.pointerId);
         } catch {
@@ -2650,9 +2734,11 @@ export class ChaiShopEngine {
 
   private readonly onPointerCancel = (e: PointerEvent): void => {
     this.isDraggingLook = false;
+    this.lockRequestedOnPointerDown = false;
     this.firstPersonRig.setBlocking(false);
     this.policeAndMedical.setPlayerBlocking(false);
-    this.renderer.domElement.style.cursor = this.modalBlocking ? 'default' : 'grab';
+    this.renderer.domElement.style.cursor =
+      document.pointerLockElement === this.renderer.domElement ? 'none' : 'default';
     try {
       if (this.renderer.domElement.hasPointerCapture?.(e.pointerId)) {
         this.renderer.domElement.releasePointerCapture(e.pointerId);
@@ -2670,8 +2756,11 @@ export class ChaiShopEngine {
     const wasDragging = this.isDraggingLook;
     const buttonUsed = this.dragButton;
     const wasLockedOnDown = this.lockedOnPointerDown;
+    const lockRequestedOnDown = this.lockRequestedOnPointerDown;
     this.isDraggingLook = false;
-    this.renderer.domElement.style.cursor = this.modalBlocking ? 'default' : 'grab';
+    this.lockRequestedOnPointerDown = false;
+    const isLockedNow = document.pointerLockElement === this.renderer.domElement;
+    this.renderer.domElement.style.cursor = isLockedNow ? 'none' : 'default';
     try {
       if (this.renderer.domElement.hasPointerCapture?.(e.pointerId)) {
         this.renderer.domElement.releasePointerCapture(e.pointerId);
@@ -2680,10 +2769,14 @@ export class ChaiShopEngine {
       // Safe no-op
     }
 
-    const isLockedNow = document.pointerLockElement === this.renderer.domElement;
     const isQuickClick =
       this.pointerTravelPx < 10 &&
       Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY) < 10;
+
+    // If this click just engaged Windows-style pointer lock from free-cursor mode, consume it cleanly without misfiring a punch
+    if (lockRequestedOnDown && isLockedNow) {
+      return;
+    }
 
     if (
       !wasDragging ||
@@ -2751,11 +2844,7 @@ export class ChaiShopEngine {
       this.hoverEdgeTurn = 0;
       this.isDraggingLook = false;
     }
-    this.renderer.domElement.style.cursor = locked
-      ? 'none'
-      : this.modalBlocking || this.gameManager.getState() !== 'Playing'
-        ? 'default'
-        : 'grab';
+    this.renderer.domElement.style.cursor = locked ? 'none' : 'default';
     this.callbacks.onPointerLockChange(locked);
   };
 
@@ -3339,7 +3428,7 @@ export class ChaiShopEngine {
       if (autoShow.changed) {
         this.callbacks.onTheatreStateChange?.(autoShow.snapshot);
         this.gameManager.events.publish('notification', {
-          message: `Shanthi Cinemas Showtime Changed: "${autoShow.snapshot.movie.title}" (${autoShow.snapshot.activeShowSlotLabel}) now playing!`,
+          message: `Kaveri Cinemas Showtime Changed: "${autoShow.snapshot.movie.title}" (${autoShow.snapshot.activeShowSlotLabel}) now playing!`,
           tone: 'info',
         });
         this.lastPromptSignature = '__force_refresh__';
@@ -3414,8 +3503,8 @@ export class ChaiShopEngine {
           this.policeAndMedical.advancePoliceCustodyPhase('in_cell');
           this.sound.playDoorSwing(false);
           const cell = INDIAN_POLICE_STATION.jailCellPos;
-          this.playerPos.set(cell.x, EYE_HEIGHT + 0.08, cell.z);
-          this.playerGroundY = 0.08;
+          this.playerPos.set(cell.x, EYE_HEIGHT + POLICE_STATION_FLOOR_Y, cell.z);
+          this.playerGroundY = POLICE_STATION_FLOOR_Y;
           this.playerYaw = cell.yaw;
           this.targetYaw = cell.yaw;
           this.playerPitch = 0;
@@ -4533,7 +4622,12 @@ export class ChaiShopEngine {
           subtitle: veh.hasNpcDriver
             ? `${spec.category} · Hail & Drive · O Doors · E Exit`
             : `${spec.category} · W/S Drive · A/D Steer · O Doors · E Exit`,
-          primaryLabel: veh.kind === 'tvs_xl100' ? 'Ride Moped [E]' : 'Drive Vehicle [E]',
+          primaryLabel:
+            veh.kind === 'tvs_xl100'
+              ? 'Ride Moped [E]'
+              : veh.kind === 'ice_cream_cart'
+                ? 'Ride Ice Cream Cart [E]'
+                : 'Drive Vehicle [E]',
           secondaryLabel: null,
           available: true,
           unavailableReason: null,
@@ -4746,8 +4840,8 @@ export class ChaiShopEngine {
       const isOpen = this.theatreVisuals.isDoorsOpen();
       prompt = {
         targetKey: 'theatredoor:main',
-        title: 'Shanthi Cinemas 70mm · Entrance Doors',
-        subtitle: isOpen ? 'Doors open · Step inside 3-Tier Auditorium' : 'Glass double doors closed',
+        title: 'Kaveri Cinemas 4K · Entrance Doors',
+        subtitle: isOpen ? 'Doors open · Step inside Foyer, Stairs & Balcony' : 'Glass double doors closed',
         primaryLabel: isOpen ? 'Close Theatre Doors [E]' : 'Open Theatre Doors [E]',
         secondaryLabel: null,
         available: true,
@@ -4757,18 +4851,18 @@ export class ChaiShopEngine {
       const ts = this.theatreSystem.getSnapshot();
       const hasTicketHere = ts.playerTicketTier === hitTheatreSeatTier && ts.playerAssignedSeat;
       const tierNames: Record<SeatTierId, string> = {
-        stall: 'First Class / Stalls (Front)',
-        circle: 'Deluxe Circle (Middle)',
-        balcony: 'VIP Balcony (Upper Deck)',
+        stall: 'First Class / Stalls (Lower Hall)',
+        circle: 'Deluxe Circle (Upper Stalls)',
+        balcony: 'VIP Balcony (2F Deck)',
       };
       prompt = {
         targetKey: `theatresit:${hitTheatreSeatTier}`,
         title: hasTicketHere
           ? `Your Booked Seat: ${ts.playerAssignedSeat!.code} (${tierNames[hitTheatreSeatTier]})`
-          : `Shanthi Cinemas · ${tierNames[hitTheatreSeatTier]}`,
+          : `Kaveri Cinemas · ${tierNames[hitTheatreSeatTier]}`,
         subtitle: hasTicketHere
-          ? `Ticket Verified (${ts.movie.title}) · Sit & enjoy 70mm show`
-          : 'Take a seat & watch the movie on the 70mm CinemaScope screen',
+          ? `Ticket Verified (${ts.movie.title}) · Sit & enjoy 4K Laser show`
+          : 'Take a seat & watch the movie on the 4K Dolby Atmos screen',
         primaryLabel: hasTicketHere
           ? `Sit in Seat ${ts.playerAssignedSeat!.code} [E]`
           : 'Sit & Watch Movie [E]',
@@ -4779,12 +4873,12 @@ export class ChaiShopEngine {
     } else if (hitTheatreTicket) {
       const ts = this.theatreSystem.getSnapshot();
       prompt = {
-        targetKey: 'ticket_counter:shanthi',
-        title: `Shanthi Cinemas Box Office · ${ts.movie.title}`,
+        targetKey: 'ticket_counter:kaveri',
+        title: `Kaveri Cinemas Box Office · ${ts.movie.title}`,
         subtitle: ts.isHousefull
-          ? 'HOUSEFULL! All 154 seats sold out'
+          ? 'HOUSEFULL! All 170 seats sold out'
           : `${ts.availableSeats}/${ts.totalSeats} seats open · Stall ₹80 · Circle ₹120 · Balcony ₹180`,
-        primaryLabel: ts.isHousefull ? 'View Box Office / Switch Show [E]' : 'Buy Movie Ticket [E]',
+        primaryLabel: ts.isHousefull ? 'Open Box Office / Studio [E]' : 'Tickets, Movie & Banners [E]',
         secondaryLabel: null,
         available: true,
         unavailableReason: null,

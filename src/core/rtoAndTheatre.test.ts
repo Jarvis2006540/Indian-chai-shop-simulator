@@ -22,7 +22,8 @@ import {
 } from './rtoLicensing';
 import { GameManager } from './Services';
 import {
-  SHANTHI_THEATRE_SPEC,
+  KAVERI_AISLE_LX,
+  KAVERI_THEATRE_SPEC,
   THEATRE_MOVIES,
   THEATRE_SEAT_LAYOUT,
   THEATRE_TOTAL_SEATS,
@@ -102,9 +103,9 @@ test('TN-38 RTO Office placement is road-clear and enforces Indian LLR -> Practi
   assert.equal(verifiedStop.extraFineRs, 0);
 });
 
-test('Shanthi Cinemas 3-tier auditorium, real banners/videos, central aisle, balcony & Housefull board work cleanly', () => {
+test('Kaveri Cinemas 2-level auditorium, real banners/videos, central aisle, balcony & Housefull board work cleanly', () => {
   const index = new CitySpatialIndex();
-  const t = SHANTHI_THEATRE_SPEC;
+  const t = KAVERI_THEATRE_SPEC;
 
   // 3 Banners & 3 Video Trailers wired
   assert.equal(THEATRE_MOVIES.length, 3);
@@ -113,20 +114,20 @@ test('Shanthi Cinemas 3-tier auditorium, real banners/videos, central aisle, bal
     assert.ok(mov.videoUrl.startsWith('/theatre/'));
   }
 
-  // Seats clear central aisle (|lx| >= 1.35) across 12 rows A..L
-  assert.equal(THEATRE_TOTAL_SEATS, 154);
+  // Seats clear central aisle (lx = KAVERI_AISLE_LX = -2.25) across 11 rows A..L
+  assert.equal(THEATRE_TOTAL_SEATS, 170);
   for (const s of THEATRE_SEAT_LAYOUT) {
-    assert.ok(Math.abs(s.lx) >= 1.3, `Seat ${s.index} intrudes into central aisle`);
+    assert.ok(Math.abs(s.lx - KAVERI_AISLE_LX) >= 1.4, `Seat ${s.index} intrudes into central aisle`);
   }
 
-  // Ground Lobby & Stalls at 0.08m, Sloped Circle rises > 0.08m, Side Balcony Stairs climb to ~3.88m
+  // Ground Lobby at 0.45m, Orchestra tiered floor rises >= 0.45m, Balcony Stairs climb 0.45m -> 4.55m
   // Note: t.facingYaw = Math.PI -> local (lx, lz) maps to world (centerX - lx, centerZ - lz)
-  assert.equal(sampleCityGroundElevation(t.centerX, t.centerZ - 11.0, 0.08), 0.08); // Lobby
-  assert.equal(index.isBlockedCircle(t.centerX, t.centerZ - 6.0, 0.34, 0.08), false); // Stalls center aisle
-  const circleY = sampleCityGroundElevation(t.centerX, t.centerZ, 0.5);
-  assert.ok(circleY > 0.5 && circleY < 1.5, `Expected Circle slope height, got ${circleY}`);
-  const balconyY = sampleCityGroundElevation(t.centerX, t.centerZ - 5.0, 3.88);
-  assert.ok(balconyY >= 3.88, `Expected Balcony height >= 3.88, got ${balconyY}`);
+  assert.equal(sampleCityGroundElevation(t.centerX + 4.7, t.centerZ - 9.0, 0.45), 0.45); // Front Lobby
+  assert.equal(index.isBlockedCircle(t.centerX - KAVERI_AISLE_LX, t.centerZ + 4.0, 0.34, 0.65), false); // Stalls center aisle
+  const circleY = sampleCityGroundElevation(t.centerX - KAVERI_AISLE_LX, t.centerZ + 0.5, 0.95);
+  assert.ok(circleY >= 0.75 && circleY <= 1.15, `Expected Orchestra riser height, got ${circleY}`);
+  const balconyY = sampleCityGroundElevation(t.centerX - KAVERI_AISLE_LX, t.centerZ - 4.0, 4.55);
+  assert.ok(balconyY >= 4.55, `Expected Balcony height >= 4.55, got ${balconyY}`);
 
   // Ticket Booking + Housefull State
   const gm = new GameManager();
@@ -140,19 +141,19 @@ test('Shanthi Cinemas 3-tier auditorium, real banners/videos, central aisle, bal
   assert.ok(booked.snapshot.playerAssignedSeat?.code, 'Should assign exact Row-Seat number after booking');
   assert.ok(booked.snapshot.playerTicketSeatLabel?.includes(booked.snapshot.playerAssignedSeat!.code));
 
-  // Verify Balcony stair climb from Lobby (y=0.08) -> Top Landing (y=3.88) -> Balcony Rows J-L (walkable!)
+  // Verify Balcony stair climb from F1 East Corridor (y=0.45, lx=10, lz=5.6) -> Top Landing (y=4.55, lz=1.2) -> Balcony Promenade
   const tYawCos = Math.cos(t.facingYaw);
   const tYawSin = Math.sin(t.facingYaw);
   const toWorld = (lx: number, lz: number) => ({
     x: t.centerX + lx * tYawCos + lz * tYawSin,
     z: t.centerZ - lx * tYawSin + lz * tYawCos,
   });
-  const stairBottom = toWorld(-8.6, 8.0);
-  const stairTopLanding = toWorld(-8.6, 2.8);
-  const balconyEntryWalk = toWorld(-5.0, 2.8);
-  assert.equal(index.isBlockedCircle(stairBottom.x, stairBottom.z, 0.32, 0.08), false);
-  const topY = sampleCityGroundElevation(stairTopLanding.x, stairTopLanding.z, 3.88);
-  assert.ok(topY >= 3.8, `Balcony top landing should be ~3.88m, got ${topY}`);
+  const stairBottom = toWorld(10.0, 5.6);
+  const stairTopLanding = toWorld(10.0, 1.0);
+  const balconyEntryWalk = toWorld(4.5, 7.2);
+  assert.equal(index.isBlockedCircle(stairBottom.x, stairBottom.z, 0.32, 0.45), false);
+  const topY = sampleCityGroundElevation(stairTopLanding.x, stairTopLanding.z, 4.55);
+  assert.ok(topY >= 4.5, `Balcony top landing should be ~4.55m, got ${topY}`);
   assert.equal(index.isBlockedCircle(stairTopLanding.x, stairTopLanding.z, 0.32, topY), false);
   assert.equal(index.isBlockedCircle(balconyEntryWalk.x, balconyEntryWalk.z, 0.32, topY), false);
 
@@ -181,9 +182,9 @@ test('Shanthi Cinemas 3-tier auditorium, real banners/videos, central aisle, bal
   assert.equal(booking.getSnapshot().currentMovieIndex, 2);
 });
 
-test('Shanthi Cinemas, RTO, Bus Stops & Enterable Civic Buildings are obstacle-free', () => {
+test('Kaveri Cinemas, RTO, Bus Stops & Enterable Civic Buildings are obstacle-free', () => {
   const index = new CitySpatialIndex();
-  const t = SHANTHI_THEATRE_SPEC;
+  const t = KAVERI_THEATRE_SPEC;
   const rtoTrack = INDIAN_RTO_OFFICE.testTrack;
 
   // Theatre (-135, 31.5) stays completely clear of Petrol Bunk, Yadav Dhaba, Town Bus, Lorry, Pump, Warehouse

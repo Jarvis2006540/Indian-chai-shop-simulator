@@ -8,7 +8,9 @@ import {
   INDIAN_PETROL_BUNK,
   INDIAN_POLICE_STATION,
   POLICE_PARKING_PAD,
+  samplePoliceStationElevation,
 } from './civicFacilities';
+import type { BuildingGlbKey } from './buildingGlbSpecs';
 import {
   buildMultiFloorLandmarkColliders,
   sampleLandmarkElevation,
@@ -17,7 +19,7 @@ import { getRtoOfficeColliders, INDIAN_RTO_OFFICE } from './rtoLicensing';
 import {
   getTheatreColliders,
   sampleTheatreElevation,
-  SHANTHI_THEATRE_SPEC,
+  KAVERI_THEATRE_SPEC,
 } from './theatreSystem';
 import type { DistrictId } from './cityWorld';
 import { sampleLivingHouseElevation } from './livingHouses';
@@ -318,6 +320,8 @@ export interface CampusLandmarkSpec {
   id: string;
   blockId: string;
   kind: CampusLandmarkKind;
+  glbKey?: Exclude<BuildingGlbKey, 'police_station'>;
+  compoundScale?: { x: number; z: number };
   district: DistrictId;
   title: string;
   subtitle: string;
@@ -337,15 +341,17 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     id: 'campus_psg',
     blockId: 'blk_col_1',
     kind: 'college',
+    glbKey: 'govt_college',
+    compoundScale: { x: 0.88, z: 0.98 },
     district: 'college_district',
     title: 'PSG COLLEGE OF ARTS & SCIENCE',
     subtitle: 'Coimbatore · Arts, Science & Research Campus',
     centerX: -20,
-    centerZ: 74,
-    width: 22,
-    depth: 14,
+    centerZ: 76,
+    width: 30,
+    depth: 18,
     floors: 4,
-    floorHeight: 3.6,
+    floorHeight: 3.7,
     facingYaw: Math.PI,
     primaryHex: 0xd9e1d8,
     accentHex: 0x1e6b58,
@@ -354,15 +360,17 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     id: 'campus_hindustan',
     blockId: 'blk_col_s2',
     kind: 'college',
+    glbKey: 'private_uni',
+    compoundScale: { x: 0.8, z: 1.0 },
     district: 'university_town',
     title: 'HINDUSTAN COLLEGE OF ARTS & SCIENCE',
     subtitle: 'Avinashi Rd · School of Sciences & Commerce',
-    centerX: 6,
-    centerZ: 138,
-    width: 24,
-    depth: 16,
+    centerX: 4,
+    centerZ: 140,
+    width: 34,
+    depth: 22,
     floors: 4,
-    floorHeight: 3.6,
+    floorHeight: 3.8,
     facingYaw: Math.PI,
     primaryHex: 0xe3dac8,
     accentHex: 0x9b4528,
@@ -371,15 +379,17 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     id: 'campus_ramakrishna',
     blockId: 'blk_col_s3',
     kind: 'college',
+    glbKey: 'govt_college',
+    compoundScale: { x: 0.85, z: 1.0 },
     district: 'university_town',
     title: 'SRI RAMAKRISHNA COLLEGE OF ARTS & SCIENCE',
     subtitle: 'Nava India Campus · Main Academic Quad',
     centerX: -71,
-    centerZ: 138,
-    width: 24,
-    depth: 16,
+    centerZ: 140,
+    width: 30,
+    depth: 18,
     floors: 4,
-    floorHeight: 3.6,
+    floorHeight: 3.7,
     facingYaw: Math.PI,
     primaryHex: 0xd8e0e6,
     accentHex: 0x2f5a78,
@@ -388,15 +398,17 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     id: 'campus_kuniyamuthur',
     blockId: 'blk_col_sw3',
     kind: 'college',
+    glbKey: 'private_uni',
+    compoundScale: { x: 1.0, z: 1.0 },
     district: 'kuniyamuthur_tech',
     title: 'KOVAI INSTITUTE OF ARTS & TECH',
     subtitle: 'Kuniyamuthur Educational Complex',
     centerX: -130,
-    centerZ: 138,
-    width: 26,
-    depth: 16,
+    centerZ: 140,
+    width: 34,
+    depth: 22,
     floors: 4,
-    floorHeight: 3.6,
+    floorHeight: 3.8,
     facingYaw: Math.PI,
     primaryHex: 0xd6dee2,
     accentHex: 0x3b6878,
@@ -405,13 +417,15 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     id: 'office_tcs',
     blockId: 'blk_com_e4',
     kind: 'it_office',
+    glbKey: 'techpark',
+    compoundScale: { x: 0.8, z: 1.0 },
     district: 'it_corridor',
     title: 'TCS · TATA CONSULTANCY SERVICES',
     subtitle: 'Coimbatore Global Delivery IT Towers',
     centerX: 151,
     centerZ: -14,
-    width: 22,
-    depth: 16,
+    width: 28,
+    depth: 20,
     floors: 5,
     floorHeight: 3.6,
     facingYaw: 0,
@@ -422,13 +436,15 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     id: 'office_infosys',
     blockId: 'blk_com_e2',
     kind: 'it_office',
+    glbKey: 'techpark',
+    compoundScale: { x: 0.82, z: 1.0 },
     district: 'it_corridor',
     title: 'INFOSYS LIMITED',
     subtitle: 'Kovai SEZ Digital Innovation Campus',
     centerX: 151,
-    centerZ: -78,
-    width: 22,
-    depth: 14,
+    centerZ: -79,
+    width: 28,
+    depth: 20,
     floors: 5,
     floorHeight: 3.6,
     facingYaw: -Math.PI / 2,
@@ -439,13 +455,15 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     id: 'office_google',
     blockId: 'blk_com_e1',
     kind: 'it_office',
+    glbKey: 'techpark',
+    compoundScale: { x: 0.8, z: 1.0 },
     district: 'it_corridor',
     title: 'GOOGLE · KOVAI ENGINEERING HUB',
     subtitle: 'AI, Cloud & Android Campus',
     centerX: 151,
     centerZ: -129,
-    width: 22,
-    depth: 16,
+    width: 28,
+    depth: 20,
     floors: 5,
     floorHeight: 3.6,
     facingYaw: 0,
@@ -456,12 +474,14 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     id: 'office_cognizant',
     blockId: 'blk_com_fe2',
     kind: 'it_office',
+    glbKey: 'techpark',
+    compoundScale: { x: 1.0, z: 0.86 },
     district: 'it_corridor',
     title: 'COGNIZANT & TECH PARK TOWERS',
     subtitle: 'IT Corridor North Enterprise Wing',
-    centerX: 193,
+    centerX: 195,
     centerZ: -70,
-    width: 20,
+    width: 28,
     depth: 20,
     floors: 5,
     floorHeight: 3.6,
@@ -509,7 +529,7 @@ export const LANDMARK_REPLACED_BLOCK_IDS = new Set<string>([
   ...CAMPUS_AND_OFFICE_LANDMARKS.map((l) => l.blockId),
   ...HOSPITAL_REPLACED_BLOCK_IDS,
   INDIAN_RTO_OFFICE.replacesBlockId,
-  SHANTHI_THEATRE_SPEC.replacesBlockId,
+  KAVERI_THEATRE_SPEC.replacesBlockId,
 ]);
 
 export interface DistrictBusStopSpec {
@@ -672,7 +692,7 @@ export function sampleCityGroundElevation(
     }
   }
 
-  // 5d. Shanthi Cinemas 3-Tier Theatre (Stalls, Sloped Circle, Balcony & Lobby)
+  // 5d. Kaveri Cinemas 4K 2-Level Theatre (Orchestra, Stairs, VIP Balcony & Lobby)
   const theatreElev = sampleTheatreElevation(x, z, _currentGroundY);
   if (theatreElev !== null) {
     return theatreElev;
@@ -690,15 +710,9 @@ export function sampleCityGroundElevation(
     return houseY;
   }
   {
-    const ps = INDIAN_POLICE_STATION;
-    const cosY = Math.cos(ps.facingYaw);
-    const sinY = Math.sin(ps.facingYaw);
-    const dx = x - ps.centerX;
-    const dz = z - ps.centerZ;
-    const lx = dx * cosY - dz * sinY;
-    const lz = dx * sinY + dz * cosY;
-    if (Math.abs(lx) <= ps.width * 0.5 && Math.abs(lz) <= ps.depth * 0.5) {
-      return 0.08;
+    const psElev = samplePoliceStationElevation(x, z, _currentGroundY);
+    if (psElev !== null) {
+      return psElev;
     }
   }
   if (

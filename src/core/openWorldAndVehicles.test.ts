@@ -72,6 +72,7 @@ test('Open world elevation covers single-story Chai Adda main shop, neighbor sho
 test('Multi-type vehicles include all 8 structured TN-38 vehicles and remove old vehicle kinds', () => {
   const expectedKinds = [
     'tvs_xl100',
+    'ice_cream_cart',
     'auto_rickshaw',
     'cargo_auto',
     'omni_van',

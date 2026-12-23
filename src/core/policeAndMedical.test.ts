@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   INDIAN_HOSPITALS,
   INDIAN_POLICE_STATION,
+  POLICE_STATION_FLOOR_Y,
 } from './civicFacilities';
 import { CITY_ROADS, CitySpatialIndex, ENTERABLE_CIVIC_VENUES, sampleCityGroundElevation } from './cityMapLayout';
 import { LIVING_HOUSES } from './livingHouses';
@@ -19,10 +20,32 @@ import { DrivableVehicleSystem } from './vehicles';
 test('Indian Police Station and Indian Hospitals have walkable interiors, lockup cell, and inpatient beds', () => {
   const index = new CitySpatialIndex();
 
-  // Police Station front doorway, lobby, and inside Cell A should be walkable and elevated to 0.08m
-  assert.equal(sampleCityGroundElevation(INDIAN_POLICE_STATION.centerX, INDIAN_POLICE_STATION.centerZ), 0.08);
-  assert.equal(index.isBlockedCircle(INDIAN_POLICE_STATION.releasePos.x, INDIAN_POLICE_STATION.releasePos.z, 0.32), false);
-  assert.equal(index.isBlockedCircle(INDIAN_POLICE_STATION.jailCellPos.x, INDIAN_POLICE_STATION.jailCellPos.z, 0.32), false);
+  // Police Station front doorway, lobby, and inside Cell A should be walkable and elevated to 0.36m
+  assert.equal(
+    sampleCityGroundElevation(INDIAN_POLICE_STATION.centerX, INDIAN_POLICE_STATION.centerZ, POLICE_STATION_FLOOR_Y),
+    POLICE_STATION_FLOOR_Y,
+  );
+  assert.equal(
+    index.isBlockedCircle(INDIAN_POLICE_STATION.releasePos.x, INDIAN_POLICE_STATION.releasePos.z, 0.32, POLICE_STATION_FLOOR_Y),
+    false,
+  );
+  assert.equal(
+    index.isBlockedCircle(INDIAN_POLICE_STATION.jailCellPos.x, INDIAN_POLICE_STATION.jailCellPos.z, 0.32, POLICE_STATION_FLOOR_Y),
+    false,
+  );
+  // Police Station 2nd floor stairs climb F1 (0.36m) -> landing (2.16m) -> F2 (3.96m)
+  const ps = INDIAN_POLICE_STATION;
+  const cosP = Math.cos(ps.facingYaw);
+  const sinP = Math.sin(ps.facingYaw);
+  const toW = (lx: number, lz: number) => ({ x: ps.centerX + lx * cosP + lz * sinP, z: ps.centerZ - lx * sinP + lz * cosP });
+  const stairLand = toW(-1.4, -4.7);
+  const stairTop = toW(0.45, -0.49);
+  const midPs = sampleCityGroundElevation(stairLand.x, stairLand.z, 0.36);
+  assert.ok(Math.abs(midPs - 2.16) < 0.05);
+  assert.equal(sampleCityGroundElevation(stairTop.x, stairTop.z, midPs), 3.96);
+  // Front compound gate (local x=0, z=13.44) is open and passable
+  const gatePos = toW(0, 13.44);
+  assert.equal(index.isBlockedCircle(gatePos.x, gatePos.z, 0.32, 0.0), false);
   // Parked police jeep stays cleanly in its south side parking bay (z = -9.6, yaw = -Math.PI/2) clear of the front doorway (-38.2, -20.5)
   assert.equal(INDIAN_POLICE_STATION.jeepSpot.yaw, -Math.PI / 2);
   assert.ok(

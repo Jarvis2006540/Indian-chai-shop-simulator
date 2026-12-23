@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { BUILDING_GLB_SPECS } from './buildingGlbSpecs';
 import {
   CAMPUS_FLOOR_HEIGHT,
   COLLEGE_DEGREE_COURSES,
@@ -7,12 +8,6 @@ import {
   getCampusFloorY,
   getLandmarkScheduleStatus,
   IT_OFFICE_FLOOR_DIRECTORY,
-  STAIR_A_MAX_X,
-  STAIR_A_MIN_X,
-  STAIR_B_MAX_X,
-  STAIR_B_MIN_X,
-  STAIR_MAX_Z,
-  STAIR_MIN_Z,
 } from './campusInteriorsSpec';
 import {
   CAMPUS_AND_OFFICE_LANDMARKS,
@@ -20,13 +15,18 @@ import {
   sampleCityGroundElevation,
 } from './cityMapLayout';
 
-test('All Colleges have 4 floors, 10 UG/PG Degree courses, and 9:00 AM - 4:00 PM schedules', () => {
+test('All Colleges have 4 floors, 2+2 GLB split, 10 UG/PG Degree courses, and 9:00 AM - 4:00 PM schedules', () => {
   const colleges = CAMPUS_AND_OFFICE_LANDMARKS.filter((l) => l.kind === 'college');
   assert.equal(colleges.length, 4);
   for (const col of colleges) {
     assert.equal(col.floors, 4, `${col.id} should be 4 floors`);
-    assert.equal(col.floorHeight, CAMPUS_FLOOR_HEIGHT);
+    assert.ok(col.glbKey === 'govt_college' || col.glbKey === 'private_uni');
+    assert.equal(col.floorHeight, BUILDING_GLB_SPECS[col.glbKey].floorHeight);
   }
+  assert.equal(colleges.find((c) => c.id === 'campus_psg')?.glbKey, 'govt_college');
+  assert.equal(colleges.find((c) => c.id === 'campus_ramakrishna')?.glbKey, 'govt_college');
+  assert.equal(colleges.find((c) => c.id === 'campus_hindustan')?.glbKey, 'private_uni');
+  assert.equal(colleges.find((c) => c.id === 'campus_kuniyamuthur')?.glbKey, 'private_uni');
 
   assert.equal(COLLEGE_FLOOR_DIRECTORY.length, 4);
   assert.equal(COLLEGE_DEGREE_COURSES.length, 10);
@@ -67,33 +67,58 @@ test('All IT Offices have 5 floors, full studio floor directory, and IN 9:00 AM 
 test('Multi-floor staircases and height-filtered colliders work from F1 to F4/F5', () => {
   const index = new CitySpatialIndex();
   const tcs = CAMPUS_AND_OFFICE_LANDMARKS.find((l) => l.id === 'office_tcs')!;
-  // TCS facingYaw = 0 (local +X = +worldX, local +Z = +worldZ)
-  const stairAx = tcs.centerX + (STAIR_A_MIN_X + STAIR_A_MAX_X) * 0.5;
-  const stairBx = tcs.centerX + (STAIR_B_MIN_X + STAIR_B_MAX_X) * 0.5;
+  const techSpec = BUILDING_GLB_SPECS.techpark;
+  const westX = tcs.centerX + (techSpec.stairs.westMinX + techSpec.stairs.westMaxX) * 0.5;
+  const eastX = tcs.centerX + (techSpec.stairs.eastMinX + techSpec.stairs.eastMaxX) * 0.5;
+  const midFlightZ = tcs.centerZ + (techSpec.stairs.frontZ + techSpec.stairs.landingFrontZ) * 0.5;
+  const landingZ = tcs.centerZ + (techSpec.stairs.landingBackZ + techSpec.stairs.landingFrontZ) * 0.5;
+  const frontZ = tcs.centerZ + techSpec.stairs.frontZ;
 
-  // F1 Lobby walking clear
-  assert.equal(sampleCityGroundElevation(tcs.centerX, tcs.centerZ + 4, 0.08), getCampusFloorY(0));
-  assert.equal(index.isBlockedCircle(tcs.centerX, tcs.centerZ + 4, 0.34, getCampusFloorY(0)), false);
+  // F1 Lobby walking clear (0.24m slab)
+  assert.equal(sampleCityGroundElevation(tcs.centerX, tcs.centerZ + 4, 0.24), getCampusFloorY(0, tcs));
+  assert.equal(index.isBlockedCircle(tcs.centerX, tcs.centerZ + 4, 0.34, getCampusFloorY(0, tcs)), false);
 
-  // Climbing Flight A F1 -> F2
-  const midF1F2 = sampleCityGroundElevation(stairAx, tcs.centerZ, getCampusFloorY(0));
-  assert.ok(midF1F2 > getCampusFloorY(0) + 1.0 && midF1F2 < getCampusFloorY(1));
-  const topF2 = sampleCityGroundElevation(stairAx, tcs.centerZ + STAIR_MIN_Z, getCampusFloorY(0));
-  assert.equal(topF2, getCampusFloorY(1));
+  // Climbing West flight F1 -> mid-landing -> East flight -> F2
+  const midF1 = sampleCityGroundElevation(westX, midFlightZ, getCampusFloorY(0, tcs));
+  assert.ok(midF1 > getCampusFloorY(0, tcs) + 0.5 && midF1 < getCampusFloorY(1, tcs));
+  const midLanding = sampleCityGroundElevation(westX, landingZ, getCampusFloorY(0, tcs));
+  assert.ok(Math.abs(midLanding - (getCampusFloorY(0, tcs) + techSpec.floorHeight * 0.5)) < 0.05);
+  const topF2 = sampleCityGroundElevation(eastX, frontZ, midLanding);
+  assert.equal(topF2, getCampusFloorY(1, tcs));
 
-  // Climbing Flight B F2 -> F3 -> Landing
-  const topF3 = sampleCityGroundElevation(stairBx, tcs.centerZ + STAIR_MAX_Z, getCampusFloorY(1));
-  assert.equal(topF3, getCampusFloorY(2));
+  // Climbing F2 -> F3 -> F4 -> F5 via U-turn switchback stairs
+  const midLanding2 = sampleCityGroundElevation(westX, landingZ, getCampusFloorY(1, tcs));
+  const topF3 = sampleCityGroundElevation(eastX, frontZ, midLanding2);
+  assert.equal(topF3, getCampusFloorY(2, tcs));
 
-  // Climbing Flight A F3 -> F4
-  const topF4 = sampleCityGroundElevation(stairAx, tcs.centerZ + STAIR_MIN_Z, getCampusFloorY(2));
-  assert.equal(topF4, getCampusFloorY(3));
+  const midLanding3 = sampleCityGroundElevation(westX, landingZ, getCampusFloorY(2, tcs));
+  const topF4 = sampleCityGroundElevation(eastX, frontZ, midLanding3);
+  assert.equal(topF4, getCampusFloorY(3, tcs));
 
-  // Climbing Flight B F4 -> F5
-  const topF5 = sampleCityGroundElevation(stairBx, tcs.centerZ + STAIR_MAX_Z, getCampusFloorY(3));
-  assert.equal(topF5, getCampusFloorY(4));
+  const midLanding4 = sampleCityGroundElevation(westX, landingZ, getCampusFloorY(3, tcs));
+  const topF5 = sampleCityGroundElevation(eastX, frontZ, midLanding4);
+  assert.equal(topF5, getCampusFloorY(4, tcs));
 
-  // Standing in central corridor on F5 (14.48m) is unobstructed
-  assert.equal(sampleCityGroundElevation(tcs.centerX, tcs.centerZ, getCampusFloorY(4)), getCampusFloorY(4));
-  assert.equal(index.isBlockedCircle(tcs.centerX, tcs.centerZ, 0.34, getCampusFloorY(4)), false);
+  // Standing in central corridor on F5 (14.64m) is unobstructed
+  assert.equal(sampleCityGroundElevation(tcs.centerX, tcs.centerZ, getCampusFloorY(4, tcs)), getCampusFloorY(4, tcs));
+  assert.equal(index.isBlockedCircle(tcs.centerX, tcs.centerZ, 0.34, getCampusFloorY(4, tcs)), false);
+
+  // Govt College (PSG) & Private Uni (Hindustan) staircases climb F1 -> F4 cleanly (facingYaw = Math.PI)
+  for (const colId of ['campus_psg', 'campus_hindustan'] as const) {
+    const col = CAMPUS_AND_OFFICE_LANDMARKS.find((l) => l.id === colId)!;
+    const spec = BUILDING_GLB_SPECS[col.glbKey!];
+    // facingYaw = Math.PI flips local X -> -worldX and local Z -> -worldZ
+    const cWestX = col.centerX - (spec.stairs.westMinX + spec.stairs.westMaxX) * 0.5;
+    const cEastX = col.centerX - (spec.stairs.eastMinX + spec.stairs.eastMaxX) * 0.5;
+    const cLandZ = col.centerZ - (spec.stairs.landingBackZ + spec.stairs.landingFrontZ) * 0.5;
+    const cFrontZ = col.centerZ - spec.stairs.frontZ;
+
+    const mid1 = sampleCityGroundElevation(cWestX, cLandZ, getCampusFloorY(0, col));
+    assert.ok(Math.abs(mid1 - (getCampusFloorY(0, col) + spec.floorHeight * 0.5)) < 0.05);
+    const f2 = sampleCityGroundElevation(cEastX, cFrontZ, mid1);
+    assert.equal(f2, getCampusFloorY(1, col));
+    const mid3 = sampleCityGroundElevation(cWestX, cLandZ, getCampusFloorY(2, col));
+    const f4 = sampleCityGroundElevation(cEastX, cFrontZ, mid3);
+    assert.equal(f4, getCampusFloorY(3, col));
+  }
 });

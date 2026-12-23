@@ -1,14 +1,17 @@
 import * as THREE from 'three';
+import { BUILDING_GLB_SPECS } from '../core/buildingGlbSpecs';
 import {
   ATM_KIOSKS,
   getPoliceCellGateCollider,
   INDIAN_HOSPITALS,
   INDIAN_PETROL_BUNK,
   INDIAN_POLICE_STATION,
+  POLICE_COMPOUND_SCALE,
   POLICE_PARKING_PAD,
   type AtmKioskSpec,
   type IndianHospitalSpec,
 } from '../core/civicFacilities';
+import type { ModelKey, RealAssetLibrary } from './assetLoader';
 import { INDIAN_RTO_OFFICE, RTO_CONE_POSITIONS } from '../core/rtoLicensing';
 import { sampleCityGroundElevation } from '../core/cityMapLayout';
 import type { AabbCollider } from '../core/playerController';
@@ -24,9 +27,10 @@ import type { ProceduralTextureSet } from './textures';
 interface FacilityDoorHandle {
   key: string;
   title: string;
-  leftPivot: THREE.Group;
-  rightPivot: THREE.Group;
+  leftPivot: THREE.Object3D;
+  rightPivot: THREE.Object3D;
   isOpen: boolean;
+  isGlbDoor?: boolean;
   angle: number;
   collider: AabbCollider;
   centerX: number;
@@ -38,16 +42,19 @@ export class CivicFacilitiesVisuals {
   public readonly interactProxies: THREE.Mesh[] = [];
   public readonly doors = new Map<string, FacilityDoorHandle>();
 
+  private readonly assets: RealAssetLibrary;
+  private readonly assetUnsubs: (() => void)[] = [];
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
   private readonly disposableMats: THREE.Material[] = [];
   private readonly disposableTexs: THREE.Texture[] = [];
   private readonly isLowPower: boolean;
+  private disposed = false;
 
   private readonly fans: THREE.Group[] = [];
   private readonly flagMesh: THREE.Mesh | null = null;
   private readonly policeRedLight: THREE.MeshStandardMaterial;
   private readonly policeBlueLight: THREE.MeshStandardMaterial;
-  private readonly cellGateGroup: THREE.Group;
+  private cellGateGroup: THREE.Object3D;
   private cellGateOpenProgress = 1;
   private readonly cellGateCollider: AabbCollider;
   private readonly interiorGroups: { group: THREE.Group; x: number; z: number }[] = [];
@@ -55,7 +62,13 @@ export class CivicFacilitiesVisuals {
   private rtoCheckpointRing: THREE.Mesh | null = null;
   private rtoCheckpointBeam: THREE.Mesh | null = null;
 
-  constructor(parent: THREE.Group, textures: ProceduralTextureSet, isLowPower = false) {
+  constructor(
+    parent: THREE.Group,
+    textures: ProceduralTextureSet,
+    assets: RealAssetLibrary,
+    isLowPower = false,
+  ) {
+    this.assets = assets;
     this.isLowPower = isLowPower;
     this.group.name = 'IndianPoliceAndHospitalsLayer';
     parent.add(this.group);
@@ -77,7 +90,7 @@ export class CivicFacilitiesVisuals {
       }),
     );
 
-    const { cellGate, flag } = this.buildPoliceStation(textures);
+    const { cellGate, flag } = this.buildPoliceStation();
     this.cellGateGroup = cellGate;
     this.flagMesh = flag;
     this.cellGateCollider = getPoliceCellGateCollider();
@@ -100,6 +113,21 @@ export class CivicFacilitiesVisuals {
   private tm<T extends THREE.Material>(m: T): T {
     this.disposableMats.push(m);
     return m;
+  }
+
+  private whenModelReady(key: ModelKey, cb: () => void): void {
+    if (this.assets.isLoaded(key)) {
+      cb();
+      return;
+    }
+    const unsub = this.assets.onModelReady((loadedKey) => {
+      if (loadedKey === key) {
+        unsub();
+        cb();
+      }
+    });
+    this.assetUnsubs.push(unsub);
+    this.assets.loadModel(key);
   }
 
   private paintBoard(
@@ -227,131 +255,24 @@ export class CivicFacilitiesVisuals {
     });
   }
 
-  private buildPoliceStation(textures: ProceduralTextureSet): {
-    cellGate: THREE.Group;
-    flag: THREE.Mesh;
+  private buildPoliceStation(): {
+    cellGate: THREE.Object3D;
+    flag: THREE.Mesh | null;
   } {
     const ps = INDIAN_POLICE_STATION;
+    const spec = BUILDING_GLB_SPECS.police_station;
     const root = new THREE.Group();
-    const baseY = sampleCityGroundElevation(ps.centerX, ps.centerZ);
-    root.position.set(ps.centerX, baseY, ps.centerZ);
+    root.name = 'PoliceStationGlbRoot';
+    root.position.set(ps.centerX, 0, ps.centerZ);
     root.rotation.y = ps.facingYaw;
     this.group.add(root);
 
-    const w = ps.width;
-    const d = ps.depth;
-    const hw = w * 0.5;
-    const hd = d * 0.5;
-    const h = 4.35;
-    const doorHalf = 1.6;
-
-    const wallMat = this.tm(
-      new THREE.MeshStandardMaterial({
-        color: 0xf4ebd9,
-        bumpMap: this.isLowPower ? undefined : textures.plasterBump,
-        bumpScale: 0.015,
-        roughness: 0.88,
-      }),
-    );
-    const khakiBandMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x9b7948, roughness: 0.78 }));
-    const navyTrimMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x1e3568, roughness: 0.65 }));
-    const crimsonTrimMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x9e2a2b, roughness: 0.68 }));
-    const floorMat = this.tm(
-      new THREE.MeshStandardMaterial({
-        color: 0xdad2c4,
-        map: textures.floorColor,
-        roughness: 0.82,
-      }),
-    );
-    const teakMat = this.tm(
-      new THREE.MeshStandardMaterial({ color: 0x6e4425, map: textures.teakColor, roughness: 0.68 }),
-    );
     const steelMat = this.tm(
       new THREE.MeshStandardMaterial({ color: 0x454e56, roughness: 0.42, metalness: 0.72 }),
     );
-    const glassMat = this.tm(
-      new THREE.MeshStandardMaterial({
-        color: 0xaad0e2,
-        roughness: 0.16,
-        metalness: 0.12,
-        transparent: true,
-        opacity: 0.35,
-        depthWrite: false,
-      }),
-    );
+    const proxyMat = this.tm(new THREE.MeshBasicMaterial({ visible: false }));
 
-    // Floor, Plinth, Veranda Steps & Roof (non-coplanar so interior tiles never z-fight)
-    floorMat.polygonOffset = true;
-    floorMat.polygonOffsetFactor = -1;
-    floorMat.polygonOffsetUnits = -1;
-    const floor = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w - 0.16, 0.08, d - 0.16)), floorMat);
-    floor.position.y = -0.025;
-    floor.receiveShadow = true;
-
-    const plinth = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(w + 0.5, 0.14, d + 0.5)),
-      this.tm(new THREE.MeshStandardMaterial({ color: 0x5d564e, roughness: 0.9 })),
-    );
-    plinth.position.set(0, -0.1, 0);
-
-    const veranda = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(w + 0.8, 0.12, 1.9)),
-      this.tm(new THREE.MeshStandardMaterial({ color: 0x7b7268, roughness: 0.88 })),
-    );
-    veranda.position.set(0, -0.06, hd + 0.95);
-    veranda.receiveShadow = true;
-
-    const roof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.5, 0.34, d + 0.5)), wallMat);
-    roof.position.set(0, h + 0.17, 0);
-    roof.castShadow = !this.isLowPower;
-
-    const parapetTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.65, 0.3, d + 0.65)), navyTrimMat);
-    parapetTop.position.set(0, h + 0.495, 0);
-    const parapetCrimson = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.68, 0.14, d + 0.68)), crimsonTrimMat);
-    parapetCrimson.position.set(0, h + 0.72, 0);
-
-    // Perimeter Walls + Front Windows (side walls trimmed to avoid corner z-fighting)
-    const backWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w, h, 0.26)), wallMat);
-    backWall.position.set(0, h * 0.5, -hd + 0.13);
-    const leftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d - 0.54)), wallMat);
-    leftWall.position.set(-hw + 0.13, h * 0.5, 0);
-    const rightWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.26, h, d - 0.54)), wallMat);
-    rightWall.position.set(hw - 0.13, h * 0.5, 0);
-
-    // Khaki lower dado stripe around exterior walls (offset outward slightly so never coplanar)
-    const backBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(w + 0.04, 1.08, 0.04)), khakiBandMat);
-    backBand.position.set(0, 0.54, -hd - 0.02);
-    const leftBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.04, 1.08, d + 0.02)), khakiBandMat);
-    leftBand.position.set(-hw - 0.02, 0.54, 0);
-    const rightBand = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.04, 1.08, d + 0.02)), khakiBandMat);
-    rightBand.position.set(hw + 0.02, 0.54, 0);
-
-    const sideW = hw - doorHalf;
-    for (const side of [-1, 1]) {
-      const cx = side * (doorHalf + sideW * 0.5);
-      const low = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideW, 1.05, 0.26)), khakiBandMat);
-      low.position.set(cx, 0.525, hd - 0.13);
-      const top = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideW, 1.45, 0.26)), wallMat);
-      top.position.set(cx, h - 0.725, hd - 0.13);
-      const glass = new THREE.Mesh(this.tg(new THREE.BoxGeometry(sideW - 0.5, 1.85, 0.06)), glassMat);
-      glass.position.set(cx, 1.98, hd - 0.13);
-      // Porch columns
-      const col = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.32, 3.3, 0.32)), wallMat);
-      col.position.set(side * (doorHalf + 0.65), 1.65, hd + 1.48);
-      root.add(low, top, glass, col);
-    }
-    const doorHeader = new THREE.Mesh(this.tg(new THREE.BoxGeometry(doorHalf * 2, 1.5, 0.26)), wallMat);
-    doorHeader.position.set(0, h - 0.75, hd - 0.13);
-
-    // Entrance Porch Canopy + Rotating Red & Blue Police Beacons
-    const canopy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(6.2, 0.18, 1.95)), navyTrimMat);
-    canopy.position.set(0, 3.25, hd + 0.85);
-    const beaconRed = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.14, 0.16, 0.24, 10)), this.policeRedLight);
-    beaconRed.position.set(-1.35, 3.45, hd + 1.6);
-    const beaconBlue = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.14, 0.16, 0.24, 10)), this.policeBlueLight);
-    beaconBlue.position.set(1.35, 3.45, hd + 1.6);
-
-    // Bilingual Tamil Nadu Police Station Board
+    // Portico Bilingual Tamil Nadu Police Station Board + Alternating Red/Blue Police Beacons
     const boardTex = this.paintBoard(
       ps.name,
       ps.tamilTitle,
@@ -362,75 +283,60 @@ export class CivicFacilitiesVisuals {
       '#ffd166',
     );
     const signMesh = new THREE.Mesh(
-      this.tg(new THREE.PlaneGeometry(8.6, 1.55)),
+      this.tg(new THREE.PlaneGeometry(5.5, 1.05)),
       this.tm(new THREE.MeshBasicMaterial({ map: boardTex })),
     );
-    signMesh.position.set(0, 4.1, hd + 0.24);
+    signMesh.position.set(0, 4.7, 8.48);
 
-    // Indian Tricolor Flag on Courtyard Mast (front-right corner)
-    const pole = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.05, 0.07, 5.2, 8)), steelMat);
-    pole.position.set(hw - 1.1, 2.6, hd + 1.25);
-    const flagCanvas = document.createElement('canvas');
-    flagCanvas.width = 192;
-    flagCanvas.height = 128;
-    const fctx = flagCanvas.getContext('2d')!;
-    fctx.fillStyle = '#ff9933';
-    fctx.fillRect(0, 0, 192, 42);
-    fctx.fillStyle = '#ffffff';
-    fctx.fillRect(0, 42, 192, 44);
-    fctx.fillStyle = '#138808';
-    fctx.fillRect(0, 86, 192, 42);
-    fctx.strokeStyle = '#000080';
-    fctx.lineWidth = 3;
-    fctx.beginPath();
-    fctx.arc(96, 64, 14, 0, Math.PI * 2);
-    fctx.stroke();
-    const flagTex = new THREE.CanvasTexture(flagCanvas);
-    flagTex.colorSpace = THREE.SRGBColorSpace;
-    this.disposableTexs.push(flagTex);
-    const flag = new THREE.Mesh(
-      this.tg(new THREE.PlaneGeometry(1.15, 0.76)),
-      this.tm(new THREE.MeshStandardMaterial({ map: flagTex, side: THREE.DoubleSide, roughness: 0.75 })),
+    const beaconRed = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.14, 0.16, 0.24, 10)), this.policeRedLight);
+    beaconRed.position.set(-2.2, 4.28, 8.25);
+    const beaconBlue = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.14, 0.16, 0.24, 10)), this.policeBlueLight);
+    beaconBlue.position.set(2.2, 4.28, 8.25);
+    root.add(signMesh, beaconRed, beaconBlue);
+
+    // Front double glass entrance door interact proxy & handle (wired to GLB pivots on load)
+    const doorProxy = new THREE.Mesh(
+      this.tg(new THREE.BoxGeometry(spec.frontDoor.halfX * 2.2, 2.7, 1.35)),
+      proxyMat,
     );
-    flag.position.set(hw - 0.5, 4.78, hd + 1.25);
+    doorProxy.position.set(0, spec.floorYs[0] + 1.3, spec.frontDoor.z);
+    doorProxy.userData.interactKey = 'civicdoor:police_main';
+    root.add(doorProxy);
+    this.interactProxies.push(doorProxy);
 
-    this.addDoubleDoors(
-      root,
-      'police_main',
-      'Police Station Entrance',
-      ps.centerX,
-      ps.centerZ,
-      ps.facingYaw,
-      hd,
-      doorHalf,
-      teakMat,
-      glassMat,
-      true,
-    );
+    const cosY = Math.cos(ps.facingYaw);
+    const sinY = Math.sin(ps.facingYaw);
+    const dWx = ps.centerX + spec.frontDoor.z * sinY;
+    const dWz = ps.centerZ + spec.frontDoor.z * cosY;
+    const rCos = Math.abs(cosY);
+    const rSin = Math.abs(sinY);
+    const doorHandle: FacilityDoorHandle = {
+      key: 'police_main',
+      title: 'Police Station Entrance',
+      leftPivot: new THREE.Group(),
+      rightPivot: new THREE.Group(),
+      isOpen: true,
+      isGlbDoor: true,
+      angle: 0,
+      collider: {
+        minX: dWx - (spec.frontDoor.halfX * rCos + 0.25 * rSin),
+        maxX: dWx + (spec.frontDoor.halfX * rCos + 0.25 * rSin),
+        minZ: dWz - (spec.frontDoor.halfX * rSin + 0.25 * rCos),
+        maxZ: dWz + (spec.frontDoor.halfX * rSin + 0.25 * rCos),
+      },
+      centerX: dWx,
+      centerZ: dWz,
+    };
+    this.doors.set('police_main', doorHandle);
 
-    root.add(
-      floor,
-      plinth,
-      veranda,
-      roof,
-      parapetTop,
-      parapetCrimson,
-      backWall,
-      leftWall,
-      rightWall,
-      backBand,
-      leftBand,
-      rightBand,
-      doorHeader,
-      canopy,
-      beaconRed,
-      beaconBlue,
-      signMesh,
-      pole,
-      flag,
-    );
+    // Duty Inspector Reception Desk interact proxy aligned to GLB Reception_Desk (-7.0, 0.14)
+    const deskProxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.4, 1.6, 1.8)), proxyMat);
+    deskProxy.position.set(-7.0, spec.floorYs[0] + 0.85, 0.15);
+    deskProxy.userData.interactKey = 'police_desk';
+    root.add(deskProxy);
+    this.interactProxies.push(deskProxy);
 
-    // === DEDICATED SIDE PARKING BAY SOUTH OF POLICE STATION (clean parallel patrol bay, clear of front doors!) ===
+    // === DEDICATED SIDE PARKING BAY INSIDE SOUTH-FRONT POLICE COURTYARD ===
     const parkGroup = new THREE.Group();
     parkGroup.position.set(POLICE_PARKING_PAD.centerX, 0.02, POLICE_PARKING_PAD.centerZ);
     this.group.add(parkGroup);
@@ -439,27 +345,33 @@ export class CivicFacilitiesVisuals {
     const stripeMat = this.tm(new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
     const whiteStripeMat = this.tm(new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
     const parkSlab = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(POLICE_PARKING_PAD.width + 2.2, 0.05, POLICE_PARKING_PAD.depth)),
+      this.tg(new THREE.BoxGeometry(POLICE_PARKING_PAD.width, 0.04, POLICE_PARKING_PAD.depth)),
       parkAsphaltMat,
     );
-    parkSlab.position.set(-0.9, -0.015, 0);
+    parkSlab.position.set(0, -0.01, 0);
     parkSlab.receiveShadow = true;
     parkGroup.add(parkSlab);
 
-    for (const sz of [-2.45, 2.45]) {
-      const sideLine = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(7.2, 0.14)), stripeMat);
+    for (const sz of [-POLICE_PARKING_PAD.depth * 0.44, POLICE_PARKING_PAD.depth * 0.44]) {
+      const sideLine = new THREE.Mesh(
+        this.tg(new THREE.PlaneGeometry(POLICE_PARKING_PAD.width * 0.92, 0.12)),
+        stripeMat,
+      );
       sideLine.rotation.x = -Math.PI / 2;
-      sideLine.position.set(0.2, 0.018, sz);
+      sideLine.position.set(0, 0.018, sz);
       parkGroup.add(sideLine);
     }
-    const backBar = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(0.16, 5.04)), stripeMat);
+    const backBar = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(0.14, POLICE_PARKING_PAD.depth * 0.9)),
+      stripeMat,
+    );
     backBar.rotation.x = -Math.PI / 2;
-    backBar.position.set(3.75, 0.018, 0);
-    const stopper = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.24, 0.14, 2.3)), whiteStripeMat);
-    stopper.position.set(3.2, 0.07, 0);
+    backBar.position.set(POLICE_PARKING_PAD.width * 0.44, 0.018, 0);
+    const stopper = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.22, 0.12, 2.0)), whiteStripeMat);
+    stopper.position.set(POLICE_PARKING_PAD.width * 0.36, 0.06, 0);
     const pSignTex = this.paintBoard(
       'TN-38 POLICE PATROL PARKING',
-      'B-2 STATION SIDE BAY',
+      'B-2 STATION PATROL BAY',
       'KEEP CLEAR · PATROL JEEP',
       '#1e3568',
       '#facc15',
@@ -467,137 +379,47 @@ export class CivicFacilitiesVisuals {
       '#fde047',
     );
     const pSign = new THREE.Mesh(
-      this.tg(new THREE.PlaneGeometry(2.6, 0.68)),
+      this.tg(new THREE.PlaneGeometry(2.2, 0.58)),
       this.tm(new THREE.MeshBasicMaterial({ map: pSignTex })),
     );
-    pSign.position.set(4.15, 2.0, 0);
+    pSign.position.set(POLICE_PARKING_PAD.width * 0.48, 1.9, 0);
     pSign.rotation.y = -Math.PI / 2;
-    const pPost = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 8)), steelMat);
-    pPost.position.set(4.2, 1.1, 0);
+    const pPost = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.04, 0.04, 2.1, 8)), steelMat);
+    pPost.position.set(POLICE_PARKING_PAD.width * 0.49, 1.05, 0);
     parkGroup.add(backBar, stopper, pSign, pPost);
 
-    // === FULL INTERIOR ===
-    const interior = new THREE.Group();
-    root.add(interior);
-    this.interiorGroups.push({ group: interior, x: ps.centerX, z: ps.centerZ });
+    const cellGatePlaceholder = new THREE.Group();
 
-    // 1. Reception / Duty Inspector Counter (lx: -5.6..-1.6, lz: 0.05..0.85)
-    const desk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.8, 0.96, 0.75)), teakMat);
-    desk.position.set(-3.6, 0.48, 0.45);
-    const deskTop = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(3.92, 0.06, 0.85)),
-      this.tm(new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.45 })),
-    );
-    deskTop.position.set(-3.6, 0.99, 0.45);
-    // FIR Register, Computer Monitor & Landline Phone on Duty Desk
-    const firBook = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(0.38, 0.06, 0.28)),
-      this.tm(new THREE.MeshStandardMaterial({ color: 0x8f2424, roughness: 0.7 })),
-    );
-    firBook.position.set(-2.5, 1.05, 0.45);
-    const monitor = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(0.48, 0.34, 0.05)),
-      this.tm(new THREE.MeshStandardMaterial({ color: 0x16222c, emissive: 0x265578, emissiveIntensity: 0.6 })),
-    );
-    monitor.position.set(-4.3, 1.24, 0.42);
-    const deskProxy = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(3.8, 1.4, 1.2)),
-      this.tm(new THREE.MeshBasicMaterial({ visible: false })),
-    );
-    deskProxy.position.set(-3.6, 1.0, 0.45);
-    deskProxy.userData.interactKey = 'police_desk';
-    interior.add(desk, deskTop, firBook, monitor, deskProxy);
-    this.interactProxies.push(deskProxy);
+    this.whenModelReady('police_station', () => {
+      if (this.disposed) return;
+      const built = this.assets.instantiateWalkableBuildingModel('police_station', {
+        compoundScaleX: POLICE_COMPOUND_SCALE.x,
+        compoundScaleZ: POLICE_COMPOUND_SCALE.z,
+        buildingHalfX: spec.buildingBounds.maxX,
+        buildingFrontZ: spec.buildingBounds.maxZ,
+        compoundHalfX: spec.compoundBounds.maxX,
+        compoundHalfZ: spec.compoundBounds.maxZ,
+        castShadow: !this.isLowPower,
+        receiveShadow: true,
+      });
+      if (!built) return;
+      root.add(built);
 
-    // 2. Constable Briefing Desk, Wireless Radio Console, Notice Board & Steel Evidence Almirah (rear-left)
-    const rearDesk = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.4, 0.78, 0.85)), teakMat);
-    rearDesk.position.set(-4.4, 0.39, -4.05);
-    const almirah = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.4, 2.2, 0.55)), steelMat);
-    almirah.position.set(-6.0, 1.1, -4.5);
-    const bench = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.6, 0.46, 0.52)), teakMat);
-    bench.position.set(-4.6, 0.23, 3.6);
-    const bench2 = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.4, 0.46, 0.52)), teakMat);
-    bench2.position.set(4.6, 0.23, 3.6);
-    const wirelessBox = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(0.45, 0.22, 0.32)),
-      this.tm(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 })),
-    );
-    wirelessBox.position.set(-1.95, 1.1, 0.45);
-    const rosterBoardTex = this.paintBoard(
-      'B-2 POLICE DUTY ROSTER & DIAL 100',
-      '108 EMERGENCY · LAW & ORDER · PATROL UNITS',
-      'TN-38 P 0100 · P 0102 · P 0104 · P 0106 ACTIVE',
-      '#1e293b',
-      '#38bdf8',
-      '#fde047',
-      '#cbd5e1',
-    );
-    const rosterBoard = new THREE.Mesh(
-      this.tg(new THREE.PlaneGeometry(2.8, 1.1)),
-      this.tm(new THREE.MeshBasicMaterial({ map: rosterBoardTex })),
-    );
-    rosterBoard.position.set(-4.2, 2.25, -hd + 0.32);
-    interior.add(rearDesk, almirah, bench, bench2, wirelessBox, rosterBoard);
+      let frontL: THREE.Object3D | null = null;
+      let frontR: THREE.Object3D | null = null;
+      let cellDoor: THREE.Object3D | null = null;
+      built.traverse((obj) => {
+        if (!obj.name) return;
+        if (obj.name === 'Door_Pivot_PS_Front_F1_Door_8_L') frontL = obj;
+        if (obj.name === 'Door_Pivot_PS_Front_F1_Door_8_R') frontR = obj;
+        if (obj.name === 'Door_Pivot_GF_East_Corridor_Wall_Door_2') cellDoor = obj;
+      });
+      if (frontL) doorHandle.leftPivot = frontL;
+      if (frontR) doorHandle.rightPivot = frontR;
+      if (cellDoor) this.cellGateGroup = cellDoor;
+    });
 
-    // 3. Twin Iron-Barred Lockup Cells (rear-right lx: 1.5..6.8, lz: -5.2..-1.1)
-    const cellDivider = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.18, h - 0.1, 4.1)), wallMat);
-    cellDivider.position.set(4.25, (h - 0.1) * 0.5, -3.15);
-    const cellLeftWall = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.18, h - 0.1, 4.1)), wallMat);
-    cellLeftWall.position.set(1.62, (h - 0.1) * 0.5, -3.15);
-    const cellHeader = new THREE.Mesh(this.tg(new THREE.BoxGeometry(5.2, 1.35, 0.22)), wallMat);
-    cellHeader.position.set(4.25, h - 0.68, -1.18);
-    interior.add(cellDivider, cellLeftWall, cellHeader);
-
-    // Fixed Vertical Iron Jail Bars flanking the Cell A Gate
-    const barGeo = this.tg(new THREE.CylinderGeometry(0.025, 0.025, 2.85, 8));
-    const addBarRow = (startX: number, endX: number, parentObj: THREE.Group, zPos: number) => {
-      const count = Math.max(2, Math.round((endX - startX) / 0.16));
-      for (let i = 0; i <= count; i++) {
-        const bx = startX + (i / count) * (endX - startX);
-        const bar = new THREE.Mesh(barGeo, steelMat);
-        bar.position.set(bx, 1.44, zPos);
-        parentObj.add(bar);
-      }
-      const rail = new THREE.Mesh(this.tg(new THREE.BoxGeometry(endX - startX + 0.08, 0.06, 0.06)), steelMat);
-      rail.position.set((startX + endX) * 0.5, 1.45, zPos);
-      parentObj.add(rail);
-    };
-    addBarRow(1.65, 2.35, interior, -1.18);
-    addBarRow(3.55, 6.75, interior, -1.18);
-
-    // Sliding Iron Bar Gate for Cell A (lx: 2.35..3.55)
-    const cellGate = new THREE.Group();
-    cellGate.position.set(2.35, 0, -1.18);
-    addBarRow(0.05, 1.15, cellGate, 0);
-    cellGate.position.x = 2.35 + 1.15; // starts open
-    interior.add(cellGate);
-
-    // Concrete sleeping bunks inside Cell A & Cell B
-    const bunkMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x8f8b84, roughness: 0.92 }));
-    const bunkA = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.1, 0.42, 0.88)), bunkMat);
-    bunkA.position.set(2.9, 0.21, -4.45);
-    const bunkB = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.1, 0.42, 0.88)), bunkMat);
-    bunkB.position.set(5.5, 0.21, -4.45);
-    interior.add(bunkA, bunkB);
-
-    // Interior Tube Lights & Ceiling Fans
-    const tubeMat = this.tm(
-      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe6f2ff, emissiveIntensity: 1.4 }),
-    );
-    for (const [lx, lz] of [
-      [-3.5, 2.0],
-      [-3.5, -2.2],
-      [3.5, 2.0],
-      [4.2, -3.0],
-    ] as const) {
-      const tube = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.3, 0.06, 0.1)), tubeMat);
-      tube.position.set(lx, h - 0.12, lz);
-      interior.add(tube);
-    }
-    this.addCeilingFan(interior, -3.5, h - 0.4, 2.2);
-    this.addCeilingFan(interior, 3.2, h - 0.4, 1.8);
-
-    return { cellGate, flag };
+    return { cellGate: cellGatePlaceholder, flag: null };
   }
 
   private buildHospital(spec: IndianHospitalSpec, textures: ProceduralTextureSet): void {
@@ -1340,17 +1162,24 @@ export class CivicFacilitiesVisuals {
       this.fans[i].rotation.y += dt * 7.2;
     }
 
-    // Animate Lockup Cell Gate (closed when jailed, open otherwise)
+    // Animate Lockup Cell Door (swings closed when jailed, open otherwise)
     const targetGate = isJailed ? 0 : 1;
     this.cellGateOpenProgress += (targetGate - this.cellGateOpenProgress) * Math.min(1, 6 * dt);
-    this.cellGateGroup.position.x = 2.35 + this.cellGateOpenProgress * 1.15;
+    this.cellGateGroup.rotation.y = -(1 - this.cellGateOpenProgress) * (Math.PI * 0.5);
 
     // Animate double doors swinging cleanly inward
     for (const d of this.doors.values()) {
-      const targetAngle = d.isOpen ? 1.46 : 0;
-      d.angle += (targetAngle - d.angle) * Math.min(1, 7 * dt);
-      d.leftPivot.rotation.y = d.angle;
-      d.rightPivot.rotation.y = -d.angle;
+      if (d.isGlbDoor) {
+        const targetAngle = d.isOpen ? 0 : 1.48;
+        d.angle += (targetAngle - d.angle) * Math.min(1, 7 * dt);
+        d.leftPivot.rotation.y = -d.angle;
+        d.rightPivot.rotation.y = d.angle;
+      } else {
+        const targetAngle = d.isOpen ? 1.46 : 0;
+        d.angle += (targetAngle - d.angle) * Math.min(1, 7 * dt);
+        d.leftPivot.rotation.y = d.angle;
+        d.rightPivot.rotation.y = -d.angle;
+      }
     }
 
     // Distance-cull interior props beyond view distance for silky FPS
@@ -1379,6 +1208,9 @@ export class CivicFacilitiesVisuals {
   }
 
   public dispose(): void {
+    this.disposed = true;
+    for (const unsub of this.assetUnsubs) unsub();
+    this.assetUnsubs.length = 0;
     for (const g of this.disposableGeos) g.dispose();
     for (const m of this.disposableMats) m.dispose();
     for (const t of this.disposableTexs) t.dispose();

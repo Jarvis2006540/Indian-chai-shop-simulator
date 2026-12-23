@@ -484,6 +484,8 @@ export default function App() {
     setBuildPreview(null);
     document.body.dataset.state = 'playing';
     engineRef.current?.snapToPlayerSpawn({ insideShop: false });
+    engineRef.current?.setModalBlocking(false);
+    engineRef.current?.requestMouseLookLock();
     soundRef.current?.playWoodTap();
     setCash(gm.economy.getBalance());
     setProgression(gm.progression.getSnapshot());
@@ -533,6 +535,8 @@ export default function App() {
     gm.resumeOrStart();
     document.body.dataset.state = 'playing';
     engineRef.current?.snapToPlayerSpawn({ insideShop: alreadyMidDay });
+    engineRef.current?.setModalBlocking(false);
+    engineRef.current?.requestMouseLookLock();
     soundRef.current?.playBrassBell();
     setCash(gm.economy.getBalance());
     setProgression(gm.progression.getSnapshot());
@@ -1036,6 +1040,9 @@ export default function App() {
           theatreSnapshot={theatreSnapshot}
           seatedInTheatreTier={seatedInTheatreTier}
           onStandUpFromTheatre={() => engineRef.current?.standUpFromTheatre()}
+          onOpenTheatreControls={() => {
+            if (theatreSnapshot) setShowTheatreModal(true);
+          }}
           onToggleEmergencyDuty={() => engineRef.current?.toggleEmergencyDuty()}
           onDial100={() => engineRef.current?.callPolice100()}
         />
@@ -1191,12 +1198,15 @@ export default function App() {
         />
       )}
 
-      {/* Shanthi Cinemas 70mm Box Office Ticket & Movie Showtimes Modal */}
-      {gameState === 'Playing' && showTheatreModal && theatreSnapshot && (
+      {/* Kaveri Cinemas 4K Box Office, Movie Player & Banner Studio Modal */}
+      {gameState === 'Playing' && showTheatreModal && theatreSnapshot && engineRef.current && (
         <TheatreModal
           open
           snapshot={theatreSnapshot}
           cashBalance={cash}
+          cinemaState={engineRef.current.getCinemaPlaybackState()}
+          banners={engineRef.current.getTheatreBanners()}
+          initialTab={seatedInTheatreTier ? 'cinema' : 'tickets'}
           onBuyTicket={(tier) => {
             const next = engineRef.current?.buyTheatreTicket(tier);
             if (next) setTheatreSnapshot(next);
@@ -1205,10 +1215,57 @@ export default function App() {
           onSwitchMovie={(idx) => {
             const next = engineRef.current?.switchTheatreMovie(idx);
             if (next) setTheatreSnapshot(next);
+            setUiVersion((v) => v + 1);
           }}
           onToggleHousefull={(full) => {
             const next = engineRef.current?.setTheatreHousefull(full);
             if (next) setTheatreSnapshot(next);
+          }}
+          onPlayDemoReel={() => {
+            engineRef.current?.loadCinemaDemo();
+            setUiVersion((v) => v + 1);
+          }}
+          onPlayVideoUrl={(url, title) => {
+            void engineRef.current?.loadCinemaVideo(url, title).then(() => {
+              setUiVersion((v) => v + 1);
+            });
+          }}
+          onToggleCinemaPlay={() => {
+            engineRef.current?.toggleCinemaPlay();
+            setUiVersion((v) => v + 1);
+          }}
+          onSetCinemaMuted={(m) => {
+            engineRef.current?.setCinemaMuted(m);
+            setUiVersion((v) => v + 1);
+          }}
+          onSeekCinema={(sec) => {
+            engineRef.current?.seekCinema(sec);
+            setUiVersion((v) => v + 1);
+          }}
+          onSetLightZone={(zone, val) => {
+            engineRef.current?.setCinemaLightZone(zone, val);
+            setUiVersion((v) => v + 1);
+          }}
+          onApplyLightPreset={(preset) => {
+            engineRef.current?.applyCinemaLightingPreset(preset);
+            setUiVersion((v) => v + 1);
+          }}
+          onSitInTier={(tier) => {
+            engineRef.current?.sitInTheatreSeat(tier);
+            setUiVersion((v) => v + 1);
+          }}
+          onUpdateBannerText={(id, patch) => {
+            engineRef.current?.updateTheatreBannerText(id, patch);
+            setUiVersion((v) => v + 1);
+          }}
+          onUploadBannerImage={(id, dataUrl, fileName) => {
+            void engineRef.current?.updateTheatreBannerImage(id, dataUrl, fileName).then(() => {
+              setUiVersion((v) => v + 1);
+            });
+          }}
+          onResetBanner={(id) => {
+            engineRef.current?.resetTheatreBanner(id);
+            setUiVersion((v) => v + 1);
           }}
           onClose={() => setShowTheatreModal(false)}
         />
@@ -1325,7 +1382,11 @@ export default function App() {
             gm.setAfterHoursMode(next);
             setAfterHoursMode(next);
           }}
-          onResume={() => gm.resumeGame()}
+          onResume={() => {
+            gm.resumeGame();
+            engineRef.current?.setModalBlocking(false);
+            engineRef.current?.requestMouseLookLock();
+          }}
           onSave={() => {
             saveAllSystems();
             soundRef.current?.playWoodTap();

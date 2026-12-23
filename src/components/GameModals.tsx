@@ -306,6 +306,25 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               Main Menu
             </button>
           </div>
+
+          {typeof window !== 'undefined' && window.chaiDesktop?.isDesktop && (
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => window.chaiDesktop?.toggleFullscreen()}
+                className="py-2.5 rounded-lg bg-[#251b14] hover:bg-[#32241a] border border-[#c9934a]/30 text-[#f2e2cb] font-medium text-xs cursor-pointer transition-colors"
+              >
+                Fullscreen (F11)
+              </button>
+              <button
+                type="button"
+                onClick={() => window.chaiDesktop?.quitApp()}
+                className="py-2.5 rounded-lg bg-[#3c1b14] hover:bg-[#52241b] border border-red-400/30 text-red-100 font-medium text-xs cursor-pointer transition-colors"
+              >
+                Quit to Windows
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

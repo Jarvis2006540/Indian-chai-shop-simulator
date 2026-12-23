@@ -224,9 +224,9 @@ function buildCityPedestrianGraph(): Waypoint[] {
   connect(grandSouth[1], busStop);
   connect(grandSouth[2], busStop);
 
-  const theatreWalk = addNode(-135.0, 15.75, 'sidewalk');
+  const theatreWalk = addNode(-135.0, 15.6, 'sidewalk');
   connect(grandSouth[0], theatreWalk);
-  const theatrePlaza = addNode(-135.0, 18.0, 'plaza', undefined, 'shop', 'Shanthi Cinemas 70mm');
+  const theatrePlaza = addNode(-135.0, 17.5, 'plaza', undefined, 'shop', 'Kaveri Cinemas 4K');
   connect(theatreWalk, theatrePlaza);
 
   const rtoSide = addNode(-54.0, -20.5, 'sidewalk');
@@ -248,7 +248,7 @@ function buildCityPedestrianGraph(): Waypoint[] {
   }
 
   // PSG College of Arts & Science + Bus Bay
-  const psgGate = addNode(-20, 62.6, 'plaza', undefined, 'college', 'PSG College of Arts & Science');
+  const psgGate = addNode(-20, 61.6, 'plaza', undefined, 'college', 'PSG College of Arts & Science');
   const psgBusBay = addNode(-20, 60.6, 'bus_stop', undefined, 'bus_stop', 'PSG College Bus Bay');
   connect(southSouth[3], psgBusBay);
   connect(psgBusBay, psgGate);
@@ -287,9 +287,9 @@ function buildCityPedestrianGraph(): Waypoint[] {
   connect(southNorth[14], itCorridorWalk[6]);
   connect(northEast[2], itCorridorWalk[3]);
 
-  const tcsPlaza = addNode(139.0, -14, 'plaza', undefined, 'office', 'TCS · Tata Consultancy Services');
-  const infosysPlaza = addNode(139.0, -78, 'plaza', undefined, 'office', 'Infosys Coimbatore Campus');
-  const googlePlaza = addNode(139.0, -129, 'plaza', undefined, 'office', 'Google Kovai Tech Hub');
+  const tcsPlaza = addNode(135.2, -14, 'plaza', undefined, 'office', 'TCS · Tata Consultancy Services');
+  const infosysPlaza = addNode(135.2, -79, 'plaza', undefined, 'office', 'Infosys Coimbatore Campus');
+  const googlePlaza = addNode(135.2, -129, 'plaza', undefined, 'office', 'Google Kovai Tech Hub');
   connect(itCorridorWalk[4], tcsPlaza);
   connect(itCorridorWalk[2], infosysPlaza);
   connect(itCorridorWalk[0], googlePlaza);
@@ -322,7 +322,7 @@ function buildCityPedestrianGraph(): Waypoint[] {
   connect(grandSouth[16], downtownPlaza);
 
   // Kovai City Police Station (B-2 RS Puram West Ave) & Indian Hospitals plazas
-  const policeFront = addNode(-38.0, -20.5, 'plaza', undefined, 'office', 'Kovai City Police Station');
+  const policeFront = addNode(-38.4, -17.4, 'plaza', undefined, 'office', 'Kovai City Police Station');
   connect(northWest[0], policeFront);
   connect(nsRsMidNorth, policeFront);
 

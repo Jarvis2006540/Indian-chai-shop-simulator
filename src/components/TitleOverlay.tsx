@@ -159,7 +159,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               letterSpacing="0.4"
               fontFamily="Plus Jakarta Sans, sans-serif"
             >
-              Drive · Brew · Explore Colleges, IT Parks &amp; 70mm Theatre
+              Drive · Brew · Explore Colleges, IT Parks &amp; Kaveri 4K Theatre
             </text>
           </svg>
 
@@ -209,6 +209,25 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
               </svg>
               Settings
             </button>
+            {typeof window !== 'undefined' && window.chaiDesktop?.isDesktop && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => window.chaiDesktop?.toggleFullscreen()}
+                  className="px-3.5 py-3 rounded-lg bg-[#241912] hover:bg-[#312219] border border-[#c9934a]/35 text-[#f2e2cb] font-medium text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f5d28c]"
+                  title="Toggle Fullscreen (F11)"
+                >
+                  Fullscreen (F11)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.chaiDesktop?.quitApp()}
+                  className="px-3.5 py-3 rounded-lg bg-[#3c1b14] hover:bg-[#52241b] border border-red-400/35 text-red-100 font-medium text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-300"
+                >
+                  Exit to Windows
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
