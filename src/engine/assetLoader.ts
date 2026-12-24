@@ -44,7 +44,10 @@ export type EnvironmentModelKey =
   | 'private_uni'
   | 'techpark'
   | 'police_station'
-  | 'kaveri_theatre';
+  | 'kaveri_theatre'
+  | 'indianoil_pump'
+  | 'kvb_bank'
+  | 'maruti_showroom';
 
 export type VehicleModelKey =
   | 'ashok_leyland_lorry'
@@ -57,7 +60,15 @@ export type VehicleModelKey =
   | 'tvs_xl100'
   | 'ice_cream_cart'
   | 'ambulance'
-  | 'police_jeep';
+  | 'police_jeep'
+  | 'dzire'
+  | 'swift'
+  | 'wagonr'
+  | 'tata_nexon'
+  | 'mahindra_bolero'
+  | 'mahindra_thar'
+  | 'scorpio_classic'
+  | 'innova_crysta';
 
 export type CharacterModelKey =
   | 'man_kurta'
@@ -85,6 +96,14 @@ const VEHICLE_KEY_SET = new Set<string>([
   'ice_cream_cart',
   'ambulance',
   'police_jeep',
+  'dzire',
+  'swift',
+  'wagonr',
+  'tata_nexon',
+  'mahindra_bolero',
+  'mahindra_thar',
+  'scorpio_classic',
+  'innova_crysta',
 ]);
 
 const CHARACTER_KEY_SET = new Set<string>([
@@ -106,6 +125,9 @@ const WALKABLE_BUILDING_FRONT_WALL_Z: Partial<Record<ModelKey, number>> = {
   techpark: 15.0,
   police_station: 14.0,
   kaveri_theatre: 15.5,
+  indianoil_pump: 14.0,
+  kvb_bank: 12.5,
+  maruti_showroom: 15.0,
 };
 
 export const CUSTOMER_CHARACTER_MODELS: readonly CharacterModelKey[] = [
@@ -142,6 +164,9 @@ const MODEL_PATHS: Record<ModelKey, string> = {
   techpark: '/models/coimbatore/buildings/techpark_building_1m.glb',
   police_station: '/models/coimbatore/buildings/police_building_1m.glb',
   kaveri_theatre: '/models/coimbatore/buildings/kaveri_theatre_building_1m.glb',
+  indianoil_pump: '/models/coimbatore/buildings/indianoil_pump_building_1m.glb',
+  kvb_bank: '/models/coimbatore/buildings/kvb_bank_building_1m.glb',
+  maruti_showroom: '/models/coimbatore/buildings/maruti_showroom_building_1m.glb',
   tea_boiler: '/models/props/tea_boiler.glb',
   lpg_cylinder: '/models/props/lpg_cylinder.glb',
   fridge: '/models/props/fridge.glb',
@@ -176,6 +201,14 @@ const MODEL_PATHS: Record<ModelKey, string> = {
   ice_cream_cart: '/models/vehicles/ice-cream-cart/cara_ic1_01.FBX',
   ambulance: '/models/vehicles/ambulance-tn38.glb',
   police_jeep: '/models/vehicles/police-jeep-tn38.glb',
+  dzire: '/models/vehicles/dzire-tn38.glb',
+  swift: '/models/vehicles/swift-tn38.glb',
+  wagonr: '/models/vehicles/wagonr-tn38.glb',
+  tata_nexon: '/models/vehicles/tata-nexon-tn38.glb',
+  mahindra_bolero: '/models/vehicles/mahindra-bolero-tn38.glb',
+  mahindra_thar: '/models/vehicles/mahindra-thar-tn38.glb',
+  scorpio_classic: '/models/vehicles/scorpio-classic-tn38.glb',
+  innova_crysta: '/models/vehicles/innova-crysta-tn38.glb',
   man_kurta: '/models/characters/man_kurta.glb',
   man_kurta_2: '/models/characters/man_kurta_2.glb',
   man_dhoti: '/models/characters/man_dhoti.glb',
@@ -208,6 +241,14 @@ export const VEHICLE_MODEL_FORWARD_YAW: Record<VehicleModelKey, number> = {
   ice_cream_cart: 0,
   ambulance: 0,
   police_jeep: 0,
+  dzire: 0,
+  swift: 0,
+  wagonr: 0,
+  tata_nexon: 0,
+  mahindra_bolero: 0,
+  mahindra_thar: 0,
+  scorpio_classic: 0,
+  innova_crysta: 0,
 };
 
 export type SeatedVehicleKind = VehicleModelKey;
@@ -444,20 +485,75 @@ export class RealAssetLibrary {
                 r.parent?.remove(r);
               }
             }
+            const siteForecourt = gltf.scene.getObjectByName('Site_Forecourt_Islands_Road');
+            if (siteForecourt && key === 'indianoil_pump') {
+              const toRemove: THREE.Object3D[] = [];
+              const tmpBox = new THREE.Box3();
+              const tmpSize = new THREE.Vector3();
+              for (const child of siteForecourt.children) {
+                if (child.name === 'Approach_Road') {
+                  toRemove.push(child);
+                  continue;
+                }
+                tmpBox.setFromObject(child);
+                if (tmpBox.isEmpty()) continue;
+                tmpBox.getSize(tmpSize);
+                // Strip outer highway approach strips protruding beyond forecourt [-17.5..17.5, -14..14]
+                if (
+                  tmpBox.min.z > 13.8 ||
+                  tmpBox.max.x > 17.8 ||
+                  tmpBox.min.x < -17.8
+                ) {
+                  toRemove.push(child);
+                } else if (tmpSize.y < 0.08 && tmpBox.min.y < 0.02 && tmpSize.x > 10) {
+                  child.position.y += 0.014;
+                }
+              }
+              for (const r of toRemove) {
+                r.parent?.remove(r);
+              }
+            }
             const siteCompound = gltf.scene.getObjectByName('Site_Compound_Exterior');
             if (siteCompound) {
               siteCompound.userData.noMerge = true;
             }
+            const courtyardPaving = gltf.scene.getObjectByName('Courtyard_Paving');
+            if (courtyardPaving) {
+              courtyardPaving.position.y += 0.014;
+            }
             gltf.scene.traverse((obj) => {
-              if (
-                /Door_Pivot_.*(Front|Auditorium|Balcony).*_Door_/i.test(obj.name) ||
+              if (/^Door_Pivot_/i.test(obj.name)) {
+                obj.userData.openRotY = obj.rotation.y;
+                obj.userData.noMerge = true;
+              } else if (
                 /Exterior_Portico/i.test(obj.name) ||
                 obj.name === 'Cinema_Movie_Screen' ||
                 obj.name === 'Top_Flex_Banner_Sheet' ||
                 obj.name === 'Kaveri_Cinemas_Parapet_Nameplate' ||
-                obj.name === 'Steel_Rod_Flex_Banner_Hoarding'
+                obj.name === 'Steel_Rod_Flex_Banner_Hoarding' ||
+                obj.name === 'KVB_Main_Fascia_Sign' ||
+                obj.name === 'Maruti_Arena_Main_Fascia'
               ) {
                 obj.userData.noMerge = true;
+              }
+              if (obj.name === 'Cinema_Movie_Screen') {
+                // Step movie screen cleanly in front of rear wall backing mesh to prevent Z-fighting flicker
+                obj.position.z += 0.04;
+              }
+              if (key === 'kaveri_theatre' && (obj.name === 'n_5' || obj.name === 'n_6')) {
+                // Lift thin 1cm foyer/lobby overlay slabs slightly above KC_Slab_F1 to eliminate floor shimmer
+                obj.position.y += 0.008;
+              }
+              const mesh = obj as THREE.Mesh;
+              if (mesh.isMesh && mesh.material) {
+                const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+                for (const rawMat of mats) {
+                  const m = rawMat as THREE.MeshStandardMaterial;
+                  if (m && m.transparent && m.opacity < 0.95 && !m.map) {
+                    m.depthWrite = false;
+                    m.needsUpdate = true;
+                  }
+                }
               }
             });
             const porticoGroup = gltf.scene.getObjectByName('Exterior_Portico_Posters_Signage');
@@ -517,7 +613,7 @@ export class RealAssetLibrary {
           const batchRes = normalizeGlbMaterialsAndBatch(gltf.scene, {
             batchStatic: !skipOpt,
             maxTexturePixels: this.lowPowerMode && !keepBrandTexture ? 262144 : 0,
-            mergeUntexturedGlass: !skipOpt,
+            mergeUntexturedGlass: !skipOpt && walkableFrontWallZ === undefined,
           });
           this.normalizedGeos.push(...batchRes.createdGeos);
           this.normalizedMats.push(...batchRes.createdMats);
@@ -600,6 +696,14 @@ export class RealAssetLibrary {
       'town_bus',
       'ambulance',
       'police_jeep',
+      'dzire',
+      'swift',
+      'wagonr',
+      'tata_nexon',
+      'mahindra_bolero',
+      'mahindra_thar',
+      'scorpio_classic',
+      'innova_crysta',
       'coimbatore_clock_tower',
       'coimbatore_tea_warehouse',
       'coimbatore_temple_gopuram',
@@ -608,6 +712,9 @@ export class RealAssetLibrary {
       'private_uni',
       'techpark',
       'kaveri_theatre',
+      'indianoil_pump',
+      'kvb_bank',
+      'maruti_showroom',
       'rupees',
       'wooden_shelf',
       'metal_rack',
@@ -743,7 +850,15 @@ export class RealAssetLibrary {
    * while trimming/scaling only the outer `Compound_Perimeter` to fit the city lot cleanly.
    */
   public instantiateWalkableBuildingModel(
-    key: 'govt_college' | 'private_uni' | 'techpark' | 'police_station' | 'kaveri_theatre',
+    key:
+      | 'govt_college'
+      | 'private_uni'
+      | 'techpark'
+      | 'police_station'
+      | 'kaveri_theatre'
+      | 'indianoil_pump'
+      | 'kvb_bank'
+      | 'maruti_showroom',
     opts: {
       compoundScaleX?: number;
       compoundScaleZ?: number;

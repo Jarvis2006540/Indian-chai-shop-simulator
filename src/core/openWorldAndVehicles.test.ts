@@ -3,7 +3,16 @@ import test from 'node:test';
 import { OtherShopsSystem } from './otherShops';
 import { OPEN_WORLD_BOUNDS, getOpenWorldElevationAt } from './playerController';
 import { GameManager } from './Services';
-import { DrivableVehicleSystem, resolveCircleVsVehicleObb, VEHICLE_SPECS } from './vehicles';
+import {
+  DrivableVehicleSystem,
+  resolveCircleVsVehicleObb,
+  VEHICLE_SPECS,
+} from './vehicles';
+import {
+  getEligibleTradeInVehicles,
+  purchaseShowroomCar,
+  SHOWROOM_CAR_CATALOG,
+} from './showroomSystem';
 
 test('Player can enter, drive, steer, and exit ALL vehicles in the game (parked and live traffic)', () => {
   const sys = new DrivableVehicleSystem();
@@ -80,6 +89,14 @@ test('Multi-type vehicles include all 8 structured TN-38 vehicles and remove old
     'bolero_pikup',
     'ashok_leyland_lorry',
     'town_bus',
+    'swift',
+    'wagonr',
+    'dzire',
+    'tata_nexon',
+    'mahindra_bolero',
+    'mahindra_thar',
+    'scorpio_classic',
+    'innova_crysta',
   ] as const;
 
   for (const k of expectedKinds) {
@@ -303,4 +320,44 @@ test('Other shops follow real-time Coimbatore opening/closing schedules and shop
   assert.equal(shops.isShopOpen('shop_rival'), false);
   assert.equal(shops.isShopOpen('shop_tiffin'), false);
   assert.equal(shops.getShopState('shop_rival')!.openProgress, 0);
+});
+
+test('Maruti Suzuki Showroom replaces dummies with drivable cars and supports 50% old-car exchange', () => {
+  const gm = new GameManager();
+  gm.startNewGame();
+  gm.economy.credit(10000, 'Seed Showroom Test Cash', 1, '08:00 AM', 'Other');
+  const sys = new DrivableVehicleSystem();
+
+  assert.equal(SHOWROOM_CAR_CATALOG.length, 8);
+  const displayCars = sys.getAllVehicles().filter((v) => v.isShowroomDisplay);
+  assert.equal(displayCars.length, 8, 'All 8 new cars should replace showroom dummy vehicles');
+
+  // Buy Swift at full price (₹2,800)
+  const cashBeforeFull = gm.economy.getBalance();
+  const fullBuy = purchaseShowroomCar({
+    kind: 'swift',
+    gameManager: gm,
+    vehicleSystem: sys,
+  });
+  assert.equal(fullBuy.ok, true);
+  assert.equal(fullBuy.paidRs, 2800);
+  assert.equal(gm.economy.getBalance(), cashBeforeFull - 2800);
+  assert.ok(fullBuy.newVehicleId && sys.getVehicle(fullBuy.newVehicleId)?.isOwnedPlayerCar);
+
+  // Trade in an eligible old car (or the Swift just purchased) to get Scorpio Classic at 50% off (₹2,600 instead of ₹5,200)
+  const tradeCandidates = getEligibleTradeInVehicles(sys);
+  assert.ok(tradeCandidates.length > 0);
+  const tradeTarget = fullBuy.newVehicleId!;
+  const cashBeforeExchange = gm.economy.getBalance();
+  const exRes = purchaseShowroomCar({
+    kind: 'scorpio_classic',
+    tradeInVehicleId: tradeTarget,
+    gameManager: gm,
+    vehicleSystem: sys,
+  });
+  assert.equal(exRes.ok, true);
+  assert.equal(exRes.paidRs, 2600);
+  assert.equal(gm.economy.getBalance(), cashBeforeExchange - 2600);
+  assert.equal(sys.getVehicle(tradeTarget), null, 'Old traded-in car must be removed from world');
+  assert.ok(exRes.newVehicleId && sys.getVehicle(exRes.newVehicleId)?.kind === 'scorpio_classic');
 });

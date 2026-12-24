@@ -1,7 +1,14 @@
 // Auto-generated exact architectural bounds, floor slabs, stairs, piers, and furniture colliders
 // extracted directly from the 4 1-meter building GLBs in public/models/coimbatore/buildings/.
 
-export type BuildingGlbKey = 'govt_college' | 'private_uni' | 'techpark' | 'police_station';
+export type BuildingGlbKey =
+  | 'govt_college'
+  | 'private_uni'
+  | 'techpark'
+  | 'police_station'
+  | 'indianoil_pump'
+  | 'kvb_bank'
+  | 'maruti_showroom';
 
 export interface GlbBox3 {
   minX: number;
@@ -39,6 +46,8 @@ export interface GlbBuildingSpec {
     wallHeight: number;
   };
   frontDoor: { halfX: number; z: number; height: number };
+  frontDoors?: readonly { minX: number; maxX: number }[];
+  openForecourt?: boolean;
   entranceSteps: {
     minX: number;
     maxX: number;
@@ -2431,6 +2440,137 @@ export const BUILDING_GLB_SPECS: Record<BuildingGlbKey, GlbBuildingSpec> = {
         "minY": 3.91,
         "maxY": 5.47
       }
+    ]
+  },
+  "indianoil_pump": {
+    "key": "indianoil_pump",
+    "floorYs": [0.28],
+    "floorHeight": 3.6,
+    "buildingBounds": { "minX": -10.0, "maxX": 10.0, "minZ": -11.2, "maxZ": -2.8 },
+    "compoundBounds": { "minX": -17.0, "maxX": 17.0, "minZ": -14.0, "maxZ": 14.0, "gateHalfX": 16.5, "frontWallZ": 14.0, "wallHeight": 0 },
+    "openForecourt": true,
+    "frontDoor": { "halfX": 1.0, "z": -2.8, "height": 2.4 },
+    "frontDoors": [
+      { "minX": -6.9, "maxX": -5.5 },
+      { "minX": -1.45, "maxX": 0.65 },
+      { "minX": 4.1, "maxX": 5.1 },
+      { "minX": 6.7, "maxX": 9.5 }
+    ],
+    "entranceSteps": { "minX": -9.8, "maxX": 9.8, "topZ": -2.8, "bottomZ": -2.0, "topY": 0.28, "bottomY": 0 },
+    "stairs": { "westMinX": -999, "westMaxX": -998, "eastMinX": -998, "eastMaxX": -997, "frontZ": -999, "landingFrontZ": -999, "landingBackZ": -999, "dividerMinX": -998.5, "dividerMaxX": -997.5 },
+    "liftPos": { "x": -1.0, "z": -5.0 },
+    "interiorPiers": [
+      { "minX": -3.68, "maxX": -3.52, "minZ": -11.2, "maxZ": -6.3, "minY": 0.28, "maxY": 3.86 },
+      { "minX": -3.68, "maxX": -3.52, "minZ": -5.3, "maxZ": -2.8, "minY": 0.28, "maxY": 3.86 },
+      { "minX": 2.92, "maxX": 3.08, "minZ": -11.2, "maxZ": -2.8, "minY": 0.28, "maxY": 3.86 },
+      { "minX": 6.12, "maxX": 6.28, "minZ": -11.2, "maxZ": -2.8, "minY": 0.28, "maxY": 3.86 },
+      { "minX": -10.0, "maxX": -6.9, "minZ": -2.91, "maxZ": -2.69, "minY": 0.28, "maxY": 3.86 },
+      { "minX": -5.5, "maxX": -1.45, "minZ": -2.91, "maxZ": -2.69, "minY": 0.28, "maxY": 3.86 },
+      { "minX": 0.65, "maxX": 4.1, "minZ": -2.91, "maxZ": -2.69, "minY": 0.28, "maxY": 3.86 },
+      { "minX": 5.1, "maxX": 6.7, "minZ": -2.91, "maxZ": -2.69, "minY": 0.28, "maxY": 3.86 },
+      { "minX": 9.5, "maxX": 10.0, "minZ": -2.91, "maxZ": -2.69, "minY": 0.28, "maxY": 3.86 }
+    ],
+    "furnitureBoxes": [
+      { "minX": -8.26, "maxX": -7.07, "minZ": -6.48, "maxZ": -5.12, "minY": 0.28, "maxY": 1.52 },
+      { "minX": -9.23, "maxX": -8.27, "minZ": -10.53, "maxZ": -9.07, "minY": 0.28, "maxY": 2.26 },
+      { "minX": -6.35, "maxX": -4.25, "minZ": -10.14, "maxZ": -9.26, "minY": 0.28, "maxY": 1.08 },
+      { "minX": 6.24, "maxX": 9.96, "minZ": -8.89, "maxZ": -4.91, "minY": 0.28, "maxY": 3.74 },
+      { "minX": -5.4, "maxX": -3.8, "minZ": 1.1, "maxZ": 8.3, "minY": 0.0, "maxY": 2.4 },
+      { "minX": 3.8, "maxX": 5.4, "minZ": 1.1, "maxZ": 8.3, "minY": 0.0, "maxY": 2.4 },
+      { "minX": -10.35, "maxX": -8.85, "minZ": 11.03, "maxZ": 11.78, "minY": 0.0, "maxY": 4.07 },
+      { "minX": -15.82, "maxX": -12.57, "minZ": 11.47, "maxZ": 12.93, "minY": 0.0, "maxY": 2.45 },
+      { "minX": -8.57, "maxX": -6.63, "minZ": 2.71, "maxZ": 6.69, "minY": 0.0, "maxY": 1.45 },
+      { "minX": 0.43, "maxX": 2.37, "minZ": 2.56, "maxZ": 6.84, "minY": 0.0, "maxY": 1.45 },
+      { "minX": 12.89, "maxX": 14.71, "minZ": 1.97, "maxZ": 5.93, "minY": 0.0, "maxY": 1.95 },
+      { "minX": -14.4, "maxX": -13.2, "minZ": -10.45, "maxZ": -7.95, "minY": 0.0, "maxY": 1.9 }
+    ]
+  },
+  "kvb_bank": {
+    "key": "kvb_bank",
+    "floorYs": [0.42, 4.22],
+    "floorHeight": 3.8,
+    "buildingBounds": { "minX": -10.0, "maxX": 10.0, "minZ": -9.3, "maxZ": 5.7 },
+    "compoundBounds": { "minX": -14.0, "maxX": 14.0, "minZ": -12.5, "maxZ": 12.5, "gateHalfX": 2.5, "frontWallZ": 12.5, "wallHeight": 1.85 },
+    "frontDoor": { "halfX": 1.2, "z": 5.7, "height": 2.5 },
+    "frontDoors": [
+      { "minX": -8.02, "maxX": -6.38 },
+      { "minX": -2.8, "maxX": -0.4 }
+    ],
+    "entranceSteps": { "minX": -8.8, "maxX": 2.6, "topZ": 7.6, "bottomZ": 8.86, "topY": 0.42, "bottomY": 0 },
+    "stairs": { "westMinX": 1.5, "westMaxX": 2.6, "eastMinX": 2.8, "eastMaxX": 3.9, "frontZ": -3.8, "landingFrontZ": -7.65, "landingBackZ": -8.8, "dividerMinX": 2.6, "dividerMaxX": 2.8 },
+    "liftPos": { "x": -0.2, "z": -5.6 },
+    "interiorPiers": [
+      { "minX": -10.0, "maxX": -4.4, "minZ": 1.51, "maxZ": 1.69, "minY": 0.42, "maxY": 4.0 },
+      { "minX": -4.49, "maxX": -4.31, "minZ": 1.6, "maxZ": 3.02, "minY": 0.42, "maxY": 4.0 },
+      { "minX": -4.49, "maxX": -4.31, "minZ": 4.37, "maxZ": 5.7, "minY": 0.42, "maxY": 4.0 },
+      { "minX": 4.7, "maxX": 4.9, "minZ": -9.3, "maxZ": -7.65, "minY": 0.42, "maxY": 4.0 },
+      { "minX": 4.7, "maxX": 4.9, "minZ": -6.35, "maxZ": -2.6, "minY": 0.42, "maxY": 4.0 },
+      { "minX": 4.7, "maxX": 4.9, "minZ": -1.2, "maxZ": 1.4, "minY": 0.42, "maxY": 4.0 },
+      { "minX": 4.7, "maxX": 4.9, "minZ": 2.8, "maxZ": 5.7, "minY": 0.42, "maxY": 4.0 },
+      { "minX": 4.8, "maxX": 10.0, "minZ": -1.69, "maxZ": -1.51, "minY": 0.42, "maxY": 4.0 },
+      { "minX": 4.8, "maxX": 10.0, "minZ": -4.94, "maxZ": -4.66, "minY": 0.42, "maxY": 4.0 },
+      { "minX": -10.0, "maxX": -8.38, "minZ": -4.89, "maxZ": -4.71, "minY": 0.42, "maxY": 4.0 },
+      { "minX": -7.22, "maxX": -5.6, "minZ": -4.89, "maxZ": -4.71, "minY": 0.42, "maxY": 4.0 },
+      { "minX": -5.69, "maxX": -5.51, "minZ": -9.3, "maxZ": -4.8, "minY": 0.42, "maxY": 4.0 },
+      { "minX": -5.6, "maxX": -4.5, "minZ": -5.68, "maxZ": -5.52, "minY": 0.42, "maxY": 4.0 },
+      { "minX": -3.5, "maxX": -1.6, "minZ": -5.68, "maxZ": -5.52, "minY": 0.42, "maxY": 4.0 },
+      { "minX": -1.68, "maxX": -1.52, "minZ": -9.3, "maxZ": -5.6, "minY": 0.42, "maxY": 4.0 },
+      { "minX": 4.51, "maxX": 4.69, "minZ": -9.3, "maxZ": -6.5, "minY": 4.22, "maxY": 7.8 },
+      { "minX": 4.51, "maxX": 4.69, "minZ": -5.3, "maxZ": 0.75, "minY": 4.22, "maxY": 7.8 },
+      { "minX": 4.51, "maxX": 4.69, "minZ": 2.25, "maxZ": 5.7, "minY": 4.22, "maxY": 7.8 },
+      { "minX": 4.6, "maxX": 10.0, "minZ": -1.69, "maxZ": -1.51, "minY": 4.22, "maxY": 7.8 }
+    ],
+    "furnitureBoxes": [
+      { "minX": -8.98, "maxX": -6.82, "minZ": 1.91, "maxZ": 2.66, "minY": 0.42, "maxY": 1.98 },
+      { "minX": -3.61, "maxX": -2.99, "minZ": 0.21, "maxZ": 1.79, "minY": 0.42, "maxY": 1.72 },
+      { "minX": -4.25, "maxX": 1.40, "minZ": -3.54, "maxZ": -1.92, "minY": 0.42, "maxY": 2.76 },
+      { "minX": 5.35, "maxX": 7.45, "minZ": -1.29, "maxZ": -0.41, "minY": 0.42, "maxY": 1.22 },
+      { "minX": -7.02, "maxX": -4.18, "minZ": 0.17, "maxZ": 2.63, "minY": 4.22, "maxY": 5.46 },
+      { "minX": -6.48, "maxX": -5.12, "minZ": -5.96, "maxZ": -4.77, "minY": 4.22, "maxY": 5.46 },
+      { "minX": 5.5, "maxX": 9.1, "minZ": 0.78, "maxZ": 3.22, "minY": 4.22, "maxY": 5.23 }
+    ]
+  },
+  "maruti_showroom": {
+    "key": "maruti_showroom",
+    "floorYs": [0.38, 4.38],
+    "floorHeight": 4.0,
+    "buildingBounds": { "minX": -12.0, "maxX": 12.0, "minZ": -11.6, "maxZ": 8.4 },
+    "compoundBounds": { "minX": -17.0, "maxX": 17.0, "minZ": -15.0, "maxZ": 15.0, "gateHalfX": 3.1, "frontWallZ": 15.0, "wallHeight": 1.85 },
+    "frontDoor": { "halfX": 1.4, "z": 8.4, "height": 2.7 },
+    "entranceSteps": { "minX": -2.7, "maxX": 2.7, "topZ": 10.8, "bottomZ": 11.65, "topY": 0.38, "bottomY": 0 },
+    "stairs": { "westMinX": 7.1, "westMaxX": 8.2, "eastMinX": 8.4, "eastMaxX": 9.5, "frontZ": -2.0, "landingFrontZ": -5.85, "landingBackZ": -7.0, "dividerMinX": 8.2, "dividerMaxX": 8.4 },
+    "liftPos": { "x": 5.2, "z": -5.6 },
+    "interiorPiers": [
+      { "minX": -12.0, "maxX": -10.5, "minZ": -1.09, "maxZ": -0.91, "minY": 0.38, "maxY": 4.16 },
+      { "minX": -6.5, "maxX": -3.15, "minZ": -1.09, "maxZ": -0.91, "minY": 0.38, "maxY": 4.16 },
+      { "minX": -0.85, "maxX": 2.0, "minZ": -1.09, "maxZ": -0.91, "minY": 0.38, "maxY": 4.16 },
+      { "minX": 5.2, "maxX": 7.15, "minZ": -1.09, "maxZ": -0.91, "minY": 0.38, "maxY": 4.16 },
+      { "minX": 9.1, "maxX": 12.0, "minZ": -1.09, "maxZ": -0.91, "minY": 0.38, "maxY": 4.16 },
+      { "minX": 6.71, "maxX": 6.89, "minZ": -11.6, "maxZ": -10.18, "minY": 0.38, "maxY": 4.16 },
+      { "minX": 6.71, "maxX": 6.89, "minZ": -9.02, "maxZ": -7.6, "minY": 0.38, "maxY": 4.16 },
+      { "minX": 6.8, "maxX": 12.0, "minZ": -7.69, "maxZ": -7.51, "minY": 0.38, "maxY": 4.16 },
+      { "minX": -12.0, "maxX": -9.17, "minZ": -4.09, "maxZ": -3.91, "minY": 4.38, "maxY": 8.16 },
+      { "minX": -7.83, "maxX": -2.17, "minZ": -4.09, "maxZ": -3.91, "minY": 4.38, "maxY": 8.16 },
+      { "minX": -0.83, "maxX": 3.33, "minZ": -4.09, "maxZ": -3.91, "minY": 4.38, "maxY": 8.16 },
+      { "minX": 4.68, "maxX": 6.8, "minZ": -4.09, "maxZ": -3.91, "minY": 4.38, "maxY": 8.16 },
+      { "minX": -3.59, "maxX": -3.41, "minZ": -11.6, "maxZ": -4.0, "minY": 4.38, "maxY": 8.16 },
+      { "minX": 2.11, "maxX": 2.29, "minZ": -11.6, "maxZ": -4.0, "minY": 4.38, "maxY": 8.16 },
+      { "minX": -11.45, "maxX": 6.45, "minZ": -0.68, "maxZ": -0.45, "minY": 4.38, "maxY": 5.8 },
+      { "minX": -11.45, "maxX": 6.45, "minZ": 2.65, "maxZ": 2.88, "minY": 4.38, "maxY": 5.8 }
+    ],
+    "furnitureBoxes": [
+      { "minX": -1.86, "maxX": 1.46, "minZ": -0.55, "maxZ": 0.82, "minY": 0.38, "maxY": 1.53 },
+      { "minX": -9.28, "maxX": -7.92, "minZ": -0.01, "maxZ": 1.18, "minY": 0.38, "maxY": 1.62 },
+      { "minX": -6.48, "maxX": -5.12, "minZ": -0.01, "maxZ": 1.18, "minY": 0.38, "maxY": 1.62 },
+      { "minX": 6.75, "maxX": 8.85, "minZ": -0.74, "maxZ": 1.05, "minY": 0.38, "maxY": 1.18 },
+      { "minX": -8.66, "maxX": -4.94, "minZ": -9.19, "maxZ": -5.21, "minY": 0.38, "maxY": 3.84 },
+      { "minX": -3.26, "maxX": 0.46, "minZ": -9.19, "maxZ": -5.21, "minY": 0.38, "maxY": 3.84 },
+      { "minX": 3.72, "maxX": 5.08, "minZ": -3.86, "maxZ": -2.67, "minY": 0.38, "maxY": 1.62 },
+      { "minX": -8.95, "maxX": -6.25, "minZ": 3.45, "maxZ": 7.75, "minY": 4.38, "maxY": 5.74 },
+      { "minX": -1.35, "maxX": 1.35, "minZ": 3.45, "maxZ": 7.75, "minY": 4.38, "maxY": 5.74 },
+      { "minX": 6.25, "maxX": 8.95, "minZ": 3.45, "maxZ": 7.75, "minY": 4.38, "maxY": 5.74 },
+      { "minX": -2.3, "maxX": 1.1, "minZ": -9.02, "maxZ": -6.58, "minY": 4.38, "maxY": 5.39 },
+      { "minX": -6.33, "maxX": -4.17, "minZ": 12.57, "maxZ": 14.73, "minY": 0.0, "maxY": 2.64 }
     ]
   }
 } as const;

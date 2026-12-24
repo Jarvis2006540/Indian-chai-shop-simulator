@@ -589,7 +589,15 @@ export function poseArticulatedDriver(
     vehicleType === 'ashok_leyland_lorry' ||
     vehicleType === 'town_bus' ||
     vehicleType === 'ambulance' ||
-    vehicleType === 'police_jeep';
+    vehicleType === 'police_jeep' ||
+    vehicleType === 'dzire' ||
+    vehicleType === 'swift' ||
+    vehicleType === 'wagonr' ||
+    vehicleType === 'tata_nexon' ||
+    vehicleType === 'mahindra_bolero' ||
+    vehicleType === 'mahindra_thar' ||
+    vehicleType === 'scorpio_classic' ||
+    vehicleType === 'innova_crysta';
   const isThreeWheeler =
     vehicleType === 'auto_rickshaw' ||
     vehicleType === 'cargo_auto' ||

@@ -192,11 +192,11 @@ export function sampleTheatreElevation(x: number, z: number, currentGroundY: num
     return null;
   }
 
-  // Front entrance steps & apron
+  // Front entrance smooth steps & apron
   if (lz > 14.0) {
     if (lx >= -8.3 && lx <= 0.3 && lz <= 15.5) {
       const frac = Math.max(0, Math.min(1, (15.44 - lz) / 1.44));
-      return Math.round(frac * 3) * 0.15;
+      return 0.04 + frac * 0.41;
     }
     return 0.04;
   }
@@ -206,8 +206,8 @@ export function sampleTheatreElevation(x: number, z: number, currentGroundY: num
     return 0.45;
   }
 
-  // Balcony Staircase (lx: 8.45..11.75, lz: 1.65..5.65 rising south->north from F1 0.45m to F2 4.55m)
-  if (lx >= 8.45 && lx <= 11.75 && lz >= 1.65 && lz <= 5.65) {
+  // Balcony Staircase (lx: 8.45..11.75, lz: 1.55..5.75 rising south->north from F1 0.45m to F2 4.55m)
+  if (lx >= 8.45 && lx <= 11.75 && lz >= 1.55 && lz <= 5.75) {
     const frac = Math.max(0, Math.min(1, (5.6 - lz) / (5.6 - 1.7)));
     return 0.45 + frac * 4.1;
   }
@@ -221,10 +221,10 @@ export function sampleTheatreElevation(x: number, z: number, currentGroundY: num
     return 4.55;
   }
 
-  // Floor 1 Orchestra stepped tiers inside auditorium (lz: -8.04..3.68)
-  if (lx >= -11.8 && lx <= 7.3 && lz >= -8.04 && lz <= 3.68 && currentGroundY < 2.35) {
-    const step = Math.min(6, Math.max(0, Math.floor((lz - -8.04) / 1.68)));
-    return 0.55 + step * 0.1;
+  // Floor 1 Orchestra stepped tiers inside auditorium (lz: -9.45..3.68, matching Row A..H)
+  if (lx >= -11.8 && lx <= 7.3 && lz >= -9.45 && lz <= 3.68 && currentGroundY < 2.35) {
+    const step = Math.min(7, Math.max(0, Math.floor((lz - -9.45) / 1.68)));
+    return 0.45 + step * 0.1;
   }
 
   if (Math.abs(lx) <= 12.0 && lz >= -15.2 && lz <= 10.8) {
@@ -326,21 +326,35 @@ export function getTheatreColliders(): AabbCollider[] {
     // Stage & Proscenium (lz: -15.0..-12.3)
     box(-10.1, 5.6, -15.0, -12.3, 0.4, 7.0),
 
-    // Orchestra Seat Banks leaving central aisle (-3.4..-1.1) and side aisles unobstructed
-    box(-8.0, -3.45, -9.2, 3.15, 0.4, 2.4),
-    box(-1.05, 3.5, -9.2, 3.15, 0.4, 2.4),
+    // Orchestra Individual Seat Rows (Rows A-H, 8 left + 8 right banks matching GLB Cinema_Seat_Row_8,
+    // leaving 1.20m walkable legroom between rows and central/side aisles unobstructed!)
+    ...Array.from({ length: 8 }, (_, r) => {
+      const zMin = -9.15 + r * 1.68;
+      const zMax = zMin + 0.48;
+      return [
+        box(-8.0, -3.42, zMin, zMax, 0.4, 2.4),
+        box(-1.08, 3.5, zMin, zMax, 0.4, 2.4),
+      ];
+    }).flat(),
 
     // F2 Balcony Front Guardrail & Stairwell Guardrail + Projection Booth
-    box(-11.8, 7.4, 0.15, 0.42, 4.5, 6.2), // Balcony front glass railing
+    box(-11.8, 7.4, 0.15, 0.42, 4.5, 5.05), // Lowered balcony front glass railing (clear view over glass)
     box(8.2, 8.45, 1.65, 5.8, 4.5, 6.2), // Stairwell drop guard (leaves top landing z=0.2..1.65 open!)
+    box(8.35, 11.85, 5.65, 5.95, 4.5, 6.2), // North stairwell cutout guardrail on Balcony F2
     box(-6.09, 1.69, 6.51, 10.65, 4.5, 8.4), // Projection Room enclosure
     box(-11.85, -9.75, 6.5, 6.7, 4.5, 8.4), // Balcony WestEntry pier
     box(-8.15, -6.0, 6.5, 6.7, 4.5, 8.4),
     box(1.6, 3.7, 6.5, 6.7, 4.5, 8.4), // Balcony EastEntry pier
     box(5.3, 7.4, 6.5, 6.7, 4.5, 8.4),
-    // Balcony Seat Banks (Rows J-L) leaving center aisle (-3.45..-1.05) unobstructed
-    box(-7.5, -3.45, 1.15, 5.05, 4.5, 6.4),
-    box(-1.05, 3.0, 1.15, 5.05, 4.5, 6.4),
+    // Balcony Individual Seat Rows (Rows J-L, 3 left + 3 right banks matching GLB Cinema_Seat_Row_7)
+    ...Array.from({ length: 3 }, (_, br) => {
+      const zMin = 1.2 + br * 1.65;
+      const zMax = zMin + 0.48;
+      return [
+        box(-7.46, -3.44, zMin, zMax, 4.5, 6.4),
+        box(-1.06, 2.96, zMin, zMax, 4.5, 6.4),
+      ];
+    }).flat(),
 
     // Exterior Plaza Props (Outdoor Snack Kiosk & Ticket Queue Railings)
     box(12.2, 15.4, 12.3, 14.9, 0, 2.6),

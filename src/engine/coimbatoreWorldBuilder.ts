@@ -860,6 +860,7 @@ export class CoimbatoreWorldLayer {
     }
 
     // Animated Coimbatore street-shop keepers welcoming nearby players
+    let skGlbCloneBudget = 1;
     for (let i = 0; i < this.shopKeepers.length; i++) {
       const sk = this.shopKeepers[i];
       const dist = Math.hypot(playerX - sk.worldX, playerZ - sk.worldZ);
@@ -867,7 +868,7 @@ export class CoimbatoreWorldLayer {
       sk.root.visible = visible;
       if (!visible) continue;
 
-      if (!sk.coimbatoreChar && dist < 36) {
+      if (!sk.coimbatoreChar && dist < 36 && skGlbCloneBudget > 0) {
         const kovai = tryInstantiateCoimbatoreHuman(sk.coimbatoreUrl, {
           targetHeight: 1.7,
           castShadow: !this.isLowPower,
@@ -875,6 +876,7 @@ export class CoimbatoreWorldLayer {
         if (kovai) {
           sk.coimbatoreChar = kovai;
           sk.root.add(kovai.root);
+          skGlbCloneBudget -= 1;
         }
       }
       const useKovai = sk.coimbatoreChar !== null;

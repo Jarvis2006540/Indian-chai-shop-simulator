@@ -157,12 +157,12 @@ export class OpenWorldCityVisuals {
 
     // Outer countryside green belt surrounding the expanded Kovai Nagar perimeter
     const outerBeltStrips: [number, number, number, number][] = [
-      [-580, 5, 730, 1900],
-      [580, 5, 730, 1900],
-      [-70, -560, 290, 770],
-      [-70, 570, 290, 770],
-      [150, -560, 140, 770],
-      [150, 570, 140, 770],
+      [-608, 5, 686, 1900],
+      [608, 5, 686, 1900],
+      [-70, -585, 290, 730],
+      [-70, 595, 290, 730],
+      [175, -585, 190, 730],
+      [175, 595, 190, 730],
     ];
     for (const [bx, bz, bw, bl] of outerBeltStrips) {
       const patch = new THREE.Mesh(this.tg(new THREE.PlaneGeometry(bw, bl)), suburbGreenMat);
@@ -977,7 +977,14 @@ export class OpenWorldCityVisuals {
     const isHighwayClear = (x: number, z: number): boolean => {
       if (x > 34 && x < 90) return false; // Canal corridor
       if (Math.abs(z - 10) < 12 || Math.abs(z - 54) < 12) return false;
-      if (Math.abs(x + 96) < 12 || Math.abs(x + 46) < 12 || Math.abs(x - 94) < 12 || Math.abs(x - 128) < 12) {
+      if (
+        Math.abs(x + 230) < 12 ||
+        Math.abs(x + 96) < 12 ||
+        Math.abs(x + 46) < 12 ||
+        Math.abs(x - 94) < 12 ||
+        Math.abs(x - 128) < 12 ||
+        Math.abs(x - 230) < 12
+      ) {
         return false;
       }
       return true;

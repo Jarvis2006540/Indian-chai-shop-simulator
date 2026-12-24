@@ -2,6 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BUILDING_GLB_SPECS } from './buildingGlbSpecs';
 import {
+  getIndoorRoleNpcsForCivicBuilding,
+  getIndoorRoleNpcsForHospital,
+  getIndoorRoleNpcsForLandmark,
+  getIndoorRoleNpcsForRto,
+  getIndoorRoleNpcsForTheatre,
+} from './buildingInteriorNpcs';
+import { INDIAN_HOSPITALS, INDIAN_POLICE_STATION } from './civicFacilities';
+import { KAVERI_THEATRE_SPEC } from './theatreSystem';
+import {
   CAMPUS_FLOOR_HEIGHT,
   COLLEGE_DEGREE_COURSES,
   COLLEGE_FLOOR_DIRECTORY,
@@ -121,4 +130,78 @@ test('Multi-floor staircases and height-filtered colliders work from F1 to F4/F5
     const f4 = sampleCityGroundElevation(cEastX, cFrontZ, mid3);
     assert.equal(f4, getCampusFloorY(3, col));
   }
+
+  // KVB Bank, Maruti Showroom & Police Station staircases climb F1 -> F2 cleanly without F1 ceiling teleports
+  const kvb = CAMPUS_AND_OFFICE_LANDMARKS.find((l) => l.id === 'bank_kvb')!;
+  const kvbSpec = BUILDING_GLB_SPECS.kvb_bank;
+  const kvbWestX = kvb.centerX + (kvbSpec.stairs.westMinX + kvbSpec.stairs.westMaxX) * 0.5;
+  const kvbEastX = kvb.centerX + (kvbSpec.stairs.eastMinX + kvbSpec.stairs.eastMaxX) * 0.5;
+  const kvbLandZ = kvb.centerZ + (kvbSpec.stairs.landingBackZ + kvbSpec.stairs.landingFrontZ) * 0.5;
+  const kvbFrontZ = kvb.centerZ + kvbSpec.stairs.frontZ;
+  assert.equal(index.isBlockedCircle(kvbWestX, kvbFrontZ + 0.5, 0.34, kvbSpec.floorYs[0]), false);
+  const kvbMid = sampleCityGroundElevation(kvbWestX, kvbLandZ, kvbSpec.floorYs[0]);
+  assert.ok(Math.abs(kvbMid - (kvbSpec.floorYs[0] + kvbSpec.floorHeight * 0.5)) < 0.05);
+  assert.equal(sampleCityGroundElevation(kvbEastX, kvbFrontZ, kvbMid), kvbSpec.floorYs[1]);
+  // Walking on F1 near East flight bottom must stay on F1, never snap to F2
+  assert.equal(sampleCityGroundElevation(kvbEastX, kvbFrontZ - 0.3, kvbSpec.floorYs[0]), kvbSpec.floorYs[0]);
+
+  const maruti = CAMPUS_AND_OFFICE_LANDMARKS.find((l) => l.id === 'showroom_maruti')!;
+  const msSpec = BUILDING_GLB_SPECS.maruti_showroom;
+  const msWestX = maruti.centerX + (msSpec.stairs.westMinX + msSpec.stairs.westMaxX) * 0.5;
+  const msEastX = maruti.centerX + (msSpec.stairs.eastMinX + msSpec.stairs.eastMaxX) * 0.5;
+  const msLandZ = maruti.centerZ + (msSpec.stairs.landingBackZ + msSpec.stairs.landingFrontZ) * 0.5;
+  const msFrontZ = maruti.centerZ + msSpec.stairs.frontZ;
+  assert.equal(index.isBlockedCircle(msWestX, msFrontZ + 0.5, 0.34, msSpec.floorYs[0]), false);
+  const msMid = sampleCityGroundElevation(msWestX, msLandZ, msSpec.floorYs[0]);
+  assert.ok(Math.abs(msMid - (msSpec.floorYs[0] + msSpec.floorHeight * 0.5)) < 0.05);
+  assert.equal(sampleCityGroundElevation(msEastX, msFrontZ, msMid), msSpec.floorYs[1]);
+});
+
+test('All Colleges, IT Offices, Bank, Showroom, Police Station & Fuel Pump have clear role-based indoor NPCs', () => {
+  const index = new CitySpatialIndex();
+  for (const lm of CAMPUS_AND_OFFICE_LANDMARKS) {
+    const npcs = getIndoorRoleNpcsForLandmark(lm.kind, lm.glbKey);
+    assert.ok(npcs.length >= 4, `${lm.id} must have multiple role NPCs`);
+    const cosY = Math.cos(lm.facingYaw);
+    const sinY = Math.sin(lm.facingYaw);
+    for (const n of npcs) {
+      assert.ok(n.roleLabel.length > 0);
+      if (!lm.glbKey) continue;
+      for (const [lx, lz] of n.x2 !== undefined && n.z2 !== undefined ? [[n.x1, n.z1], [n.x2, n.z2]] : [[n.x1, n.z1]]) {
+        const wx = lm.centerX + lx * cosY + lz * sinY;
+        const wz = lm.centerZ - lx * sinY + lz * cosY;
+        assert.equal(
+          index.isBlockedCircle(wx, wz, 0.3, n.floorY),
+          false,
+          `${lm.id} indoor NPC ${n.roleLabel} overlaps obstacle at (${lx},${lz},y=${n.floorY})`,
+        );
+      }
+    }
+  }
+  const psNpcs = getIndoorRoleNpcsForCivicBuilding('police_station');
+  assert.ok(psNpcs.length >= 3);
+  const cosP = Math.cos(INDIAN_POLICE_STATION.facingYaw);
+  const sinP = Math.sin(INDIAN_POLICE_STATION.facingYaw);
+  for (const n of psNpcs) {
+    for (const [lx, lz] of n.x2 !== undefined && n.z2 !== undefined ? [[n.x1, n.z1], [n.x2, n.z2]] : [[n.x1, n.z1]]) {
+      const wx = INDIAN_POLICE_STATION.centerX + lx * cosP + lz * sinP;
+      const wz = INDIAN_POLICE_STATION.centerZ - lx * sinP + lz * cosP;
+      assert.equal(index.isBlockedCircle(wx, wz, 0.3, n.floorY), false, `Police NPC ${n.roleLabel} blocked`);
+    }
+  }
+  assert.ok(getIndoorRoleNpcsForCivicBuilding('indianoil_pump').length >= 4);
+
+  const thNpcs = getIndoorRoleNpcsForTheatre();
+  assert.ok(thNpcs.length >= 5);
+  const cosT = Math.cos(KAVERI_THEATRE_SPEC.facingYaw);
+  const sinT = Math.sin(KAVERI_THEATRE_SPEC.facingYaw);
+  for (const n of thNpcs) {
+    for (const [lx, lz] of n.x2 !== undefined && n.z2 !== undefined ? [[n.x1, n.z1], [n.x2, n.z2]] : [[n.x1, n.z1]]) {
+      const wx = KAVERI_THEATRE_SPEC.centerX + lx * cosT + lz * sinT;
+      const wz = KAVERI_THEATRE_SPEC.centerZ - lx * sinT + lz * cosT;
+      assert.equal(index.isBlockedCircle(wx, wz, 0.3, n.floorY), false, `Theatre NPC ${n.roleLabel} blocked`);
+    }
+  }
+  assert.ok(INDIAN_HOSPITALS.length >= 1 && getIndoorRoleNpcsForHospital().length >= 2);
+  assert.ok(getIndoorRoleNpcsForRto().length >= 2);
 });

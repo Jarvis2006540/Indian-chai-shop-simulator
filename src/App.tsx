@@ -44,6 +44,8 @@ import { BusTravelModal } from './components/BusTravelModal';
 import { BuildingLiftModal } from './components/BuildingLiftModal';
 import { RtoModal } from './components/RtoModal';
 import { TheatreModal } from './components/TheatreModal';
+import { ShowroomModal } from './components/ShowroomModal';
+import { Win10PcModal, type Win10PcContext } from './components/Win10PcModal';
 import type { EmergencyMissionHudState } from './core/emergencyMissions';
 import type { RtoSnapshot } from './core/rtoLicensing';
 import type { TheatreSnapshot } from './core/theatreSystem';
@@ -327,6 +329,8 @@ export default function App() {
   const [showTheatreModal, setShowTheatreModal] = useState<boolean>(false);
   const [theatreSnapshot, setTheatreSnapshot] = useState<TheatreSnapshot | null>(null);
   const [seatedInTheatreTier, setSeatedInTheatreTier] = useState<string | null>(null);
+  const [showShowroomModal, setShowShowroomModal] = useState<boolean>(false);
+  const [activeWin10Pc, setActiveWin10Pc] = useState<Win10PcContext | null>(null);
   const [radarBlips, setRadarBlips] = useState<RadarBlipSnapshot[]>([]);
   const [emergencyDuty, setEmergencyDuty] = useState<EmergencyMissionHudState | null>(null);
   const [festivalBanner, setFestivalBanner] = useState<{ isFestival: boolean; name: string } | null>(null);
@@ -414,6 +418,8 @@ export default function App() {
       activeLiftInfo !== null ||
       showRtoModal ||
       showTheatreModal ||
+      showShowroomModal ||
+      activeWin10Pc !== null ||
       showTutorialModal ||
       showMainMenuSettings ||
       gameState !== 'Playing';
@@ -429,6 +435,8 @@ export default function App() {
     activeLiftInfo,
     showRtoModal,
     showTheatreModal,
+    showShowroomModal,
+    activeWin10Pc,
     showTutorialModal,
     showMainMenuSettings,
     gameState,
@@ -452,6 +460,8 @@ export default function App() {
     setActiveLiftInfo(null);
     setShowRtoModal(false);
     setShowTheatreModal(false);
+    setShowShowroomModal(false);
+    setActiveWin10Pc(null);
     setSeatedInTheatreTier(null);
     setEmergencyDuty(null);
     setJailStatus(null);
@@ -590,6 +600,14 @@ export default function App() {
       setShowTheatreModal(false);
       return;
     }
+    if (showShowroomModal) {
+      setShowShowroomModal(false);
+      return;
+    }
+    if (activeWin10Pc !== null) {
+      setActiveWin10Pc(null);
+      return;
+    }
     if (activeAtmId !== null) {
       setActiveAtmId(null);
       return;
@@ -664,6 +682,8 @@ export default function App() {
           setActiveLiftInfo(null);
           setShowRtoModal(false);
           setShowTheatreModal(false);
+          setShowShowroomModal(false);
+          setActiveWin10Pc(null);
         }
       }),
       gm.events.subscribe('timeTick', (snap) => setTimeSnap(snap)),
@@ -758,6 +778,8 @@ export default function App() {
           },
           onTheatreStateChange: (snap) => setTheatreSnapshot(snap),
           onTheatreSeatedChange: (tier) => setSeatedInTheatreTier(tier),
+          onOpenShowroomModal: () => setShowShowroomModal(true),
+          onOpenWin10PcModal: (pc) => setActiveWin10Pc(pc),
           onRadarUpdate: (blips) => setRadarBlips(blips),
           onEmergencyDutyChange: (hud) => setEmergencyDuty(hud),
           onFestivalChange: (fest) => setFestivalBanner(fest),
@@ -1268,6 +1290,35 @@ export default function App() {
             setUiVersion((v) => v + 1);
           }}
           onClose={() => setShowTheatreModal(false)}
+        />
+      )}
+
+      {/* Maruti Suzuki Arena Car Showroom Buy & 50% Old-Car Exchange Modal */}
+      {gameState === 'Playing' && showShowroomModal && engineRef.current && (
+        <ShowroomModal
+          open
+          cashBalance={cash}
+          eligibleOldVehicles={engineRef.current.getEligibleShowroomTradeIns()}
+          onBuyCar={(kind, tradeInId) => {
+            const res = engineRef.current?.buyOrExchangeShowroomCar(kind, tradeInId);
+            setCash(gm.economy.getBalance());
+            setUiVersion((v) => v + 1);
+            if (res?.ok) {
+              setShowShowroomModal(false);
+            }
+          }}
+          onClose={() => setShowShowroomModal(false)}
+        />
+      )}
+
+      {/* Small Workable Windows 10 OS Computer Modal (Colleges, IT Labs, Police, Bank, Showroom) */}
+      {gameState === 'Playing' && activeWin10Pc && (
+        <Win10PcModal
+          open
+          pcContext={activeWin10Pc}
+          gameTimeLabel={timeSnap.formattedTime}
+          playerCash={cash}
+          onClose={() => setActiveWin10Pc(null)}
         />
       )}
 

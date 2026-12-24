@@ -8,6 +8,7 @@ import {
   INDIAN_PETROL_BUNK,
   INDIAN_POLICE_STATION,
   POLICE_PARKING_PAD,
+  samplePetrolBunkElevation,
   samplePoliceStationElevation,
 } from './civicFacilities';
 import type { BuildingGlbKey } from './buildingGlbSpecs';
@@ -26,17 +27,17 @@ import { sampleLivingHouseElevation } from './livingHouses';
 import type { AabbCollider, WorldWalkBounds } from './playerController';
 
 export const CITY_WORLD_BOUNDS: WorldWalkBounds = {
-  minX: -210,
-  maxX: 210,
-  minZ: -175,
-  maxZ: 185,
+  minX: -265,
+  maxX: 265,
+  minZ: -220,
+  maxZ: 230,
 };
 
 export const CANAL_BOUNDS = {
   minX: 42,
   maxX: 82,
-  minZ: -175,
-  maxZ: 185,
+  minZ: -220,
+  maxZ: 230,
   waterY: -1.35,
   bedY: -2.8,
 } as const;
@@ -68,25 +69,31 @@ export interface CityRoadSegment {
 }
 
 export const CITY_ROADS: readonly CityRoadSegment[] = [
-  { id: 'perimeter_north_w', axis: 'x', centerCoord: -156, start: -205, end: 36, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'perimeter_north_e', axis: 'x', centerCoord: -156, start: 88, end: 205, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'outer_north_west', axis: 'x', centerCoord: -102, start: -205, end: 36, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'outer_north_east', axis: 'x', centerCoord: -102, start: 88, end: 205, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'north_ring_west', axis: 'x', centerCoord: -38, start: -205, end: 36, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'north_ring_east', axis: 'x', centerCoord: -38, start: 88, end: 205, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'grand_ave', axis: 'x', centerCoord: 10, start: -205, end: 205, width: 8.8, sidewalkWidth: 2.4 },
-  { id: 'south_college_rd', axis: 'x', centerCoord: 54, start: -205, end: 205, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'outer_south_west', axis: 'x', centerCoord: 114, start: -205, end: 36, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'outer_south_east', axis: 'x', centerCoord: 114, start: 88, end: 205, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'perimeter_south_w', axis: 'x', centerCoord: 166, start: -205, end: 36, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'perimeter_south_e', axis: 'x', centerCoord: 166, start: 88, end: 205, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'far_west_ave', axis: 'z', centerCoord: -164, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'west_circle_ave', axis: 'z', centerCoord: -96, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'rs_puram_west_ave', axis: 'z', centerCoord: -46, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'canal_promenade_w', axis: 'z', centerCoord: 31, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'downtown_plaza_ave', axis: 'z', centerCoord: 94, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'transport_east_ave', axis: 'z', centerCoord: 128, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
-  { id: 'far_east_ave', axis: 'z', centerCoord: 174, start: -162, end: 172, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'bypass_north_w', axis: 'x', centerCoord: -198, start: -255, end: 36, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'bypass_north_e', axis: 'x', centerCoord: -198, start: 88, end: 255, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'perimeter_north_w', axis: 'x', centerCoord: -156, start: -255, end: 36, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'perimeter_north_e', axis: 'x', centerCoord: -156, start: 88, end: 255, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'outer_north_west', axis: 'x', centerCoord: -102, start: -255, end: 36, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'outer_north_east', axis: 'x', centerCoord: -102, start: 88, end: 255, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'north_ring_west', axis: 'x', centerCoord: -38, start: -255, end: 36, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'north_ring_east', axis: 'x', centerCoord: -38, start: 88, end: 255, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'grand_ave', axis: 'x', centerCoord: 10, start: -255, end: 255, width: 8.8, sidewalkWidth: 2.4 },
+  { id: 'south_college_rd', axis: 'x', centerCoord: 54, start: -255, end: 255, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'outer_south_west', axis: 'x', centerCoord: 114, start: -255, end: 36, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'outer_south_east', axis: 'x', centerCoord: 114, start: 88, end: 255, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'perimeter_south_w', axis: 'x', centerCoord: 166, start: -255, end: 36, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'perimeter_south_e', axis: 'x', centerCoord: 166, start: 88, end: 255, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'bypass_south_w', axis: 'x', centerCoord: 208, start: -255, end: 36, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'bypass_south_e', axis: 'x', centerCoord: 208, start: 88, end: 255, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'west_highway_ave', axis: 'z', centerCoord: -230, start: -206, end: 216, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'far_west_ave', axis: 'z', centerCoord: -164, start: -206, end: 216, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'west_circle_ave', axis: 'z', centerCoord: -96, start: -206, end: 216, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'rs_puram_west_ave', axis: 'z', centerCoord: -46, start: -206, end: 216, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'canal_promenade_w', axis: 'z', centerCoord: 31, start: -206, end: 216, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'downtown_plaza_ave', axis: 'z', centerCoord: 94, start: -206, end: 216, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'transport_east_ave', axis: 'z', centerCoord: 128, start: -206, end: 216, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'far_east_ave', axis: 'z', centerCoord: 174, start: -206, end: 216, width: 10.0, sidewalkWidth: 2.4 },
+  { id: 'east_highway_ave', axis: 'z', centerCoord: 230, start: -206, end: 216, width: 10.0, sidewalkWidth: 2.4 },
 ];
 
 export interface CityIntersectionNode {
@@ -97,6 +104,7 @@ export interface CityIntersectionNode {
 }
 
 export const CITY_INTERSECTIONS: readonly CityIntersectionNode[] = [
+  { id: 'int_whwy_grand', x: -230, z: 10, hasSignal: true },
   { id: 'int_farwest_grand', x: -164, z: 10, hasSignal: true },
   { id: 'int_west_grand', x: -96, z: 10, hasSignal: true },
   { id: 'int_rspuram_grand', x: -46, z: 10, hasSignal: true },
@@ -104,6 +112,8 @@ export const CITY_INTERSECTIONS: readonly CityIntersectionNode[] = [
   { id: 'int_downtown_grand', x: 94, z: 10, hasSignal: true },
   { id: 'int_east_grand', x: 128, z: 10, hasSignal: false },
   { id: 'int_fareast_grand', x: 174, z: 10, hasSignal: true },
+  { id: 'int_ehwy_grand', x: 230, z: 10, hasSignal: true },
+  { id: 'int_whwy_north', x: -230, z: -38, hasSignal: false },
   { id: 'int_farwest_north', x: -164, z: -38, hasSignal: false },
   { id: 'int_west_north', x: -96, z: -38, hasSignal: false },
   { id: 'int_rspuram_north', x: -46, z: -38, hasSignal: true },
@@ -111,6 +121,8 @@ export const CITY_INTERSECTIONS: readonly CityIntersectionNode[] = [
   { id: 'int_downtown_north', x: 94, z: -38, hasSignal: false },
   { id: 'int_east_north', x: 128, z: -38, hasSignal: false },
   { id: 'int_fareast_north', x: 174, z: -38, hasSignal: false },
+  { id: 'int_ehwy_north', x: 230, z: -38, hasSignal: false },
+  { id: 'int_whwy_south', x: -230, z: 54, hasSignal: false },
   { id: 'int_farwest_south', x: -164, z: 54, hasSignal: false },
   { id: 'int_west_south', x: -96, z: 54, hasSignal: false },
   { id: 'int_rspuram_south', x: -46, z: 54, hasSignal: true },
@@ -118,6 +130,7 @@ export const CITY_INTERSECTIONS: readonly CityIntersectionNode[] = [
   { id: 'int_downtown_south', x: 94, z: 54, hasSignal: true },
   { id: 'int_east_south', x: 128, z: 54, hasSignal: false },
   { id: 'int_fareast_south', x: 174, z: 54, hasSignal: false },
+  { id: 'int_ehwy_south', x: 230, z: 54, hasSignal: false },
   { id: 'int_west_outern', x: -96, z: -102, hasSignal: false },
   { id: 'int_rspuram_outern', x: -46, z: -102, hasSignal: false },
   { id: 'int_downtown_outern', x: 94, z: -102, hasSignal: false },
@@ -215,8 +228,18 @@ export const CITY_BUILDING_BLOCKS: readonly CityBuildingBlockSpec[] = [
   { id: 'blk_com_e5', district: 'premium_commercial', centerX: 151, centerZ: 32, width: 22, depth: 14, floors: 4, floorHeight: 3.6, facingYaw: Math.PI, facadeHex: 0xe4ddd2, trimHex: 0xa8763e, style: 'commercial', hasAwning: true },
   { id: 'blk_com_fe1', district: 'premium_commercial', centerX: 193, centerZ: -129, width: 20, depth: 18, floors: 5, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xd2dce4, trimHex: 0x2f526b, style: 'commercial' },
   { id: 'blk_com_fe2', district: 'premium_commercial', centerX: 193, centerZ: -70, width: 20, depth: 20, floors: 6, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xd9e1e8, trimHex: 0x3b5c74, style: 'commercial' },
-  { id: 'blk_com_fe3', district: 'premium_commercial', centerX: 193, centerZ: -14, width: 20, depth: 18, floors: 5, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xe0d9ce, trimHex: 0xa36e3b, style: 'commercial', hasAwning: true },
+  { id: 'blk_com_fe3', district: 'premium_commercial', centerX: 202, centerZ: -13.5, width: 28, depth: 25, floors: 2, floorHeight: 3.8, facingYaw: 0, facadeHex: 0xe0d9ce, trimHex: 0x0b6b43, style: 'commercial' },
   { id: 'blk_com_fe4', district: 'premium_commercial', centerX: 193, centerZ: 32, width: 20, depth: 16, floors: 4, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xd5dee6, trimHex: 0x2e4e68, style: 'commercial' },
+  { id: 'blk_com_ex1', district: 'premium_commercial', centerX: 248, centerZ: -129, width: 14, depth: 16, floors: 5, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xd2dce4, trimHex: 0x2f526b, style: 'commercial' },
+  { id: 'blk_com_ex2', district: 'premium_commercial', centerX: 248, centerZ: -70, width: 14, depth: 18, floors: 6, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xd9e1e8, trimHex: 0x3b5c74, style: 'commercial' },
+  { id: 'blk_com_ex3', district: 'premium_commercial', centerX: 248, centerZ: -14, width: 14, depth: 16, floors: 5, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xd5dfe6, trimHex: 0x2c4b66, style: 'commercial' },
+  { id: 'blk_com_ex4', district: 'premium_commercial', centerX: 248, centerZ: 32, width: 14, depth: 16, floors: 4, floorHeight: 3.6, facingYaw: -Math.PI / 2, facadeHex: 0xe4ddd2, trimHex: 0xa8763e, style: 'commercial', hasAwning: true },
+  { id: 'blk_n_bypass1', district: 'gandhipuram_central', centerX: -197, centerZ: -177, width: 24, depth: 16, floors: 3, floorHeight: 3.4, facingYaw: 0, facadeHex: 0xdfd1bd, trimHex: 0x627c5e, style: 'residential', hasBalconies: true },
+  { id: 'blk_n_bypass2', district: 'gandhipuram_central', centerX: -130, centerZ: -177, width: 24, depth: 16, floors: 3, floorHeight: 3.4, facingYaw: 0, facadeHex: 0xe3d6c1, trimHex: 0x5a7f63, style: 'residential', hasBalconies: true },
+  { id: 'blk_n_bypass3', district: 'gandhipuram_central', centerX: -71, centerZ: -177, width: 22, depth: 16, floors: 4, floorHeight: 3.3, facingYaw: 0, facadeHex: 0xdacbb8, trimHex: 0x8c563a, style: 'residential', hasBalconies: true },
+  { id: 'blk_n_bypass4', district: 'gandhipuram_central', centerX: -8, centerZ: -177, width: 24, depth: 16, floors: 3, floorHeight: 3.4, facingYaw: 0, facadeHex: 0xe4d7c4, trimHex: 0x3b6c63, style: 'residential', hasBalconies: true },
+  { id: 'blk_n_bypass5', district: 'it_corridor', centerX: 151, centerZ: -177, width: 22, depth: 16, floors: 5, floorHeight: 3.6, facingYaw: 0, facadeHex: 0xd6e0e8, trimHex: 0x2f5370, style: 'commercial' },
+  { id: 'blk_n_bypass6', district: 'it_corridor', centerX: 202, centerZ: -177, width: 22, depth: 16, floors: 5, floorHeight: 3.6, facingYaw: 0, facadeHex: 0xcfd8e2, trimHex: 0x335a72, style: 'commercial' },
 
   // Transport Hub (South-East, x > 100, z > 60)
   { id: 'blk_trn_1', district: 'transport_hub', centerX: 111, centerZ: 74, width: 16, depth: 14, floors: 2, floorHeight: 4.2, facingYaw: Math.PI, facadeHex: 0xd8c6b2, trimHex: 0xc05e3a, style: 'terminus', hasAwning: true },
@@ -240,10 +263,19 @@ export const CITY_BUILDING_BLOCKS: readonly CityBuildingBlockSpec[] = [
   { id: 'blk_ind_w5', district: 'industrial_district', centerX: -130, centerZ: 32, width: 26, depth: 16, floors: 2, floorHeight: 4.2, facingYaw: Math.PI, facadeHex: 0xc0c6cc, trimHex: 0x875232, style: 'industrial' },
   { id: 'blk_ind_fw1', district: 'industrial_district', centerX: -187, centerZ: -129, width: 22, depth: 18, floors: 2, floorHeight: 4.3, facingYaw: Math.PI / 2, facadeHex: 0xc5cbd0, trimHex: 0x51687c, style: 'industrial' },
   { id: 'blk_ind_fw2', district: 'industrial_district', centerX: -187, centerZ: -70, width: 22, depth: 20, floors: 2, floorHeight: 4.4, facingYaw: Math.PI / 2, facadeHex: 0xbfc6cc, trimHex: 0x8a5435, style: 'industrial' },
-  { id: 'blk_ind_fw3', district: 'industrial_district', centerX: -187, centerZ: -14, width: 22, depth: 18, floors: 2, floorHeight: 4.2, facingYaw: Math.PI / 2, facadeHex: 0xc8cdd2, trimHex: 0x4f6478, style: 'industrial' },
-  { id: 'blk_ind_fw4', district: 'industrial_district', centerX: -187, centerZ: 32, width: 22, depth: 16, floors: 2, floorHeight: 4.2, facingYaw: Math.PI / 2, facadeHex: 0xc2c8ce, trimHex: 0x627585, style: 'industrial' },
+  { id: 'blk_ind_fw3', district: 'industrial_district', centerX: -197, centerZ: -13.7, width: 34, depth: 30, floors: 2, floorHeight: 4.0, facingYaw: 0, facadeHex: 0xd8dee4, trimHex: 0x1d4ed8, style: 'commercial' },
   { id: 'blk_ind_fw5', district: 'industrial_district', centerX: -187, centerZ: 84, width: 22, depth: 20, floors: 3, floorHeight: 3.6, facingYaw: Math.PI / 2, facadeHex: 0xd0d6db, trimHex: 0x3e6577, style: 'campus' },
   { id: 'blk_ind_fw6', district: 'industrial_district', centerX: -187, centerZ: 138, width: 22, depth: 18, floors: 3, floorHeight: 3.6, facingYaw: Math.PI / 2, facadeHex: 0xd7ddd8, trimHex: 0x447566, style: 'campus' },
+  { id: 'blk_ind_ex1', district: 'industrial_district', centerX: -248, centerZ: -129, width: 14, depth: 16, floors: 2, floorHeight: 4.2, facingYaw: Math.PI / 2, facadeHex: 0xc5cbd0, trimHex: 0x51687c, style: 'industrial' },
+  { id: 'blk_ind_ex2', district: 'industrial_district', centerX: -248, centerZ: -70, width: 14, depth: 18, floors: 2, floorHeight: 4.2, facingYaw: Math.PI / 2, facadeHex: 0xbfc6cc, trimHex: 0x8a5435, style: 'industrial' },
+  { id: 'blk_ind_ex3', district: 'industrial_district', centerX: -248, centerZ: -14, width: 14, depth: 16, floors: 2, floorHeight: 4.2, facingYaw: Math.PI / 2, facadeHex: 0xc8cdd2, trimHex: 0x4f6478, style: 'industrial' },
+  { id: 'blk_ind_ex4', district: 'industrial_district', centerX: -248, centerZ: 32, width: 14, depth: 16, floors: 2, floorHeight: 4.2, facingYaw: Math.PI / 2, facadeHex: 0xc2c8ce, trimHex: 0x627585, style: 'industrial' },
+  { id: 'blk_s_bypass1', district: 'kuniyamuthur_tech', centerX: -197, centerZ: 187, width: 24, depth: 16, floors: 3, floorHeight: 3.5, facingYaw: Math.PI, facadeHex: 0xd7ddd8, trimHex: 0x447566, style: 'campus' },
+  { id: 'blk_s_bypass2', district: 'kuniyamuthur_tech', centerX: -130, centerZ: 187, width: 24, depth: 16, floors: 3, floorHeight: 3.5, facingYaw: Math.PI, facadeHex: 0xd3dbe0, trimHex: 0x3c6478, style: 'campus', hasBalconies: true },
+  { id: 'blk_s_bypass3', district: 'university_town', centerX: -71, centerZ: 187, width: 22, depth: 16, floors: 4, floorHeight: 3.4, facingYaw: Math.PI, facadeHex: 0xd4dce0, trimHex: 0x3f687a, style: 'campus' },
+  { id: 'blk_s_bypass4', district: 'university_town', centerX: -8, centerZ: 187, width: 24, depth: 16, floors: 3, floorHeight: 3.5, facingYaw: Math.PI, facadeHex: 0xd8dfd5, trimHex: 0x3b7a6b, style: 'campus', hasAwning: true },
+  { id: 'blk_s_bypass5', district: 'transport_hub', centerX: 151, centerZ: 187, width: 22, depth: 16, floors: 2, floorHeight: 4.1, facingYaw: Math.PI, facadeHex: 0xd8cfc2, trimHex: 0x995335, style: 'terminus' },
+  { id: 'blk_s_bypass6', district: 'transport_hub', centerX: 202, centerZ: 187, width: 22, depth: 16, floors: 3, floorHeight: 3.9, facingYaw: Math.PI, facadeHex: 0xd0d6dc, trimHex: 0x476578, style: 'terminus' },
 ];
 
 export interface EnterableCivicVenueSpec {
@@ -314,13 +346,13 @@ export const DISTRICT_KIOSK_SPOTS: readonly DistrictKioskSpot[] = [
   { districtId: 'kuniyamuthur_tech', x: -116, z: 60.2, yaw: Math.PI },
 ];
 
-export type CampusLandmarkKind = 'college' | 'it_office' | 'shopping_mall';
+export type CampusLandmarkKind = 'college' | 'it_office' | 'shopping_mall' | 'bank' | 'showroom';
 
 export interface CampusLandmarkSpec {
   id: string;
   blockId: string;
   kind: CampusLandmarkKind;
-  glbKey?: Exclude<BuildingGlbKey, 'police_station'>;
+  glbKey?: Exclude<BuildingGlbKey, 'police_station' | 'indianoil_pump'>;
   compoundScale?: { x: number; z: number };
   district: DistrictId;
   title: string;
@@ -523,6 +555,44 @@ export const CAMPUS_AND_OFFICE_LANDMARKS: readonly CampusLandmarkSpec[] = [
     primaryHex: 0xe4d4be,
     accentHex: 0x356c5e,
   },
+  {
+    id: 'bank_kvb',
+    blockId: 'blk_com_fe3',
+    kind: 'bank',
+    glbKey: 'kvb_bank',
+    compoundScale: { x: 1.0, z: 1.0 },
+    district: 'it_corridor',
+    title: 'KARUR VYSYA BANK (KVB)',
+    subtitle: 'Kovai Main Branch · 24x7 ATM & Banking',
+    centerX: 202,
+    centerZ: -13.5,
+    width: 28,
+    depth: 25,
+    floors: 2,
+    floorHeight: 3.8,
+    facingYaw: 0,
+    primaryHex: 0xf4f7f5,
+    accentHex: 0x0b6b43,
+  },
+  {
+    id: 'showroom_maruti',
+    blockId: 'blk_ind_fw3',
+    kind: 'showroom',
+    glbKey: 'maruti_showroom',
+    compoundScale: { x: 1.0, z: 1.0 },
+    district: 'industrial_district',
+    title: 'MARUTI SUZUKI ARENA SHOWROOM',
+    subtitle: 'Sales, Service Bay & Genuine Accessories',
+    centerX: -197,
+    centerZ: -13.7,
+    width: 34,
+    depth: 30,
+    floors: 2,
+    floorHeight: 4.0,
+    facingYaw: 0,
+    primaryHex: 0xe8edf2,
+    accentHex: 0x1d4ed8,
+  },
 ];
 
 export const LANDMARK_REPLACED_BLOCK_IDS = new Set<string>([
@@ -666,12 +736,12 @@ export function sampleCityGroundElevation(
     return 0.04;
   }
 
-  // 5b. Kovai Fuels Petrol Bunk Forecourt
-  if (
-    Math.abs(x - INDIAN_PETROL_BUNK.centerX) <= INDIAN_PETROL_BUNK.width * 0.5 &&
-    Math.abs(z - INDIAN_PETROL_BUNK.centerZ) <= INDIAN_PETROL_BUNK.depth * 0.5
-  ) {
-    return 0.04;
+  // 5b. IndianOil Kovai Fuels Petrol Bunk Forecourt & Station Complex
+  {
+    const pumpElev = samplePetrolBunkElevation(x, z, _currentGroundY);
+    if (pumpElev !== null) {
+      return pumpElev;
+    }
   }
 
   // 5c. TN-38 RTO Office Interior Floor (0.08m) & Outdoor Driving Test Pad (0.02m)

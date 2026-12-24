@@ -20,7 +20,15 @@ export type VehicleKind =
   | 'town_bus'
   | 'ice_cream_cart'
   | 'ambulance'
-  | 'police_jeep';
+  | 'police_jeep'
+  | 'dzire'
+  | 'swift'
+  | 'wagonr'
+  | 'tata_nexon'
+  | 'mahindra_bolero'
+  | 'mahindra_thar'
+  | 'scorpio_classic'
+  | 'innova_crysta';
 
 export interface VehicleWheelSpec {
   id: string;
@@ -59,6 +67,14 @@ export const VEHICLE_HALF_EXTENTS: Record<VehicleKind, { hw: number; hl: number 
   town_bus: { hw: 1.28, hl: 4.20 },
   ambulance: { hw: 0.98, hl: 2.71 },
   police_jeep: { hw: 0.88, hl: 1.68 },
+  dzire: { hw: 0.88, hl: 2.00 },
+  swift: { hw: 0.88, hl: 1.92 },
+  wagonr: { hw: 0.83, hl: 1.83 },
+  tata_nexon: { hw: 0.92, hl: 2.00 },
+  mahindra_bolero: { hw: 0.90, hl: 2.02 },
+  mahindra_thar: { hw: 0.93, hl: 1.98 },
+  scorpio_classic: { hw: 0.94, hl: 2.24 },
+  innova_crysta: { hw: 0.93, hl: 2.38 },
 };
 
 /**
@@ -346,6 +362,190 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehiclePhysicsSpec> = {
     chaseDistance: 5.8,
     chaseHeight: 2.8,
   },
+  swift: {
+    kind: 'swift',
+    displayName: 'Maruti Suzuki Swift',
+    category: 'Sporty Hatchback',
+    plateNumber: 'TN 38 DS 2025',
+    maxForwardSpeed: 26.5,
+    maxReverseSpeed: 7.8,
+    accel: 16.8,
+    brakeDecel: 25.0,
+    coastDrag: 1.9,
+    turnRate: 2.45,
+    maxSteerRad: 0.56,
+    wheels: [
+      { id: 'fl', radius: 0.30, steerable: true },
+      { id: 'fr', radius: 0.30, steerable: true },
+      { id: 'rl', radius: 0.30, steerable: false },
+      { id: 'rr', radius: 0.30, steerable: false },
+    ],
+    collisionRadius: 1.38,
+    eyeOffset: { x: 0.36, y: 1.22, z: 0.24 },
+    chaseDistance: 5.4,
+    chaseHeight: 2.35,
+  },
+  wagonr: {
+    kind: 'wagonr',
+    displayName: 'Maruti Suzuki WagonR',
+    category: 'Tallboy City Car',
+    plateNumber: 'TN 38 WG 1108',
+    maxForwardSpeed: 23.0,
+    maxReverseSpeed: 6.8,
+    accel: 14.2,
+    brakeDecel: 23.5,
+    coastDrag: 2.0,
+    turnRate: 2.35,
+    maxSteerRad: 0.56,
+    wheels: [
+      { id: 'fl', radius: 0.29, steerable: true },
+      { id: 'fr', radius: 0.29, steerable: true },
+      { id: 'rl', radius: 0.29, steerable: false },
+      { id: 'rr', radius: 0.29, steerable: false },
+    ],
+    collisionRadius: 1.32,
+    eyeOffset: { x: 0.34, y: 1.32, z: 0.22 },
+    chaseDistance: 5.2,
+    chaseHeight: 2.4,
+  },
+  dzire: {
+    kind: 'dzire',
+    displayName: 'Maruti Suzuki Dzire',
+    category: 'Compact Sedan',
+    plateNumber: 'TN 38 DZ 4501',
+    maxForwardSpeed: 27.5,
+    maxReverseSpeed: 8.0,
+    accel: 16.5,
+    brakeDecel: 25.0,
+    coastDrag: 1.85,
+    turnRate: 2.30,
+    maxSteerRad: 0.54,
+    wheels: [
+      { id: 'fl', radius: 0.30, steerable: true },
+      { id: 'fr', radius: 0.30, steerable: true },
+      { id: 'rl', radius: 0.30, steerable: false },
+      { id: 'rr', radius: 0.30, steerable: false },
+    ],
+    collisionRadius: 1.42,
+    eyeOffset: { x: 0.36, y: 1.22, z: 0.24 },
+    chaseDistance: 5.5,
+    chaseHeight: 2.35,
+  },
+  tata_nexon: {
+    kind: 'tata_nexon',
+    displayName: 'Tata Nexon',
+    category: '5-Star Compact SUV',
+    plateNumber: 'TN 38 NX 9001',
+    maxForwardSpeed: 28.0,
+    maxReverseSpeed: 8.0,
+    accel: 17.0,
+    brakeDecel: 25.5,
+    coastDrag: 1.85,
+    turnRate: 2.25,
+    maxSteerRad: 0.54,
+    wheels: [
+      { id: 'fl', radius: 0.33, steerable: true },
+      { id: 'fr', radius: 0.33, steerable: true },
+      { id: 'rl', radius: 0.33, steerable: false },
+      { id: 'rr', radius: 0.33, steerable: false },
+    ],
+    collisionRadius: 1.45,
+    eyeOffset: { x: 0.36, y: 1.32, z: 0.24 },
+    chaseDistance: 5.7,
+    chaseHeight: 2.5,
+  },
+  mahindra_bolero: {
+    kind: 'mahindra_bolero',
+    displayName: 'Mahindra Bolero',
+    category: 'Rugged Utility MUV',
+    plateNumber: 'TN 38 BL 3030',
+    maxForwardSpeed: 24.0,
+    maxReverseSpeed: 7.0,
+    accel: 14.5,
+    brakeDecel: 22.5,
+    coastDrag: 1.95,
+    turnRate: 2.05,
+    maxSteerRad: 0.50,
+    wheels: [
+      { id: 'fl', radius: 0.34, steerable: true },
+      { id: 'fr', radius: 0.34, steerable: true },
+      { id: 'rl', radius: 0.34, steerable: false },
+      { id: 'rr', radius: 0.34, steerable: false },
+    ],
+    collisionRadius: 1.46,
+    eyeOffset: { x: 0.36, y: 1.44, z: 0.28 },
+    chaseDistance: 5.9,
+    chaseHeight: 2.7,
+  },
+  mahindra_thar: {
+    kind: 'mahindra_thar',
+    displayName: 'Mahindra Thar 4x4',
+    category: 'Off-Road 4x4 SUV',
+    plateNumber: 'TN 38 TH 0004',
+    maxForwardSpeed: 27.0,
+    maxReverseSpeed: 8.2,
+    accel: 17.5,
+    brakeDecel: 24.5,
+    coastDrag: 1.85,
+    turnRate: 2.25,
+    maxSteerRad: 0.55,
+    wheels: [
+      { id: 'fl', radius: 0.39, steerable: true },
+      { id: 'fr', radius: 0.39, steerable: true },
+      { id: 'rl', radius: 0.39, steerable: false },
+      { id: 'rr', radius: 0.39, steerable: false },
+    ],
+    collisionRadius: 1.46,
+    eyeOffset: { x: 0.38, y: 1.46, z: 0.20 },
+    chaseDistance: 5.8,
+    chaseHeight: 2.7,
+  },
+  scorpio_classic: {
+    kind: 'scorpio_classic',
+    displayName: 'Mahindra Scorpio Classic',
+    category: 'Full-Size Power SUV',
+    plateNumber: 'TN 38 SC 0007',
+    maxForwardSpeed: 29.0,
+    maxReverseSpeed: 8.5,
+    accel: 17.8,
+    brakeDecel: 25.0,
+    coastDrag: 1.8,
+    turnRate: 2.15,
+    maxSteerRad: 0.52,
+    wheels: [
+      { id: 'fl', radius: 0.36, steerable: true },
+      { id: 'fr', radius: 0.36, steerable: true },
+      { id: 'rl', radius: 0.36, steerable: false },
+      { id: 'rr', radius: 0.36, steerable: false },
+    ],
+    collisionRadius: 1.58,
+    eyeOffset: { x: 0.38, y: 1.52, z: 0.28 },
+    chaseDistance: 6.4,
+    chaseHeight: 2.85,
+  },
+  innova_crysta: {
+    kind: 'innova_crysta',
+    displayName: 'Toyota Innova Crysta',
+    category: 'Executive Touring MPV',
+    plateNumber: 'TN 38 IN 7777',
+    maxForwardSpeed: 29.5,
+    maxReverseSpeed: 8.5,
+    accel: 17.2,
+    brakeDecel: 25.5,
+    coastDrag: 1.75,
+    turnRate: 2.10,
+    maxSteerRad: 0.52,
+    wheels: [
+      { id: 'fl', radius: 0.34, steerable: true },
+      { id: 'fr', radius: 0.34, steerable: true },
+      { id: 'rl', radius: 0.34, steerable: false },
+      { id: 'rr', radius: 0.34, steerable: false },
+    ],
+    collisionRadius: 1.64,
+    eyeOffset: { x: 0.38, y: 1.44, z: 0.34 },
+    chaseDistance: 6.6,
+    chaseHeight: 2.8,
+  },
 };
 
 const VEHICLE_HANDLING: Record<
@@ -363,6 +563,14 @@ const VEHICLE_HANDLING: Record<
   town_bus: { grip: 7.6, driftGrip: 2.8, rollScale: 0.034, pitchScale: 0.016 },
   ambulance: { grip: 9.8, driftGrip: 2.1, rollScale: 0.044, pitchScale: 0.02 },
   police_jeep: { grip: 10.2, driftGrip: 1.9, rollScale: 0.046, pitchScale: 0.021 },
+  swift: { grip: 11.4, driftGrip: 1.7, rollScale: 0.040, pitchScale: 0.022 },
+  wagonr: { grip: 10.2, driftGrip: 2.0, rollScale: 0.052, pitchScale: 0.023 },
+  dzire: { grip: 11.0, driftGrip: 1.75, rollScale: 0.038, pitchScale: 0.021 },
+  tata_nexon: { grip: 10.8, driftGrip: 1.85, rollScale: 0.042, pitchScale: 0.022 },
+  mahindra_bolero: { grip: 9.4, driftGrip: 2.1, rollScale: 0.048, pitchScale: 0.022 },
+  mahindra_thar: { grip: 10.4, driftGrip: 1.8, rollScale: 0.046, pitchScale: 0.022 },
+  scorpio_classic: { grip: 10.0, driftGrip: 1.85, rollScale: 0.046, pitchScale: 0.022 },
+  innova_crysta: { grip: 10.6, driftGrip: 1.95, rollScale: 0.040, pitchScale: 0.020 },
 };
 
 export interface TrafficPoint {
@@ -435,6 +643,8 @@ export interface DrivableVehicleState {
   trafficCruiseSpeed: number;
   bodyColorHex: number;
   radius: number;
+  isShowroomDisplay?: boolean;
+  isOwnedPlayerCar?: boolean;
   sirenActive?: boolean;
   ambulanceDispatch?: {
     phase: 'to_patient' | 'loading' | 'to_hospital' | 'unloading';
@@ -588,8 +798,8 @@ export class DrivableVehicleSystem {
         id: 'veh_warehouse_lorry',
         label: 'Ashok Leyland Lorry (TN 38)',
         kind: 'ashok_leyland_lorry',
-        x: -106.5,
-        z: 6.05,
+        x: -112.0,
+        z: 2.0,
         yaw: Math.PI / 2,
         colorHex: 0xd17e2a,
       },
@@ -674,15 +884,95 @@ export class DrivableVehicleSystem {
         yaw: Math.PI / 2,
         colorHex: 0x33a1a8,
       },
+      // Maruti Suzuki Car Showroom F1 Display Bay + Front Compound Drivable Showcase (replaces dummy GLB cars)
+      {
+        id: 'veh_showroom_swift',
+        label: 'Showroom Maruti Swift (Test Drive)',
+        kind: 'swift',
+        x: -204.5,
+        z: -9.3,
+        yaw: 0.32,
+        colorHex: 0x1d4ed8,
+      },
+      {
+        id: 'veh_showroom_dzire',
+        label: 'Showroom Maruti Dzire (Test Drive)',
+        kind: 'dzire',
+        x: -197.0,
+        z: -9.5,
+        yaw: 0.0,
+        colorHex: 0xb91c1c,
+      },
+      {
+        id: 'veh_showroom_wagonr',
+        label: 'Showroom Maruti WagonR (Test Drive)',
+        kind: 'wagonr',
+        x: -189.5,
+        z: -9.3,
+        yaw: -0.32,
+        colorHex: 0xdce4ec,
+      },
+      {
+        id: 'veh_showroom_nexon',
+        label: 'Showroom Tata Nexon (Test Drive)',
+        kind: 'tata_nexon',
+        x: -208.2,
+        z: -1.5,
+        yaw: 0.2,
+        colorHex: 0x0f766e,
+      },
+      {
+        id: 'veh_showroom_thar',
+        label: 'Showroom Mahindra Thar 4x4 (Test Drive)',
+        kind: 'mahindra_thar',
+        x: -204.6,
+        z: -1.5,
+        yaw: 0.14,
+        colorHex: 0x7f1d1d,
+      },
+      {
+        id: 'veh_showroom_scorpio',
+        label: 'Showroom Mahindra Scorpio Classic (Test Drive)',
+        kind: 'scorpio_classic',
+        x: -192.4,
+        z: -1.3,
+        yaw: -0.15,
+        colorHex: 0x1e293b,
+      },
+      {
+        id: 'veh_showroom_innova',
+        label: 'Showroom Toyota Innova Crysta (Test Drive)',
+        kind: 'innova_crysta',
+        x: -188.4,
+        z: -1.3,
+        yaw: -0.25,
+        colorHex: 0xd6d3d1,
+      },
+      {
+        id: 'veh_showroom_bolero',
+        label: 'Showroom Mahindra Bolero (Test Drive)',
+        kind: 'mahindra_bolero',
+        x: -184.4,
+        z: -1.5,
+        yaw: -0.35,
+        colorHex: 0xe5e7eb,
+      },
     ];
 
     for (const p of parkedConfigs) {
+      const isDisplay = p.id.startsWith('veh_showroom_');
+      const startY =
+        p.id === 'veh_showroom_swift' ||
+        p.id === 'veh_showroom_dzire' ||
+        p.id === 'veh_showroom_wagonr'
+          ? 0.38
+          : -0.02;
       this.vehicles.set(p.id, {
         id: p.id,
         label: p.label,
         kind: p.kind,
         x: p.x,
-        y: -0.02,
+        y: startY,
         z: p.z,
         yaw: p.yaw,
         speed: 0,
@@ -698,6 +988,7 @@ export class DrivableVehicleSystem {
         hasNpcDriver: false,
         npcDriverModel: 'man_casual',
         isTraffic: false,
+        isShowroomDisplay: isDisplay,
         trafficRouteIdx: 0,
         trafficTargetWaypointIdx: 0,
         trafficLaneZ: p.z,
@@ -895,8 +1186,8 @@ export class DrivableVehicleSystem {
         kind: 'police_jeep',
         routeIdx: 0,
         targetWp: 3,
-        x: 38,
-        z: -40.5,
+        x: 42,
+        z: 56.5,
         speed: 6.4,
         driver: 'man_sunglasses',
         colorHex: 0x162b5c,
@@ -906,9 +1197,9 @@ export class DrivableVehicleSystem {
         label: 'TN-38 Police Patrol 2 (TN 38 P 0102)',
         kind: 'police_jeep',
         routeIdx: 1,
-        targetWp: 3,
+        targetWp: 2,
         x: -18,
-        z: 56.5,
+        z: 51.5,
         speed: 6.2,
         driver: 'man_shaven',
         colorHex: 0x162b5c,
@@ -918,9 +1209,9 @@ export class DrivableVehicleSystem {
         label: 'TN-38 Police Patrol 3 (TN 38 P 0104)',
         kind: 'police_jeep',
         routeIdx: 2,
-        targetWp: 0,
-        x: -72,
-        z: 7.8,
+        targetWp: 1,
+        x: -112,
+        z: -104.5,
         speed: 6.1,
         driver: 'man_casual',
         colorHex: 0x162b5c,
@@ -936,6 +1227,54 @@ export class DrivableVehicleSystem {
         speed: 6.3,
         driver: 'man_sunglasses',
         colorHex: 0x162b5c,
+      },
+      {
+        id: 'traffic_swift_city',
+        label: 'Maruti Swift (TN 38 DS 2025)',
+        kind: 'swift',
+        routeIdx: 0,
+        targetWp: 2,
+        x: 130.5,
+        z: 42,
+        speed: 6.6,
+        driver: 'office_woman',
+        colorHex: 0x1d4ed8,
+      },
+      {
+        id: 'traffic_dzire_city',
+        label: 'Maruti Dzire (TN 38 DZ 4501)',
+        kind: 'dzire',
+        routeIdx: 1,
+        targetWp: 0,
+        x: 48,
+        z: 11.7,
+        speed: 6.5,
+        driver: 'man_sunglasses',
+        colorHex: 0xb91c1c,
+      },
+      {
+        id: 'traffic_nexon_west',
+        label: 'Tata Nexon (TN 38 NX 9001)',
+        kind: 'tata_nexon',
+        routeIdx: 2,
+        targetWp: 3,
+        x: -102,
+        z: 56.5,
+        speed: 6.4,
+        driver: 'woman_hoodie',
+        colorHex: 0x0f766e,
+      },
+      {
+        id: 'traffic_innova_east',
+        label: 'Toyota Innova Crysta (TN 38 IN 7777)',
+        kind: 'innova_crysta',
+        routeIdx: 3,
+        targetWp: 3,
+        x: 134,
+        z: 116.5,
+        speed: 6.8,
+        driver: 'man_casual',
+        colorHex: 0xd6d3d1,
       },
     ];
 
@@ -1016,6 +1355,56 @@ export class DrivableVehicleSystem {
       trafficCruiseSpeed: cruiseSpeed,
       bodyColorHex: 0x2f6b54,
       radius: VEHICLE_SPECS[kind].collisionRadius,
+    };
+    this.vehicles.set(id, v);
+    return v;
+  }
+
+  public removeVehicle(id: string): boolean {
+    if (this.activeVehicleId === id) {
+      this.activeVehicleId = null;
+    }
+    return this.vehicles.delete(id);
+  }
+
+  public spawnOwnedCarAtShowroom(
+    kind: VehicleKind,
+    x: number,
+    z: number,
+    yaw: number,
+    colorHex: number,
+  ): DrivableVehicleState {
+    const id = `owned_${kind}_${Date.now().toString(36)}_${Math.floor(Math.random() * 1000)}`;
+    const spec = VEHICLE_SPECS[kind];
+    const v: DrivableVehicleState = {
+      id,
+      label: `Your ${spec.displayName} (${spec.plateNumber})`,
+      kind,
+      x,
+      y: -0.02,
+      z,
+      yaw,
+      speed: 0,
+      steerInput: 0,
+      leanAngle: 0,
+      wheelSpin: 0,
+      pedalPhase: 0,
+      doorsOpen: false,
+      brakeLightOn: false,
+      fuel: 100,
+      condition: 100,
+      occupiedByPlayer: false,
+      hasNpcDriver: false,
+      npcDriverModel: 'man_casual',
+      isTraffic: false,
+      isOwnedPlayerCar: true,
+      trafficRouteIdx: 0,
+      trafficTargetWaypointIdx: 0,
+      trafficLaneZ: z,
+      trafficDir: 1,
+      trafficCruiseSpeed: 0,
+      bodyColorHex: colorHex,
+      radius: spec.collisionRadius,
     };
     this.vehicles.set(id, v);
     return v;
@@ -1275,7 +1664,7 @@ export class DrivableVehicleSystem {
           const laneTol =
             other.isTraffic || other.occupiedByPlayer
               ? myExt.hw + otherExt.hw + 0.25
-              : myExt.hw + otherExt.hw + 0.08;
+              : myExt.hw + otherExt.hw * 0.55;
           if (lateral < laneTol) {
             desired = 0;
             break;

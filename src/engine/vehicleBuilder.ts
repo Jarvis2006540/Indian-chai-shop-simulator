@@ -61,6 +61,14 @@ const DRIVER_SEAT_SPECS: Record<VehicleKind, DriverSeatSpec> = {
   town_bus: { height: 1.66, x: 0.62, artY: 0.90, realY: 0.56, z: 3.15 },
   ambulance: { height: 1.66, x: 0.36, artY: 0.32, realY: 0.0, z: 1.25 },
   police_jeep: { height: 1.66, x: 0.34, artY: 0.24, realY: -0.06, z: 0.42 },
+  swift: { height: 1.66, x: 0.36, artY: 0.14, realY: -0.18, z: 0.20 },
+  wagonr: { height: 1.66, x: 0.34, artY: 0.20, realY: -0.12, z: 0.18 },
+  dzire: { height: 1.66, x: 0.36, artY: 0.14, realY: -0.18, z: 0.20 },
+  tata_nexon: { height: 1.66, x: 0.36, artY: 0.22, realY: -0.10, z: 0.20 },
+  mahindra_bolero: { height: 1.66, x: 0.36, artY: 0.28, realY: -0.04, z: 0.24 },
+  mahindra_thar: { height: 1.66, x: 0.38, artY: 0.30, realY: -0.02, z: 0.16 },
+  scorpio_classic: { height: 1.66, x: 0.38, artY: 0.34, realY: 0.02, z: 0.24 },
+  innova_crysta: { height: 1.66, x: 0.38, artY: 0.28, realY: -0.04, z: 0.30 },
 };
 
 const VEHICLE_HEIGHT_METERS: Record<VehicleKind, number> = {
@@ -75,6 +83,14 @@ const VEHICLE_HEIGHT_METERS: Record<VehicleKind, number> = {
   town_bus: 3.22,
   ambulance: 2.67,
   police_jeep: 1.85,
+  swift: 1.53,
+  wagonr: 1.68,
+  dzire: 1.52,
+  tata_nexon: 1.62,
+  mahindra_bolero: 1.88,
+  mahindra_thar: 1.84,
+  scorpio_classic: 1.99,
+  innova_crysta: 1.80,
 };
 
 const LAMP_SPECS: Record<
@@ -151,6 +167,54 @@ const LAMP_SPECS: Record<
     tail: [[-0.62, 0.72, -1.66], [0.62, 0.72, -1.66]],
     headSize: [0.22, 0.14, 0.04],
     tailSize: [0.16, 0.14, 0.04],
+  },
+  swift: {
+    head: [[-0.60, 0.68, 1.82], [0.60, 0.68, 1.82]],
+    tail: [[-0.62, 0.78, -1.82], [0.62, 0.78, -1.82]],
+    headSize: [0.24, 0.12, 0.04],
+    tailSize: [0.20, 0.12, 0.04],
+  },
+  wagonr: {
+    head: [[-0.56, 0.72, 1.74], [0.56, 0.72, 1.74]],
+    tail: [[-0.60, 0.76, -1.76], [0.60, 0.76, -1.76]],
+    headSize: [0.22, 0.14, 0.04],
+    tailSize: [0.16, 0.22, 0.04],
+  },
+  dzire: {
+    head: [[-0.60, 0.68, 1.90], [0.60, 0.68, 1.90]],
+    tail: [[-0.62, 0.76, -1.92], [0.62, 0.76, -1.92]],
+    headSize: [0.24, 0.12, 0.04],
+    tailSize: [0.22, 0.12, 0.04],
+  },
+  tata_nexon: {
+    head: [[-0.64, 0.78, 1.90], [0.64, 0.78, 1.90]],
+    tail: [[-0.66, 0.88, -1.90], [0.66, 0.88, -1.90]],
+    headSize: [0.26, 0.12, 0.04],
+    tailSize: [0.24, 0.12, 0.04],
+  },
+  mahindra_bolero: {
+    head: [[-0.62, 0.88, 1.92], [0.62, 0.88, 1.92]],
+    tail: [[-0.66, 0.84, -1.94], [0.66, 0.84, -1.94]],
+    headSize: [0.24, 0.14, 0.04],
+    tailSize: [0.16, 0.22, 0.04],
+  },
+  mahindra_thar: {
+    head: [[-0.58, 0.90, 1.84], [0.58, 0.90, 1.84]],
+    tail: [[-0.68, 0.82, -1.86], [0.68, 0.82, -1.86]],
+    headSize: [0.20, 0.20, 0.04],
+    tailSize: [0.16, 0.20, 0.04],
+  },
+  scorpio_classic: {
+    head: [[-0.64, 0.92, 2.12], [0.64, 0.92, 2.12]],
+    tail: [[-0.68, 0.96, -2.14], [0.68, 0.96, -2.14]],
+    headSize: [0.26, 0.14, 0.04],
+    tailSize: [0.18, 0.28, 0.04],
+  },
+  innova_crysta: {
+    head: [[-0.64, 0.86, 2.26], [0.64, 0.86, 2.26]],
+    tail: [[-0.68, 0.90, -2.28], [0.68, 0.90, -2.28]],
+    headSize: [0.26, 0.13, 0.04],
+    tailSize: [0.26, 0.14, 0.04],
   },
 };
 
@@ -384,6 +448,15 @@ export class DrivableVehicleVisuals {
     this.lastSyncTSec = tSec;
 
     const vehicles = sys.getAllVehicles();
+    const activeIds = new Set(vehicles.map((veh) => veh.id));
+    for (const [uid, staleUnit] of this.units.entries()) {
+      if (!activeIds.has(uid)) {
+        this.group.remove(staleUnit.root);
+        const pIdx = this.interactProxies.indexOf(staleUnit.proxyMesh);
+        if (pIdx >= 0) this.interactProxies.splice(pIdx, 1);
+        this.units.delete(uid);
+      }
+    }
     const sorted = vehicles.slice().sort(
       (a, b) => Math.hypot(a.x - playerX, a.z - playerZ) - Math.hypot(b.x - playerX, b.z - playerZ),
     );

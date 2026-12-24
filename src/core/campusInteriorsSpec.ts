@@ -165,7 +165,7 @@ export interface LandmarkScheduleStatus {
  * IT Offices (9:00 AM - 6:00 PM), and Malls (10:00 AM - 10:00 PM).
  */
 export function getLandmarkScheduleStatus(
-  kind: 'college' | 'it_office' | 'shopping_mall',
+  kind: 'college' | 'it_office' | 'shopping_mall' | 'bank' | 'showroom',
   minuteOfDay: number,
 ): LandmarkScheduleStatus {
   const m = ((Math.floor(minuteOfDay) % 1440) + 1440) % 1440;
@@ -183,6 +183,22 @@ export function getLandmarkScheduleStatus(
       isOpen,
       label: isOpen ? 'Office Active · IN 9 AM – OUT 6 PM' : 'After Hours · Night NOC Duty',
       windowText: 'IN 09:00 AM – OUT 06:00 PM',
+    };
+  }
+  if (kind === 'bank') {
+    const isOpen = m >= 9 * 60 + 30 && m < 16 * 60 + 30;
+    return {
+      isOpen,
+      label: isOpen ? 'Branch Open · 24x7 ATM & Tellers' : 'Branch Closed · 24x7 ATM Open',
+      windowText: '09:30 AM – 04:30 PM (24x7 ATM)',
+    };
+  }
+  if (kind === 'showroom') {
+    const isOpen = m >= 9 * 60 + 30 && m < 20 * 60 + 30;
+    return {
+      isOpen,
+      label: isOpen ? 'Showroom & Service Bay Open' : 'Showroom Closed',
+      windowText: '09:30 AM – 08:30 PM',
     };
   }
   const isOpen = m >= 10 * 60 && m < 22 * 60;
@@ -207,10 +223,12 @@ export const STAIR_MIN_Z = -1.9;
 export const STAIR_MAX_Z = 1.9;
 export const LIFT_LOCAL_POS = { x: -1.15, z: -1.0 };
 
+export type LandmarkKindLike = 'college' | 'it_office' | 'shopping_mall' | 'bank' | 'showroom';
+
 export interface LandmarkFootprintLike {
   id: string;
-  kind: 'college' | 'it_office' | 'shopping_mall';
-  glbKey?: Exclude<BuildingGlbKey, 'police_station'>;
+  kind: LandmarkKindLike;
+  glbKey?: Exclude<BuildingGlbKey, 'police_station' | 'indianoil_pump'>;
   compoundScale?: { x: number; z: number };
   centerX: number;
   centerZ: number;
@@ -271,7 +289,17 @@ export function sampleGlbBuildingElevation(
     return Math.round(t * steps.topY * 100) / 100;
   }
 
-  // 2. Front portico platform & entrance steps descending from F1 slab height to courtyard (0.0m)
+  // 1b. IndianOil Fuel Pump Island curbs
+  if (
+    spec.key === 'indianoil_pump' &&
+    ((lx >= -5.65 && lx <= -3.55) || (lx >= 3.55 && lx <= 5.65)) &&
+    lz >= 1.08 &&
+    lz <= 8.32
+  ) {
+    return 0.16;
+  }
+
+  // 2. Front portico platform & smooth entrance ramp descending from F1 slab height to courtyard (0.0m)
   if (
     lx >= steps.minX &&
     lx <= steps.maxX &&
@@ -283,7 +311,7 @@ export function sampleGlbBuildingElevation(
     }
     const span = Math.max(0.1, steps.bottomZ - steps.topZ);
     const t = Math.max(0, Math.min(1, (steps.bottomZ - lz) / span));
-    return Math.round(t * steps.topY * 100) / 100;
+    return steps.bottomY + t * (steps.topY - steps.bottomY);
   }
 
   // 3. Inside main building footprint
@@ -295,44 +323,63 @@ export function sampleGlbBuildingElevation(
 
     if (
       lz >= st.landingBackZ - 0.08 &&
-      lz <= st.frontZ + 0.08 &&
+      lz <= st.frontZ + 0.16 &&
       lx >= st.westMinX - 0.08 &&
       lx <= st.eastMaxX + 0.08 &&
       maxFloors >= 2
     ) {
+      const dividerMid = (st.dividerMinX + st.dividerMaxX) * 0.5;
+      const spanZ = Math.max(0.1, st.frontZ - st.landingFrontZ);
+
       // Mid-landing (between landingBackZ and landingFrontZ)
       if (lz <= st.landingFrontZ) {
-        const band = Math.max(
-          0,
-          Math.min(maxFloors - 2, Math.floor((currentGroundY - floorYs[0] + 0.1) / floorH)),
-        );
-        return Math.round((floorYs[band] + floorH * 0.5) * 100) / 100;
+        const band =
+          lx <= dividerMid
+            ? Math.max(0, Math.min(maxFloors - 2, Math.floor((currentGroundY - floorYs[0] + 0.12) / floorH)))
+            : Math.max(0, Math.min(maxFloors - 2, Math.floor((currentGroundY - floorYs[0] - 0.05) / floorH)));
+        const landingY = Math.round((floorYs[band] + floorH * 0.5) * 1000) / 1000;
+        if (Math.abs(landingY - currentGroundY) <= floorH * 0.55 + 0.45) {
+          return landingY;
+        }
       }
 
-      const spanZ = Math.max(0.1, st.frontZ - st.landingFrontZ);
-      // West flight: ascends from floorYs[f] (at frontZ) to mid-landing (at landingFrontZ)
-      if (lx <= st.dividerMinX) {
+      // West flight: ascends smoothly from floorYs[band] (at frontZ) to mid-landing (at landingFrontZ)
+      if (lx <= dividerMid) {
         const band = Math.max(
           0,
-          Math.min(maxFloors - 2, Math.floor((currentGroundY - floorYs[0] + 0.25) / floorH)),
+          Math.min(maxFloors - 2, Math.floor((currentGroundY - floorYs[0] + 0.45) / floorH)),
         );
         const t = Math.max(0, Math.min(1, (st.frontZ - lz) / spanZ));
-        const stepped = Math.round(t * 18) / 18;
-        return Math.round((floorYs[band] + stepped * floorH * 0.5) * 100) / 100;
-      }
-      // East flight: ascends from mid-landing (at landingFrontZ) to floorYs[f+1] (at frontZ)
-      if (lx >= st.dividerMaxX) {
+        const rampY = Math.round((floorYs[band] + t * floorH * 0.5) * 1000) / 1000;
+        if (Math.abs(rampY - currentGroundY) <= floorH * 0.62) {
+          return rampY;
+        }
+      } else {
+        // East flight: ascends smoothly from mid-landing (at landingFrontZ) to floorYs[band+1] (at frontZ)
         const band = Math.max(
           0,
-          Math.min(maxFloors - 2, Math.floor((currentGroundY - floorYs[0] - 0.25) / floorH)),
+          Math.min(maxFloors - 2, Math.floor((currentGroundY - floorYs[0] - 0.15) / floorH)),
         );
         const t = Math.max(0, Math.min(1, (lz - st.landingFrontZ) / spanZ));
-        const stepped = Math.round(t * 18) / 18;
-        return Math.round((floorYs[band] + (0.5 + stepped * 0.5) * floorH) * 100) / 100;
+        const rampY = Math.round((floorYs[band] + (0.5 + t * 0.5) * floorH) * 1000) / 1000;
+        if (Math.abs(rampY - currentGroundY) <= floorH * 0.62) {
+          return rampY;
+        }
       }
     }
 
     // Nearest active floor slab matching player's vertical level
+    if (
+      spec.key === 'maruti_showroom' &&
+      currentGroundY >= floorYs[1] - 0.5 &&
+      lx > -11.35 &&
+      lx < 6.35 &&
+      lz > -0.55 &&
+      lz < 2.75
+    ) {
+      // Open double-height showroom atrium cutout above Floor 1 display hall
+      return floorYs[0];
+    }
     let bestIdx = 0;
     let bestDiff = Infinity;
     for (let i = 0; i < maxFloors; i++) {
@@ -345,11 +392,11 @@ export function sampleGlbBuildingElevation(
     return floorYs[bestIdx];
   }
 
-  // 4. Exterior courtyard paving inside compound perimeter
+  // 4. Exterior courtyard paving / open forecourt apron inside lot bounds
   const cHx = spec.compoundBounds.maxX * compoundScaleX;
   const cHz = spec.compoundBounds.maxZ * compoundScaleZ;
   if (Math.abs(lx) <= cHx && Math.abs(lz) <= cHz) {
-    return 0.0;
+    return spec.openForecourt ? 0.04 : 0.0;
   }
 
   return null;
@@ -396,30 +443,68 @@ export function buildGlbBuildingColliders(
   const totalH = spec.floorYs[spec.floorYs.length - 1] + spec.floorHeight + 1.0;
   const f1Top = spec.floorYs.length > 1 ? spec.floorYs[1] - 0.1 : totalH;
   const cols: AabbCollider[] = [
-    // Continuous exterior shell (back, left, right, front leaving F1 doorway open)
+    // Continuous exterior shell (back, left, right, front leaving F1 doorway(s) open)
     toWorldBox(b.minX, b.maxX, b.minZ, b.minZ + wallT, 0, totalH),
     toWorldBox(b.minX, b.minX + wallT, b.minZ, b.maxZ, 0, totalH),
     toWorldBox(b.maxX - wallT, b.maxX, b.minZ, b.maxZ, 0, totalH),
-    toWorldBox(b.minX, -spec.frontDoor.halfX, b.maxZ - wallT, b.maxZ, 0, f1Top),
-    toWorldBox(spec.frontDoor.halfX, b.maxX, b.maxZ - wallT, b.maxZ, 0, f1Top),
-    toWorldBox(b.minX, b.maxX, b.maxZ - wallT, b.maxZ, f1Top, totalH),
   ];
 
-  // Stairwell center divider & upper-floor opening guardrails
-  const st = spec.stairs;
-  for (let f = 0; f < spec.floorYs.length; f++) {
-    const fy = spec.floorYs[f];
-    if (f < spec.floorYs.length - 1) {
-      cols.push(
-        toWorldBox(st.dividerMinX, st.dividerMaxX, st.landingFrontZ, st.frontZ, fy + 0.1, fy + spec.floorHeight - 0.3),
-      );
+  // Front wall piers leaving 1 or multiple front doorways open on Floor 1
+  if (spec.frontDoors && spec.frontDoors.length > 0) {
+    const doors = [...spec.frontDoors].sort((a, bDoor) => a.minX - bDoor.minX);
+    let cursor = b.minX;
+    for (const d of doors) {
+      if (d.minX - cursor > 0.08) {
+        cols.push(toWorldBox(cursor, d.minX, b.maxZ - wallT, b.maxZ, 0, f1Top));
+      }
+      cursor = Math.max(cursor, d.maxX);
     }
-    if (f > 0) {
-      cols.push(
-        toWorldBox(st.westMinX - 0.18, st.westMinX, st.landingBackZ, st.frontZ, fy, fy + 1.4),
-        toWorldBox(st.eastMaxX, st.eastMaxX + 0.18, st.landingBackZ, st.frontZ, fy, fy + 1.4),
-        toWorldBox(st.westMinX - 0.18, st.eastMaxX + 0.18, st.landingBackZ - 0.18, st.landingBackZ, fy, fy + 1.4),
-      );
+    if (b.maxX - cursor > 0.08) {
+      cols.push(toWorldBox(cursor, b.maxX, b.maxZ - wallT, b.maxZ, 0, f1Top));
+    }
+  } else {
+    cols.push(
+      toWorldBox(b.minX, -spec.frontDoor.halfX, b.maxZ - wallT, b.maxZ, 0, f1Top),
+      toWorldBox(spec.frontDoor.halfX, b.maxX, b.maxZ - wallT, b.maxZ, 0, f1Top),
+    );
+  }
+  cols.push(toWorldBox(b.minX, b.maxX, b.maxZ - wallT, b.maxZ, f1Top, totalH));
+
+  // Stairwell center divider, under-stair soffit blockers & upper-floor opening guardrails
+  const st = spec.stairs;
+  if (spec.floorYs.length >= 2 && st.westMinX > -900) {
+    const laneW = Math.min(st.westMaxX - st.westMinX, st.eastMaxX - st.eastMinX);
+    const railInset = laneW < 1.35 ? 0.06 : 0;
+    for (let f = 0; f < spec.floorYs.length; f++) {
+      const fy = spec.floorYs[f];
+      if (f < spec.floorYs.length - 1) {
+        cols.push(
+          toWorldBox(
+            st.dividerMinX + railInset,
+            st.dividerMaxX - railInset,
+            st.landingFrontZ,
+            st.frontZ - 0.14,
+            fy + 0.1,
+            fy + spec.floorHeight - 0.3,
+          ),
+          // Prevent walking into low under-stair soffit cavity from floor f
+          toWorldBox(st.westMinX, st.eastMaxX, st.landingBackZ, st.landingFrontZ + 1.15, fy, fy + 1.35),
+          toWorldBox(st.eastMinX + railInset, st.eastMaxX, st.landingFrontZ + 0.9, st.frontZ - 0.45, fy, fy + 1.35),
+        );
+      }
+      if (f > 0) {
+        cols.push(
+          toWorldBox(st.westMinX - 0.18 - railInset, st.westMinX - railInset, st.landingBackZ, st.frontZ, fy, fy + 1.4),
+          toWorldBox(st.eastMaxX + railInset, st.eastMaxX + 0.18 + railInset, st.landingBackZ, st.frontZ, fy, fy + 1.4),
+          toWorldBox(st.westMinX - 0.18, st.eastMaxX + 0.18, st.landingBackZ - 0.18, st.landingBackZ, fy, fy + 1.4),
+        );
+      }
+      if (f === spec.floorYs.length - 1) {
+        // Guardrail on top floor preventing falling down the open West stairwell drop
+        cols.push(
+          toWorldBox(st.westMinX, st.dividerMaxX, st.frontZ - 0.16, st.frontZ + 0.04, fy, fy + 1.4),
+        );
+      }
     }
   }
 
@@ -433,18 +518,20 @@ export function buildGlbBuildingColliders(
     cols.push(toWorldBox(fb.minX, fb.maxX, fb.minZ, fb.maxZ, fb.minY, fb.maxY));
   }
 
-  // Trimmed compound perimeter walls (front entrance gate remains open)
-  const cHx = spec.compoundBounds.maxX * compoundScaleX;
-  const cHz = spec.compoundBounds.maxZ * compoundScaleZ;
-  const gHx = spec.compoundBounds.gateHalfX * compoundScaleX;
-  const wh = spec.compoundBounds.wallHeight;
-  cols.push(
-    toWorldBox(-cHx, cHx, -cHz, -cHz + 0.32, 0, wh),
-    toWorldBox(-cHx, -cHx + 0.32, -cHz, cHz, 0, wh),
-    toWorldBox(cHx - 0.32, cHx, -cHz, cHz, 0, wh),
-    toWorldBox(-cHx, -gHx, cHz - 0.32, cHz, 0, wh),
-    toWorldBox(gHx, cHx, cHz - 0.32, cHz, 0, wh),
-  );
+  // Trimmed compound perimeter walls (skipped on open drive-in forecourts like IndianOil Pump)
+  if (!spec.openForecourt) {
+    const cHx = spec.compoundBounds.maxX * compoundScaleX;
+    const cHz = spec.compoundBounds.maxZ * compoundScaleZ;
+    const gHx = spec.compoundBounds.gateHalfX * compoundScaleX;
+    const wh = spec.compoundBounds.wallHeight;
+    cols.push(
+      toWorldBox(-cHx, cHx, -cHz, -cHz + 0.32, 0, wh),
+      toWorldBox(-cHx, -cHx + 0.32, -cHz, cHz, 0, wh),
+      toWorldBox(cHx - 0.32, cHx, -cHz, cHz, 0, wh),
+      toWorldBox(-cHx, -gHx, cHz - 0.32, cHz, 0, wh),
+      toWorldBox(gHx, cHx, cHz - 0.32, cHz, 0, wh),
+    );
+  }
 
   return cols;
 }

@@ -157,11 +157,19 @@ export const Minimap: React.FC<MinimapProps> = ({
       ctx.fillRect(p.cx - (h.isPlayerHome ? 2.6 : 1.5), p.cy - (h.isPlayerHome ? 2.6 : 1.5), h.isPlayerHome ? 5.2 : 3, h.isPlayerHome ? 5.2 : 3);
     }
 
-    // 5. Major Colleges, IT Offices & Shopping Malls
+    // 5. Major Colleges, IT Offices, Bank, Showroom & Shopping Malls
     for (const lm of CAMPUS_AND_OFFICE_LANDMARKS) {
       const p = toCanvas(lm.centerX, lm.centerZ);
       ctx.fillStyle =
-        lm.kind === 'college' ? '#4cd4a9' : lm.kind === 'it_office' ? '#5cb8ff' : '#f29e74';
+        lm.kind === 'college'
+          ? '#4cd4a9'
+          : lm.kind === 'it_office'
+            ? '#5cb8ff'
+            : lm.kind === 'bank'
+              ? '#34d399'
+              : lm.kind === 'showroom'
+                ? '#38bdf8'
+                : '#f29e74';
       const rw = Math.max(4, lm.width * sx);
       const rd = Math.max(4, lm.depth * sz);
       ctx.fillRect(p.cx - rw * 0.5, p.cy - rd * 0.5, rw, rd);
@@ -189,7 +197,11 @@ export const Minimap: React.FC<MinimapProps> = ({
                           ? 'Cross-Cut'
                           : lm.id === 'mall_brookefields'
                             ? 'Brookefields'
-                            : 'Campus';
+                            : lm.id === 'bank_kvb'
+                              ? 'KVB Bank'
+                              : lm.id === 'showroom_maruti'
+                                ? 'Maruti Arena'
+                                : 'Campus';
         ctx.fillText(short, p.cx, p.cy - rd * 0.5 - 2);
       }
     }

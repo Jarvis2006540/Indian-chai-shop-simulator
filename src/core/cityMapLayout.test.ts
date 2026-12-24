@@ -201,4 +201,12 @@ test('College and IT Office landmarks allow walking through front doorways into 
   assert.equal(index.isBlockedCircle(151, -4, 0.34, 0.24), false, 'TCS front doorway must be passable');
   assert.equal(index.isBlockedCircle(151, -7.2, 0.34, 0.24), false, 'TCS interior lobby must be passable');
   assert.equal(sampleCityGroundElevation(151, -7.2, 0.24), 0.24);
+
+  // Extended highway buildings: KVB Bank (202, -13.5), Maruti Arena (-197, -13.7), IndianOil Station (-197, 31.7)
+  assert.equal(index.isBlockedCircle(200.4, -7.8, 0.34, 0.42), false, 'KVB main entrance door must be passable');
+  assert.equal(sampleCityGroundElevation(200.4, -10.5, 0.42), 0.42);
+  assert.equal(index.isBlockedCircle(-197, -5.3, 0.34, 0.38), false, 'Maruti Showroom entrance door must be passable');
+  assert.equal(sampleCityGroundElevation(-197, -7.5, 0.38), 0.38);
+  assert.equal(index.isBlockedCircle(-197, 34.5, 0.34, 0.28), false, 'IndianOil Mart doorway must be passable');
+  assert.equal(sampleCityGroundElevation(-197, 37.5, 0.28), 0.28);
 });

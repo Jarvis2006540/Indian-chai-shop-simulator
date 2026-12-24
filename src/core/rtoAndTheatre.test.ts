@@ -30,6 +30,7 @@ import {
   TheatreBookingSystem,
   getScheduledMovieSlot,
   getSeatWatchView,
+  getTheatreSeatWorldPos,
 } from './theatreSystem';
 
 test('TN-38 RTO Office placement is road-clear and enforces Indian LLR -> Practical Track -> Smart Card DL progression', () => {
@@ -171,6 +172,22 @@ test('Kaveri Cinemas 2-level auditorium, real banners/videos, central aisle, bal
     const view = getSeatWatchView(tier);
     assert.equal(index.isBlockedCircle(view.standX, view.standZ, 0.34, view.standGroundY), false);
     assert.ok(view.seatEyeY > view.standGroundY + 0.8);
+  }
+
+  // Every theatre seat must have solid collision (no ghost seats) while central aisle stays walkable
+  for (const seat of THEATRE_SEAT_LAYOUT) {
+    const worldSeat = getTheatreSeatWorldPos(seat);
+    assert.equal(
+      index.isBlockedCircle(worldSeat.x, worldSeat.z, 0.16, worldSeat.y + 0.35),
+      true,
+      `Seat ${seat.rowLetter}#${seat.index} (${seat.tier}) should block walking through`,
+    );
+    const aisleSeat = getTheatreSeatWorldPos({ ...seat, lx: KAVERI_AISLE_LX });
+    assert.equal(
+      index.isBlockedCircle(aisleSeat.x, aisleSeat.z, 0.28, seat.ly),
+      false,
+      `Central aisle beside ${seat.rowLetter} should stay walkable`,
+    );
   }
   // Auto showtime rotation changes movie across Morning (10:30), Evening (3:00), and Night (9:45)
   booking.syncScheduledShow(10 * 60 + 30);

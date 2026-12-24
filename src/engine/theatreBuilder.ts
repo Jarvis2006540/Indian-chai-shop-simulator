@@ -11,6 +11,13 @@ import {
   type CinemaPlaybackState,
   type TheatreSnapshot,
 } from '../core/theatreSystem';
+import { getIndoorRoleNpcsForTheatre } from '../core/buildingInteriorNpcs';
+import {
+  RoleBadgeCache,
+  spawnIndoorRoleNpcCluster,
+  updateIndoorRoleNpcActors,
+  type IndoorRoleNpcActor,
+} from './indoorNpcVisuals';
 import {
   animateArticulatedHuman,
   createArticulatedHuman,
@@ -63,11 +70,14 @@ export class KaveriTheatreVisuals {
   private cinemaDimmedLights = true;
 
   // Audience silhouettes + booked seat highlight + queue NPCs
+  private seatAudienceBodyInst!: THREE.InstancedMesh;
   private seatAudienceInst!: THREE.InstancedMesh;
   private assignedSeatGroup!: THREE.Group;
   private assignedSeatRing!: THREE.Mesh;
   private assignedSeatBeacon!: THREE.Mesh;
   private readonly queueNpcs: { rig: ArticulatedHumanInstance; x: number; z: number; seed: number }[] = [];
+  private readonly theatreWorkers: IndoorRoleNpcActor[] = [];
+  private readonly roleBadges = new RoleBadgeCache();
 
   // Screen & Video/Demo playback state
   private cinemaScreenMesh: THREE.Mesh | null = null;
@@ -123,7 +133,14 @@ export class KaveriTheatreVisuals {
     this.demoTex.colorSpace = THREE.SRGBColorSpace;
     this.disposableTexs.push(this.demoTex);
     this.demoScreenMat = this.tm(
-      new THREE.MeshBasicMaterial({ map: this.demoTex, toneMapped: false }),
+      new THREE.MeshBasicMaterial({
+        map: this.demoTex,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
     );
 
     this.videoEl = document.createElement('video');
@@ -141,7 +158,14 @@ export class KaveriTheatreVisuals {
     this.videoTex.magFilter = THREE.LinearFilter;
     this.disposableTexs.push(this.videoTex);
     this.videoScreenMat = this.tm(
-      new THREE.MeshBasicMaterial({ map: this.videoTex, toneMapped: false }),
+      new THREE.MeshBasicMaterial({
+        map: this.videoTex,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
     );
 
     // === 2. MULTI-ZONE LIGHTING (Stage Spots, Screen Glow, Orchestra Wash, Balcony & Foyer) ===
@@ -160,9 +184,13 @@ export class KaveriTheatreVisuals {
 
     const balcLight = new THREE.PointLight(0xffcb77, isLowPower ? 0.7 : 1.3, 18, 1.5);
     balcLight.position.set(-1.5, 7.6, 5.2);
-    this.balconyLights.push(balcLight);
+    const foyerLight = new THREE.PointLight(0xffe4b8, isLowPower ? 0.9 : 1.5, 16, 1.5);
+    foyerLight.position.set(0.0, 3.6, 8.2);
+    const stairLight = new THREE.PointLight(0xffe4b8, isLowPower ? 0.8 : 1.4, 14, 1.5);
+    stairLight.position.set(9.6, 5.2, 3.2);
+    this.balconyLights.push(balcLight, foyerLight, stairLight);
 
-    theatreRoot.add(spotL, spotR, this.screenGlowLight, orchLight, balcLight);
+    theatreRoot.add(spotL, spotR, this.screenGlowLight, orchLight, balcLight, foyerLight, stairLight);
     this.syncZoneLights();
 
     // === 3. BOX OFFICE STATUS BOARD, QUEUE CITIZENS & INTERACTION PROXIES ===
@@ -193,6 +221,22 @@ export class KaveriTheatreVisuals {
     theatreRoot.add(ticketProxy);
     this.interactProxies.push(ticketProxy);
 
+    const projPcProxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.4, 1.8, 2.0)), proxyMat);
+    projPcProxy.position.set(-2.2, 5.55, 8.6);
+    projPcProxy.userData.interactKey = 'win10pc:theatre_kaveri_4k:Kaveri Cinemas 4K:Projection Control PC:theatre';
+    theatreRoot.add(projPcProxy);
+    this.interactProxies.push(projPcProxy);
+
+    spawnIndoorRoleNpcCluster(
+      theatreRoot,
+      spec.centerX,
+      spec.centerZ,
+      spec.facingYaw,
+      getIndoorRoleNpcsForTheatre(),
+      this.roleBadges,
+      this.theatreWorkers,
+    );
+
     // Waiting Ticket Queue Line along GLB Ticket_Queue_Railings (lx = 3.6..6.8, lz = 11.0..13.5)
     const queueColors = [0x2563eb, 0xd97706, 0x059669];
     const queuePositions = [
@@ -216,20 +260,31 @@ export class KaveriTheatreVisuals {
 
     // === 4. AUDIENCE SILHOUETTES (170 GLB SEATS) + GLOWING BOOKED SEAT BEACON + AISLE SIT PROXIES ===
     const audHeadMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x1e1824, roughness: 0.85 }));
+    const audBodyMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x263246, roughness: 0.82 }));
+    this.seatAudienceBodyInst = new THREE.InstancedMesh(
+      this.tg(new THREE.CylinderGeometry(0.175, 0.155, 0.44, 7)),
+      audBodyMat,
+      THEATRE_TOTAL_SEATS,
+    );
     this.seatAudienceInst = new THREE.InstancedMesh(
-      this.tg(new THREE.SphereGeometry(0.145, 7, 7)),
+      this.tg(new THREE.SphereGeometry(0.135, 7, 7)),
       audHeadMat,
       THEATRE_TOTAL_SEATS,
     );
     const dummy = new THREE.Object3D();
     for (const s of THEATRE_SEAT_LAYOUT) {
-      dummy.position.set(s.lx, s.ly + 0.92, s.lz + 0.02);
+      dummy.position.set(s.lx, s.ly + 0.54, s.lz + 0.02);
+      dummy.updateMatrix();
+      this.seatAudienceBodyInst.setMatrixAt(s.index, dummy.matrix);
+      dummy.position.set(s.lx, s.ly + 0.87, s.lz + 0.02);
       dummy.updateMatrix();
       this.seatAudienceInst.setMatrixAt(s.index, dummy.matrix);
     }
+    this.seatAudienceBodyInst.instanceMatrix.needsUpdate = true;
+    this.seatAudienceBodyInst.count = 128;
     this.seatAudienceInst.instanceMatrix.needsUpdate = true;
     this.seatAudienceInst.count = 128;
-    theatreRoot.add(this.seatAudienceInst);
+    theatreRoot.add(this.seatAudienceBodyInst, this.seatAudienceInst);
 
     this.assignedSeatGroup = new THREE.Group();
     this.assignedSeatGroup.visible = false;
@@ -419,6 +474,43 @@ export class KaveriTheatreVisuals {
 
     this.bannerManager.restoreSaved();
 
+    // 2b. Lower F2 Balcony Front Glass & Top Handrail so Balcony Rows J-L have an unobstructed view of the screen
+    const invGlbMat = new THREE.Matrix4().copy(glbModel.matrixWorld).invert();
+    const localBox = new THREE.Box3();
+    const localSize = new THREE.Vector3();
+    const localCenter = new THREE.Vector3();
+    let loweredGlassTopY: number | null = null;
+    let balconyRailBarMesh: { mesh: THREE.Mesh; centerY: number; height: number } | null = null;
+
+    glbModel.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh || !m.geometry) return;
+      m.geometry.computeBoundingBox();
+      if (!m.geometry.boundingBox) return;
+      localBox.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld).applyMatrix4(invGlbMat);
+      localBox.getSize(localSize);
+      localBox.getCenter(localCenter);
+
+      if (localSize.x > 14 && localSize.z < 0.25 && localCenter.z > -0.5 && localCenter.z < 1.2) {
+        if (localSize.y > 0.35 && localCenter.y > 4.6 && localCenter.y < 5.5) {
+          const glassScale = 0.42;
+          const oldBottomY = localBox.min.y;
+          const newHeight = localSize.y * glassScale;
+          m.scale.y *= glassScale;
+          m.position.y += oldBottomY + newHeight * 0.5 - localCenter.y;
+          m.updateMatrixWorld(true);
+          loweredGlassTopY = oldBottomY + newHeight;
+        } else if (localSize.y <= 0.2 && localCenter.y > 5.2 && localCenter.y < 5.8) {
+          balconyRailBarMesh = { mesh: m, centerY: localCenter.y, height: localSize.y };
+        }
+      }
+    });
+    if (balconyRailBarMesh !== null && loweredGlassTopY !== null) {
+      const bar = balconyRailBarMesh as { mesh: THREE.Mesh; centerY: number; height: number };
+      bar.mesh.position.y += loweredGlassTopY + bar.height * 0.5 - bar.centerY;
+      bar.mesh.updateMatrixWorld(true);
+    }
+
     // 3. Collect animated Front Entrance Double Doors & prop open interior Auditorium/Balcony doors
     const frontPairs = new Map<string, Partial<AnimatedDoorPair>>();
     const interiorPairs = new Map<string, Partial<AnimatedDoorPair>>();
@@ -445,13 +537,25 @@ export class KaveriTheatreVisuals {
 
     for (const pair of frontPairs.values()) {
       if (pair.leftPivot && pair.rightPivot) {
+        if (!this.doorsOpen) {
+          pair.leftPivot.rotation.y = 0;
+          pair.rightPivot.rotation.y = 0;
+        }
         this.frontDoors.push(pair as AnimatedDoorPair);
       }
     }
     for (const pair of interiorPairs.values()) {
       if (pair.leftPivot && pair.rightPivot) {
-        pair.leftPivot.rotation.y = 1.45;
-        pair.rightPivot.rotation.y = -1.45;
+        const lOpen =
+          typeof pair.leftPivot.userData.openRotY === 'number'
+            ? pair.leftPivot.userData.openRotY
+            : 1.42;
+        const rOpen =
+          typeof pair.rightPivot.userData.openRotY === 'number'
+            ? pair.rightPivot.userData.openRotY
+            : -1.42;
+        pair.leftPivot.rotation.y = lOpen;
+        pair.rightPivot.rotation.y = rOpen;
         this.interiorOpenDoors.push(pair as AnimatedDoorPair);
       }
     }
@@ -735,17 +839,26 @@ export class KaveriTheatreVisuals {
     snapshot: TheatreSnapshot,
     isPlaying: boolean,
     globalMuted: boolean,
+    isPlayerSeated = false,
   ): void {
-    // 1. Animate Front Glass Entrance Doors
-    const target = this.doorsOpen ? 1.44 : 0;
-    this.doorAngle += (target - this.doorAngle) * Math.min(1, 7 * dt);
+    // 1. Animate Front Glass Entrance Doors (openFactor 0 = closed, 1 = authored GLB openRotY)
+    const targetFactor = this.doorsOpen ? 1 : 0;
+    this.doorAngle += (targetFactor - this.doorAngle) * Math.min(1, 7 * dt);
     for (const pair of this.frontDoors) {
-      pair.leftPivot.rotation.y = this.doorAngle;
-      pair.rightPivot.rotation.y = -this.doorAngle;
+      const lOpen =
+        typeof pair.leftPivot.userData.openRotY === 'number'
+          ? pair.leftPivot.userData.openRotY
+          : 1.42;
+      const rOpen =
+        typeof pair.rightPivot.userData.openRotY === 'number'
+          ? pair.rightPivot.userData.openRotY
+          : -1.42;
+      pair.leftPivot.rotation.y = lOpen * this.doorAngle;
+      pair.rightPivot.rotation.y = rOpen * this.doorAngle;
     }
 
-    // 2. Booked Seat Beacon & Audience Count
-    if (snapshot.playerAssignedSeat) {
+    // 2. Booked Seat Beacon & Audience Count (hide beacon once player sits in seat)
+    if (snapshot.playerAssignedSeat && !isPlayerSeated) {
       this.assignedSeatGroup.visible = true;
       this.assignedSeatGroup.position.set(
         snapshot.playerAssignedSeat.worldX,
@@ -762,7 +875,9 @@ export class KaveriTheatreVisuals {
     const hSig = `${snapshot.movie.id}|${snapshot.activeShowSlotLabel}|${snapshot.occupiedSeats}|${snapshot.isHousefull}`;
     if (hSig !== this.lastHousefullSig) {
       this.lastHousefullSig = hSig;
-      this.seatAudienceInst.count = Math.max(0, Math.min(THEATRE_TOTAL_SEATS, snapshot.occupiedSeats));
+      const seatedCount = Math.max(0, Math.min(THEATRE_TOTAL_SEATS, snapshot.occupiedSeats));
+      this.seatAudienceBodyInst.count = seatedCount;
+      this.seatAudienceInst.count = seatedCount;
 
       const ctx = this.housefullCanvas.getContext('2d')!;
       ctx.fillStyle = snapshot.isHousefull ? '#7f1d1d' : '#14261c';
@@ -799,9 +914,10 @@ export class KaveriTheatreVisuals {
       }
     }
 
-    // 3. Animate Box Office Waiting Queue NPCs
+    // 3. Animate Box Office Waiting Queue NPCs & Real-Life Theatre Staff
     const dist = Math.hypot(playerX - KAVERI_THEATRE_SPEC.centerX, playerZ - KAVERI_THEATRE_SPEC.centerZ);
     const near = dist <= 64;
+    updateIndoorRoleNpcActors(this.theatreWorkers, dt, tSec, playerX, playerZ, 54);
     for (let i = 0; i < this.queueNpcs.length; i++) {
       const q = this.queueNpcs[i];
       q.rig.root.visible = near;
@@ -869,6 +985,7 @@ export class KaveriTheatreVisuals {
 
   public dispose(): void {
     this.disposed = true;
+    this.roleBadges.dispose();
     for (const unsub of this.assetUnsubs) unsub();
     this.assetUnsubs.length = 0;
     this.bannerManager.dispose();

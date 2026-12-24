@@ -19,6 +19,7 @@ import {
   tryInstantiateCoimbatoreHuman,
   type CoimbatoreRigInstance,
 } from './coimbatoreHumanRig';
+import { RoleBadgeCache } from './indoorNpcVisuals';
 
 interface AmbientPedestrianVisual {
   id: string;
@@ -33,6 +34,7 @@ interface AmbientPedestrianVisual {
   hpCanvas: HTMLCanvasElement | null;
   hpTex: THREE.CanvasTexture | null;
   lastHpSig: string;
+  roleSprite: THREE.Sprite | null;
 }
 
 export class AmbientPedestrianVisuals {
@@ -44,6 +46,7 @@ export class AmbientPedestrianVisuals {
   private readonly contactShadowAlpha: THREE.Texture;
   private readonly assets: RealAssetLibrary | null;
   private readonly visuals = new Map<string, AmbientPedestrianVisual>();
+  private readonly roleBadges = new RoleBadgeCache();
   private readonly activeIdsScratch = new Set<string>();
   private lastSyncTSec = -1;
 
@@ -98,6 +101,7 @@ export class AmbientPedestrianVisuals {
     const isPotato = qualityProfile.tier === 'potato';
     const maxPedestrians = qualityProfile.maxPedestrians;
     const maxDist = isPotato ? Math.max(65, qualityProfile.viewDistance * 0.55) : qualityProfile.viewDistance;
+    let glbClonesBudget = 1;
 
     for (let i = 0; i < sorted.length; i++) {
       const p = sorted[i];
@@ -114,7 +118,8 @@ export class AmbientPedestrianVisuals {
       }
 
       const combat = getCombatState?.(p.id);
-      this.updateVisual(visual, p, tSec, dt, qualityProfile, playerX, playerZ, combat);
+      const instantiated = this.updateVisual(visual, p, tSec, dt, qualityProfile, playerX, playerZ, combat, glbClonesBudget > 0);
+      if (instantiated) glbClonesBudget -= 1;
       if (p.lodLevel === 0 && visual.root.visible && visual.proxyMesh.visible) {
         this.interactProxies.push(visual.proxyMesh);
       }
@@ -168,6 +173,7 @@ export class AmbientPedestrianVisuals {
       hpCanvas: null,
       hpTex: null,
       lastHpSig: '',
+      roleSprite: null,
     };
   }
 
@@ -226,14 +232,16 @@ export class AmbientPedestrianVisuals {
     _playerX: number,
     _playerZ: number,
     combat?: CombatantNpcState,
-  ): void {
+    allowGlbClone = true,
+  ): boolean {
     if (combat?.state === 'loaded_in_ambulance') {
       visual.root.visible = false;
-      return;
+      return false;
     }
     visual.root.visible = true;
 
-    if (!visual.coimbatoreChar && p.lodLevel <= 1) {
+    let didClone = false;
+    if (!visual.coimbatoreChar && p.lodLevel <= 1 && allowGlbClone) {
       const kovai = tryInstantiateCoimbatoreHuman(visual.coimbatoreUrl, {
         targetHeight: 1.68,
         castShadow: qualityProfile.shadowsEnabled && qualityProfile.tier !== 'potato' && p.lodLevel === 0,
@@ -241,6 +249,7 @@ export class AmbientPedestrianVisuals {
       if (kovai) {
         visual.coimbatoreChar = kovai;
         visual.root.add(kovai.root);
+        didClone = true;
       }
     }
     const useKovai = visual.coimbatoreChar !== null;
@@ -306,9 +315,32 @@ export class AmbientPedestrianVisuals {
     if (showHp && combat) {
       this.drawHpBar(visual, combat.hp, combat.maxHp, combat.name);
       if (visual.hpSprite) visual.hpSprite.visible = true;
-    } else if (visual.hpSprite) {
-      visual.hpSprite.visible = false;
+      if (visual.roleSprite) visual.roleSprite.visible = false;
+    } else {
+      if (visual.hpSprite) visual.hpSprite.visible = false;
+      const showRole = p.lodLevel === 0 && p.distanceToPlayer < 16;
+      if (showRole) {
+        if (!visual.roleSprite) {
+          const [txt, col] =
+            p.routineRole === 'college_student'
+              ? ['STUDENT', '#0d9488']
+              : p.routineRole === 'office_worker'
+                ? ['IT OFFICE', '#0284c7']
+                : p.routineRole === 'bus_commuter'
+                  ? ['COMMUTER', '#2563eb']
+                  : ['SHOPPER', '#d97706'];
+          const sp = new THREE.Sprite(this.roleBadges.getMaterial(txt, col));
+          sp.scale.set(1.18, 0.26, 1);
+          sp.position.set(0, 2.02, 0);
+          visual.root.add(sp);
+          visual.roleSprite = sp;
+        }
+        visual.roleSprite.visible = true;
+      } else if (visual.roleSprite) {
+        visual.roleSprite.visible = false;
+      }
     }
+    return didClone;
   }
 
   private disposeVisual(visual: AmbientPedestrianVisual): void {
@@ -317,6 +349,7 @@ export class AmbientPedestrianVisuals {
   }
 
   public dispose(): void {
+    this.roleBadges.dispose();
     for (const visual of this.visuals.values()) {
       this.parent.remove(visual.root);
       this.disposeVisual(visual);

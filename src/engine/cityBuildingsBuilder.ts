@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import { BUILDING_GLB_SPECS } from '../core/buildingGlbSpecs';
+import { getIndoorRoleNpcsForLandmark } from '../core/buildingInteriorNpcs';
+import {
+  RoleBadgeCache,
+  spawnIndoorRoleNpcCluster,
+  updateIndoorRoleNpcActors,
+  type IndoorRoleNpcActor,
+} from './indoorNpcVisuals';
 import { mergeStaticMeshesWithVertexColors } from './meshBatcher';
 import type { ModelKey, RealAssetLibrary } from './assetLoader';
 import {
@@ -110,6 +117,8 @@ export class CityBuildingsVisuals {
     }
   >();
   private readonly kioskCollidersByDistrict = new Map<DistrictId, AabbCollider>();
+  private readonly landmarkActors: IndoorRoleNpcActor[] = [];
+  private readonly roleBadges = new RoleBadgeCache();
   private readonly streamer = new WorldChunkStreamer(64);
   private branchStaffCounts: Partial<Record<DistrictId, number>> = {};
   private lastUpdateTSec = -1;
@@ -430,6 +439,14 @@ export class CityBuildingsVisuals {
       }),
     );
     const proxyMat = this.tm(new THREE.MeshBasicMaterial({ visible: false }));
+    const win10ScreenMat = this.tm(
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 1.05,
+        roughness: 0.25,
+      }),
+    );
     const stoneMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x645c53, roughness: 0.88 }));
 
     for (const lm of CAMPUS_AND_OFFICE_LANDMARKS) {
@@ -471,19 +488,20 @@ export class CityBuildingsVisuals {
         const sz = lm.compoundScale?.z ?? 1;
 
         const doorKey = `landmarkdoor:${lm.id}`;
+        const doorCenterX = glbKey === 'kvb_bank' ? -1.6 : 0;
         const doorProxy = new THREE.Mesh(
           this.tg(new THREE.BoxGeometry(spec.frontDoor.halfX * 2 + 0.4, 2.7, 0.85)),
           proxyMat,
         );
-        doorProxy.position.set(0, spec.floorYs[0] + 1.35, spec.frontDoor.z);
+        doorProxy.position.set(doorCenterX, spec.floorYs[0] + 1.35, spec.frontDoor.z);
         doorProxy.userData.interactKey = doorKey;
         lg.add(doorProxy);
         this.landmarkDoorProxies.push(doorProxy);
 
         const cosY = Math.cos(lm.facingYaw);
         const sinY = Math.sin(lm.facingYaw);
-        const dWx = lm.centerX + spec.frontDoor.z * sinY;
-        const dWz = lm.centerZ + spec.frontDoor.z * cosY;
+        const dWx = lm.centerX + doorCenterX * cosY + spec.frontDoor.z * sinY;
+        const dWz = lm.centerZ - doorCenterX * sinY + spec.frontDoor.z * cosY;
         const dHalfW = spec.frontDoor.halfX * Math.abs(cosY) + 0.25 * Math.abs(sinY);
         const dHalfD = spec.frontDoor.halfX * Math.abs(sinY) + 0.25 * Math.abs(cosY);
         const doorHandle: LandmarkDoorHandle = {
@@ -494,7 +512,7 @@ export class CityBuildingsVisuals {
           rightPivot: new THREE.Group(),
           isOpen: true,
           isGlbDoor: true,
-          currentAngle: 0,
+          currentAngle: 1,
           collider: {
             minX: dWx - dHalfW,
             maxX: dWx + dHalfW,
@@ -504,6 +522,106 @@ export class CityBuildingsVisuals {
           proxyMesh: doorProxy,
         };
         this.landmarkDoors.set(doorKey, doorHandle);
+
+        if (glbKey === 'kvb_bank') {
+          const atmProxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.6, 2.2, 2.2)), proxyMat);
+          atmProxy.position.set(-7.9, spec.floorYs[0] + 1.1, 2.3);
+          atmProxy.userData.interactKey = 'atm_booth:atm_kvb_main';
+          const tellerProxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(5.6, 2.2, 2.2)), proxyMat);
+          tellerProxy.position.set(-1.2, spec.floorYs[0] + 1.1, -2.0);
+          tellerProxy.userData.interactKey = 'atm_booth:atm_kvb_main';
+          lg.add(atmProxy, tellerProxy);
+          this.liftProxies.push(atmProxy, tellerProxy);
+        }
+
+        if (glbKey === 'maruti_showroom') {
+          for (const [sxPos, syPos, szPos] of [
+            [-0.2, spec.floorYs[0] + 1.0, 0.4],
+            [-0.6, spec.floorYs[1] + 1.0, -7.8],
+            [7.8, 1.0, 9.8],
+          ] as const) {
+            const srProxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.2, 2.0, 2.4)), proxyMat);
+            srProxy.position.set(sxPos, syPos, szPos);
+            srProxy.userData.interactKey = 'showroom_counter:maruti_showroom';
+            lg.add(srProxy);
+            this.liftProxies.push(srProxy);
+          }
+        }
+
+        const win10Kind =
+          glbKey === 'techpark'
+            ? 'it_office'
+            : glbKey === 'kvb_bank'
+              ? 'bank'
+              : glbKey === 'maruti_showroom'
+                ? 'showroom'
+                : 'college';
+        const pcCoords: readonly [number, number, number, string][] =
+          glbKey === 'govt_college'
+            ? [
+                [-9.5, 1.45, -5.2, 'F1 Admin Desk PC'],
+                [-9.5, 1.45, 1.0, 'F1 Office Reception PC'],
+                [-12.6, 5.15, -7.0, 'F2 CS Lab PC #1'],
+                [-9.6, 5.15, -7.0, 'F2 CS Lab PC #2'],
+                [-6.6, 5.15, -7.0, 'F2 CS Lab PC #3'],
+                [-12.6, 5.15, -3.6, 'F2 CS Lab PC #4'],
+                [-9.6, 5.15, -3.6, 'F2 CS Lab PC #5'],
+                [-6.6, 5.15, -3.6, 'F2 CS Lab PC #6'],
+                [-12.6, 5.15, -0.2, 'F2 CS Lab PC #7'],
+                [-9.6, 5.15, -0.2, 'F2 CS Lab PC #8'],
+                [-6.6, 5.15, -0.2, 'F2 CS Lab PC #9'],
+                [-12.6, 5.15, 3.2, 'F2 CS Lab PC #10'],
+                [-9.6, 5.15, 3.2, 'F2 CS Lab PC #11'],
+                [-6.6, 5.15, 3.2, 'F2 CS Lab PC #12'],
+                [6.4, 5.15, -1.4, 'F2 Dual Dev Lab PC'],
+                [6.4, 5.15, 2.6, 'F2 Faculty Lab PC'],
+              ]
+            : glbKey === 'private_uni'
+              ? [
+                  [-10.8, 1.48, -8.8, 'F1 Engineering Lab PC'],
+                  [-10.8, 1.48, -4.6, 'F1 Campus Lab PC'],
+                  [-14.2, 5.28, -8.0, 'F2 AI Computer Lab #1'],
+                  [-10.8, 5.28, -8.0, 'F2 AI Computer Lab #2'],
+                  [-7.4, 5.28, -8.0, 'F2 AI Computer Lab #3'],
+                  [-14.2, 5.28, -4.2, 'F2 AI Computer Lab #4'],
+                  [-10.8, 5.28, -4.2, 'F2 AI Computer Lab #5'],
+                  [-7.4, 5.28, -4.2, 'F2 AI Computer Lab #6'],
+                  [-14.2, 5.28, -0.4, 'F2 AI Computer Lab #7'],
+                  [-10.8, 5.28, -0.4, 'F2 AI Computer Lab #8'],
+                  [-7.4, 5.28, -0.4, 'F2 AI Computer Lab #9'],
+                  [-14.2, 5.28, 3.4, 'F2 AI Computer Lab #10'],
+                  [-10.8, 5.28, 3.4, 'F2 AI Computer Lab #11'],
+                  [-7.4, 5.28, 3.4, 'F2 AI Computer Lab #12'],
+                  [7.4, 5.28, -3.6, 'F2 Coding Studio PC'],
+                ]
+              : glbKey === 'techpark'
+                ? [
+                    [-9.5, 1.24, 1.5, 'F1 Lobby Developer PC'],
+                    [-9.5, 4.84, -4.2, 'F2 Full-Stack Dev Pod A'],
+                    [-9.5, 4.84, 1.5, 'F2 DevOps Lab Pod B'],
+                    [-9.5, 4.84, 6.2, 'F2 QA Automation Pod C'],
+                    [-9.5, 8.44, -4.2, 'F3 Cloud Engineering Pod'],
+                    [-9.5, 8.44, 1.5, 'F3 UI/UX & Backend Pod'],
+                    [-9.5, 12.04, 1.5, 'F4 Architecture Lab PC'],
+                    [-9.5, 15.64, 1.5, 'F5 Executive Director PC'],
+                  ]
+                : glbKey === 'kvb_bank'
+                  ? [
+                      [7.6, 1.42, 1.45, 'F1 Branch Manager PC'],
+                      [-5.6, 5.22, 1.4, 'F2 Core Banking Operations PC'],
+                      [-5.8, 5.22, -5.6, 'F2 Loan Underwriting PC'],
+                    ]
+                  : [
+                      [7.8, 1.38, 0.15, 'F1 Service Diagnostic PC'],
+                      [-7.0, 5.38, 1.4, 'F2 Showroom Admin PC'],
+                    ];
+        for (const [px, py, pz, labTitle] of pcCoords) {
+          const pcProxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.1, 1.6, 1.8)), proxyMat);
+          pcProxy.position.set(px, py, pz);
+          pcProxy.userData.interactKey = `win10pc:${lm.id}:${lm.title}:${labTitle}:${win10Kind}`;
+          lg.add(pcProxy);
+          this.liftProxies.push(pcProxy);
+        }
 
         // Elevator / Floor Directory interaction panel on every floor
         const liftMat = this.tm(
@@ -525,32 +643,48 @@ export class CityBuildingsVisuals {
           this.liftProxies.push(liftProxy);
         }
 
-        // Crisp Coimbatore Campus / IT Company Signboards on Portico & Roofline
+        // Crisp Coimbatore Campus / IT / Bank / Showroom Signboards
         const signTex = this.paintSign(lm.title, lm.subtitle, lm.accentHex);
-        const porticoSign = new THREE.Mesh(
-          this.tg(
-            new THREE.PlaneGeometry(
-              glbKey === 'private_uni' ? 8.8 : glbKey === 'techpark' ? 7.2 : 6.6,
-              1.05,
+        if (glbKey === 'kvb_bank') {
+          const kvbFascia = new THREE.Mesh(
+            this.tg(new THREE.PlaneGeometry(18.5, 1.0)),
+            this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
+          );
+          kvbFascia.position.set(0, 4.18, 5.96);
+          lg.add(kvbFascia);
+        } else if (glbKey === 'maruti_showroom') {
+          const marutiFascia = new THREE.Mesh(
+            this.tg(new THREE.PlaneGeometry(22.0, 1.2)),
+            this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
+          );
+          marutiFascia.position.set(0, 8.94, 8.70);
+          lg.add(marutiFascia);
+        } else {
+          const porticoSign = new THREE.Mesh(
+            this.tg(
+              new THREE.PlaneGeometry(
+                glbKey === 'private_uni' ? 8.8 : glbKey === 'techpark' ? 7.2 : 6.6,
+                1.05,
+              ),
             ),
-          ),
-          this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
-        );
-        porticoSign.position.set(
-          0,
-          glbKey === 'techpark' ? 4.35 : 4.78,
-          glbKey === 'private_uni' ? 12.78 : glbKey === 'techpark' ? 13.42 : 10.48,
-        );
-        const roofSign = new THREE.Mesh(
-          this.tg(new THREE.PlaneGeometry(14.0, 2.1)),
-          this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
-        );
-        roofSign.position.set(
-          0,
-          glbKey === 'techpark' ? 19.3 : glbKey === 'private_uni' ? 16.7 : 16.3,
-          glbKey === 'techpark' ? 10.12 : glbKey === 'private_uni' ? 8.55 : 6.95,
-        );
-        lg.add(porticoSign, roofSign);
+            this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
+          );
+          porticoSign.position.set(
+            0,
+            glbKey === 'techpark' ? 4.35 : 4.78,
+            glbKey === 'private_uni' ? 12.78 : glbKey === 'techpark' ? 13.42 : 10.48,
+          );
+          const roofSign = new THREE.Mesh(
+            this.tg(new THREE.PlaneGeometry(14.0, 2.1)),
+            this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
+          );
+          roofSign.position.set(
+            0,
+            glbKey === 'techpark' ? 19.3 : glbKey === 'private_uni' ? 16.7 : 16.3,
+            glbKey === 'techpark' ? 10.12 : glbKey === 'private_uni' ? 8.55 : 6.95,
+          );
+          lg.add(porticoSign, roofSign);
+        }
 
         this.whenModelReady(glbKey, () => {
           if (this.disposed) return;
@@ -570,13 +704,34 @@ export class CityBuildingsVisuals {
           let foundL: THREE.Object3D | null = null;
           let foundR: THREE.Object3D | null = null;
           built.traverse((obj) => {
+            if (glbKey === 'maruti_showroom' && obj.name === 'Arena_Hatchback_Car') {
+              obj.visible = false;
+            }
+            if ((obj as THREE.Mesh).isMesh && obj.name === 'Monitor_Screen') {
+              (obj as THREE.Mesh).material = win10ScreenMat;
+            }
             if (!obj.name) return;
-            if (/^Door_Pivot_.*Front.*_Door_.*_L$/i.test(obj.name)) foundL = obj;
-            if (/^Door_Pivot_.*Front.*_Door_.*_R$/i.test(obj.name)) foundR = obj;
+            if (glbKey === 'kvb_bank') {
+              if (obj.name === 'Door_Pivot_KVB_Front_F1_Door_4_L') foundL = obj;
+              if (obj.name === 'Door_Pivot_KVB_Front_F1_Door_4_R') foundR = obj;
+            } else {
+              if (/^Door_Pivot_.*Front.*_Door_.*_L$/i.test(obj.name)) foundL = obj;
+              if (/^Door_Pivot_.*Front.*_Door_.*_R$/i.test(obj.name)) foundR = obj;
+            }
           });
           if (foundL) doorHandle.leftPivot = foundL;
           if (foundR) doorHandle.rightPivot = foundR;
         });
+
+        spawnIndoorRoleNpcCluster(
+          lg,
+          lm.centerX,
+          lm.centerZ,
+          lm.facingYaw,
+          getIndoorRoleNpcsForLandmark(lm.kind, lm.glbKey),
+          this.roleBadges,
+          this.landmarkActors,
+        );
 
         const ref = lg;
         this.streamer.register({
@@ -722,6 +877,16 @@ export class CityBuildingsVisuals {
 
       const batch = mergeStaticMeshesWithVertexColors(lg, this.disposableMats, 0, this.isLowPower);
       this.disposableGeos.push(...batch.createdGeos);
+
+      spawnIndoorRoleNpcCluster(
+        lg,
+        lm.centerX,
+        lm.centerZ,
+        lm.facingYaw,
+        getIndoorRoleNpcsForLandmark(lm.kind, lm.glbKey),
+        this.roleBadges,
+        this.landmarkActors,
+      );
 
       const ref = lg;
       this.streamer.register({
@@ -1431,10 +1596,25 @@ export class CityBuildingsVisuals {
     // Animate hinged double glass doors on Colleges, IT Offices & Shopping Malls
     const lAlpha = 1 - Math.exp(-9.0 * dt);
     for (const door of this.landmarkDoors.values()) {
-      const target = door.isGlbDoor ? (door.isOpen ? 0 : 1.48) : (door.isOpen ? 1.48 : 0);
-      door.currentAngle = THREE.MathUtils.lerp(door.currentAngle, target, lAlpha);
-      door.leftPivot.rotation.y = -door.currentAngle;
-      door.rightPivot.rotation.y = door.currentAngle;
+      if (door.isGlbDoor) {
+        const targetFactor = door.isOpen ? 1 : 0;
+        door.currentAngle = THREE.MathUtils.lerp(door.currentAngle, targetFactor, lAlpha);
+        const lOpen =
+          typeof door.leftPivot.userData.openRotY === 'number'
+            ? door.leftPivot.userData.openRotY
+            : 1.42;
+        const rOpen =
+          typeof door.rightPivot.userData.openRotY === 'number'
+            ? door.rightPivot.userData.openRotY
+            : -1.42;
+        door.leftPivot.rotation.y = lOpen * door.currentAngle;
+        door.rightPivot.rotation.y = rOpen * door.currentAngle;
+      } else {
+        const target = door.isOpen ? 1.48 : 0;
+        door.currentAngle = THREE.MathUtils.lerp(door.currentAngle, target, lAlpha);
+        door.leftPivot.rotation.y = -door.currentAngle;
+        door.rightPivot.rotation.y = door.currentAngle;
+      }
     }
 
     const clerkWaypoints: readonly { lx: number; lz: number }[] = [
@@ -1443,6 +1623,15 @@ export class CityBuildingsVisuals {
       { lx: -1.25, lz: 0.55 },
       { lx: 1.25, lz: 0.55 },
     ];
+
+    updateIndoorRoleNpcActors(
+      this.landmarkActors,
+      dt,
+      tSec,
+      playerX,
+      playerZ,
+      qualityTier === 'potato' ? 40 : 62,
+    );
 
     const streamDist = qualityTier === 'potato' ? 32 : qualityTier === 'balanced' ? 46 : 62;
     const m = ((minuteOfDay % 1440) + 1440) % 1440;
@@ -1580,6 +1769,7 @@ export class CityBuildingsVisuals {
   public dispose(): void {
     this.disposed = true;
     this.streamer.clear();
+    this.roleBadges.dispose();
     for (const unsub of this.assetUnsubs) unsub();
     this.assetUnsubs.length = 0;
     for (const v of this.venues) v.coimbatoreClerk?.dispose();

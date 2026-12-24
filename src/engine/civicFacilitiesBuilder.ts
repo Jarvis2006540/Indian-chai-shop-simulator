@@ -22,6 +22,13 @@ import {
   createIndianPoliceOfficerRig,
   type ArticulatedHumanInstance,
 } from './articulatedHumanRig';
+import { getIndoorRoleNpcsForCivicBuilding, getIndoorRoleNpcsForHospital } from '../core/buildingInteriorNpcs';
+import {
+  RoleBadgeCache,
+  spawnIndoorRoleNpcCluster,
+  updateIndoorRoleNpcActors,
+  type IndoorRoleNpcActor,
+} from './indoorNpcVisuals';
 import type { ProceduralTextureSet } from './textures';
 
 interface FacilityDoorHandle {
@@ -59,6 +66,9 @@ export class CivicFacilitiesVisuals {
   private readonly cellGateCollider: AabbCollider;
   private readonly interiorGroups: { group: THREE.Group; x: number; z: number }[] = [];
   private readonly facilityNpcs: { rig: ArticulatedHumanInstance; seated: boolean; talking: boolean; seed: number; x: number; z: number }[] = [];
+  private readonly civicRoleActors: IndoorRoleNpcActor[] = [];
+  private readonly roleBadges = new RoleBadgeCache();
+  private lastFacilityTSec = -1;
   private rtoCheckpointRing: THREE.Mesh | null = null;
   private rtoCheckpointBeam: THREE.Mesh | null = null;
 
@@ -317,7 +327,7 @@ export class CivicFacilitiesVisuals {
       rightPivot: new THREE.Group(),
       isOpen: true,
       isGlbDoor: true,
-      angle: 0,
+      angle: 1,
       collider: {
         minX: dWx - (spec.frontDoor.halfX * rCos + 0.25 * rSin),
         maxX: dWx + (spec.frontDoor.halfX * rCos + 0.25 * rSin),
@@ -335,6 +345,28 @@ export class CivicFacilitiesVisuals {
     deskProxy.userData.interactKey = 'police_desk';
     root.add(deskProxy);
     this.interactProxies.push(deskProxy);
+
+    for (const [px, py, pz, labTitle] of [
+      [6.8, spec.floorYs[0] + 0.95, 1.4, 'F1 Station Duty PC'],
+      [-8.8, spec.floorYs[1] + 0.95, -2.6, 'F2 Cyber Forensics PC'],
+      [-5.2, spec.floorYs[1] + 0.95, 1.4, 'F2 CCTNS Records PC'],
+      [6.8, spec.floorYs[1] + 0.95, 1.2, 'F2 Inspector Workstation'],
+    ] as const) {
+      const pcProxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(1.8, 1.5, 1.6)), proxyMat);
+      pcProxy.position.set(px, py, pz);
+      pcProxy.userData.interactKey = `win10pc:police_station:B-2 Kovai Police Station:${labTitle}:police`;
+      root.add(pcProxy);
+      this.interactProxies.push(pcProxy);
+    }
+    spawnIndoorRoleNpcCluster(
+      root,
+      ps.centerX,
+      ps.centerZ,
+      ps.facingYaw,
+      getIndoorRoleNpcsForCivicBuilding('police_station'),
+      this.roleBadges,
+      this.civicRoleActors,
+    );
 
     // === DEDICATED SIDE PARKING BAY INSIDE SOUTH-FRONT POLICE COURTYARD ===
     const parkGroup = new THREE.Group();
@@ -595,6 +627,16 @@ export class CivicFacilitiesVisuals {
     interior.add(recCounter, recTop, recProxy);
     this.interactProxies.push(recProxy);
 
+    spawnIndoorRoleNpcCluster(
+      interior,
+      spec.centerX,
+      spec.centerZ,
+      spec.facingYaw,
+      getIndoorRoleNpcsForHospital(),
+      this.roleBadges,
+      this.civicRoleActors,
+    );
+
     // 2. Doctor Consultation Room (left-rear)
     const partA = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.18, 3.2, hd - 2.1)), wallMat);
     partA.position.set(-2.08, 1.6, -hd + (hd - 2.1) * 0.5);
@@ -686,89 +728,62 @@ export class CivicFacilitiesVisuals {
   private buildPetrolBunk(): void {
     const spec = INDIAN_PETROL_BUNK;
     const root = new THREE.Group();
-    root.position.set(spec.centerX, sampleCityGroundElevation(spec.centerX, spec.centerZ), spec.centerZ);
+    root.position.set(spec.centerX, 0, spec.centerZ);
     root.rotation.y = spec.facingYaw;
     this.group.add(root);
 
-    const concreteMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x4b5159, roughness: 0.9 }));
-    const orangeMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xe85d1a, roughness: 0.42 }));
-    const navyMat = this.tm(new THREE.MeshStandardMaterial({ color: 0x16325b, roughness: 0.48 }));
-    const whiteMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.45 }));
-    const chromeMat = this.tm(new THREE.MeshStandardMaterial({ color: 0xb7c2cc, roughness: 0.25, metalness: 0.72 }));
-
-    // Forecourt apron & canopy roof
-    const apron = new THREE.Mesh(this.tg(new THREE.BoxGeometry(spec.width, 0.08, spec.depth)), concreteMat);
-    apron.position.y = 0.02;
-    const canopyTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(spec.width, 0.36, spec.depth)), whiteMat);
-    canopyTop.position.set(0, 4.35, 0);
-    const fascia = new THREE.Mesh(this.tg(new THREE.BoxGeometry(spec.width + 0.16, 0.46, spec.depth + 0.16)), orangeMat);
-    fascia.position.set(0, 4.68, 0);
-    const stripe = new THREE.Mesh(this.tg(new THREE.BoxGeometry(spec.width + 0.2, 0.14, spec.depth + 0.2)), navyMat);
-    stripe.position.set(0, 4.44, 0);
-    root.add(apron, canopyTop, fascia, stripe);
-
-    // 4 Canopy columns
-    for (const px of [-4.2, 4.2]) {
-      for (const pz of [-2.4, 2.4]) {
-        const col = new THREE.Mesh(this.tg(new THREE.CylinderGeometry(0.16, 0.18, 4.25, 10)), navyMat);
-        col.position.set(px, 2.12, pz);
-        root.add(col);
-      }
+    const proxyMat = this.tm(new THREE.MeshBasicMaterial({ visible: false }));
+    for (const laneX of [-4.6, 4.6]) {
+      const proxy = new THREE.Mesh(this.tg(new THREE.BoxGeometry(5.6, 2.6, 9.6)), proxyMat);
+      proxy.position.set(laneX, 1.3, 4.7);
+      proxy.userData.interactKey = 'petrol_pump:kovai_fuels';
+      root.add(proxy);
+      this.interactProxies.push(proxy);
     }
 
-    // Back attendant office cabin
-    const booth = new THREE.Mesh(this.tg(new THREE.BoxGeometry(2.8, 2.6, 1.2)), whiteMat);
-    booth.position.set(0, 1.32, -spec.depth * 0.5 + 0.75);
-    const boothRoof = new THREE.Mesh(this.tg(new THREE.BoxGeometry(3.0, 0.16, 1.4)), navyMat);
-    boothRoof.position.set(0, 2.68, -spec.depth * 0.5 + 0.75);
-    root.add(booth, boothRoof);
-
-    // Two Indian fuel dispenser islands
-    const screenMat = this.tm(
-      new THREE.MeshStandardMaterial({ color: 0x0f2418, emissive: 0x20e070, emissiveIntensity: 0.7 }),
-    );
-    for (const dx of [-2.1, 2.1]) {
-      const curb = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.95, 0.16, 1.3)), concreteMat);
-      curb.position.set(dx, 0.08, 0);
-      const pump = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.56, 1.52, 0.42)), orangeMat);
-      pump.position.set(dx, 0.92, 0);
-      const pumpTop = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.6, 0.24, 0.46)), navyMat);
-      pumpTop.position.set(dx, 1.76, 0);
-      const screen = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.38, 0.28, 0.44)), screenMat);
-      screen.position.set(dx, 1.32, 0);
-      const nozzle = new THREE.Mesh(this.tg(new THREE.BoxGeometry(0.08, 0.36, 0.08)), chromeMat);
-      nozzle.position.set(dx + 0.32, 1.15, 0);
-      root.add(curb, pump, pumpTop, screen, nozzle);
-    }
-
-    // Main Kovai Fuels signage + Price Totem
-    const signTex = this.paintBoard(
-      'KOVAI FUELS · PETROL BUNK',
-      'கோவை பெட்ரோல் பங்க்',
-      `Petrol ₹${spec.petrolPrice}/L · Diesel ₹${spec.dieselPrice}/L · Service`,
-      '#16325b',
+    const totSignTex = this.paintBoard(
+      'IndianOil · KOVAI FUELS',
+      'இந்தியன் ஆயில் · PETROL & DIESEL',
+      `Petrol ₹${spec.petrolPrice}/L · Diesel ₹${spec.dieselPrice}/L · Air & Auto Care`,
+      '#0b2a5b',
       '#e85d1a',
       '#ffffff',
       '#ffd166',
     );
-    const signMesh = new THREE.Mesh(
-      this.tg(new THREE.PlaneGeometry(7.2, 0.95)),
-      this.tm(new THREE.MeshBasicMaterial({ map: signTex })),
+    const canopyBoard = new THREE.Mesh(
+      this.tg(new THREE.PlaneGeometry(8.6, 1.05)),
+      this.tm(new THREE.MeshBasicMaterial({ map: totSignTex })),
     );
-    signMesh.position.set(0, 4.72, spec.depth * 0.5 + 0.12);
-    const signBack = signMesh.clone();
-    signBack.position.z = -spec.depth * 0.5 - 0.12;
-    signBack.rotation.y = Math.PI;
-    root.add(signMesh, signBack);
+    canopyBoard.position.set(0, 4.55, 8.05);
+    const canopyBack = canopyBoard.clone();
+    canopyBack.position.set(0, 4.55, 1.35);
+    canopyBack.rotation.y = Math.PI;
+    root.add(canopyBoard, canopyBack);
+    spawnIndoorRoleNpcCluster(
+      root,
+      spec.centerX,
+      spec.centerZ,
+      spec.facingYaw,
+      getIndoorRoleNpcsForCivicBuilding('indianoil_pump'),
+      this.roleBadges,
+      this.civicRoleActors,
+    );
 
-    const proxy = new THREE.Mesh(
-      this.tg(new THREE.BoxGeometry(spec.width + 1.2, 2.4, spec.depth + 1.2)),
-      this.tm(new THREE.MeshBasicMaterial({ visible: false })),
-    );
-    proxy.position.set(0, 1.2, 0);
-    proxy.userData.interactKey = 'petrol_pump:kovai_fuels';
-    root.add(proxy);
-    this.interactProxies.push(proxy);
+    this.whenModelReady('indianoil_pump', () => {
+      if (this.disposed) return;
+      const built = this.assets.instantiateWalkableBuildingModel('indianoil_pump', {
+        compoundScaleX: 1,
+        compoundScaleZ: 1,
+        buildingHalfX: 10.0,
+        buildingFrontZ: -2.8,
+        compoundHalfX: 17.0,
+        compoundHalfZ: 14.0,
+        castShadow: !this.isLowPower,
+        receiveShadow: true,
+      });
+      if (!built) return;
+      root.add(built);
+    });
   }
 
   private buildAtmBooth(spec: AtmKioskSpec): void {
@@ -1165,15 +1180,27 @@ export class CivicFacilitiesVisuals {
     // Animate Lockup Cell Door (swings closed when jailed, open otherwise)
     const targetGate = isJailed ? 0 : 1;
     this.cellGateOpenProgress += (targetGate - this.cellGateOpenProgress) * Math.min(1, 6 * dt);
-    this.cellGateGroup.rotation.y = -(1 - this.cellGateOpenProgress) * (Math.PI * 0.5);
+    const cellOpenY =
+      typeof this.cellGateGroup.userData.openRotY === 'number'
+        ? this.cellGateGroup.userData.openRotY
+        : 1.42;
+    this.cellGateGroup.rotation.y = cellOpenY * this.cellGateOpenProgress;
 
-    // Animate double doors swinging cleanly inward
+    // Animate double doors cleanly using authored openRotY (GLB) or procedural swing (procedural)
     for (const d of this.doors.values()) {
       if (d.isGlbDoor) {
-        const targetAngle = d.isOpen ? 0 : 1.48;
-        d.angle += (targetAngle - d.angle) * Math.min(1, 7 * dt);
-        d.leftPivot.rotation.y = -d.angle;
-        d.rightPivot.rotation.y = d.angle;
+        const targetFactor = d.isOpen ? 1 : 0;
+        d.angle += (targetFactor - d.angle) * Math.min(1, 7 * dt);
+        const lOpen =
+          typeof d.leftPivot.userData.openRotY === 'number'
+            ? d.leftPivot.userData.openRotY
+            : 1.42;
+        const rOpen =
+          typeof d.rightPivot.userData.openRotY === 'number'
+            ? d.rightPivot.userData.openRotY
+            : -1.42;
+        d.leftPivot.rotation.y = lOpen * d.angle;
+        d.rightPivot.rotation.y = rOpen * d.angle;
       } else {
         const targetAngle = d.isOpen ? 1.46 : 0;
         d.angle += (targetAngle - d.angle) * Math.min(1, 7 * dt);
@@ -1205,10 +1232,20 @@ export class CivicFacilitiesVisuals {
         });
       }
     }
+    updateIndoorRoleNpcActors(
+      this.civicRoleActors,
+      this.lastFacilityTSec < 0 ? dt : Math.min(0.05, Math.max(0, tSec - this.lastFacilityTSec)),
+      tSec,
+      playerX,
+      playerZ,
+      maxInteriorDist,
+    );
+    this.lastFacilityTSec = tSec;
   }
 
   public dispose(): void {
     this.disposed = true;
+    this.roleBadges.dispose();
     for (const unsub of this.assetUnsubs) unsub();
     this.assetUnsubs.length = 0;
     for (const g of this.disposableGeos) g.dispose();

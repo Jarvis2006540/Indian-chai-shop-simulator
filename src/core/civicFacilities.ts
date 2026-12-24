@@ -355,16 +355,38 @@ export interface PetrolBunkSpec {
 
 export const INDIAN_PETROL_BUNK: PetrolBunkSpec = {
   id: 'petrol_kovai_fuels',
-  name: 'Kovai Fuels & Auto Care',
-  tamilTitle: 'கோவை பெட்ரோல் பங்க் · Kovai Fuels',
-  centerX: -111.0,
-  centerZ: 19.5,
-  width: 10.0,
-  depth: 6.4,
+  name: 'IndianOil · Kovai Fuels Station',
+  tamilTitle: 'இந்தியன் ஆயில் · கோவை பெட்ரோல் பங்க் Complex',
+  centerX: -197.0,
+  centerZ: 31.7,
+  width: 34.0,
+  depth: 28.0,
   facingYaw: Math.PI,
   petrolPrice: 102.6,
   dieselPrice: 94.2,
 };
+
+export function samplePetrolBunkElevation(
+  x: number,
+  z: number,
+  currentGroundY = 0,
+): number | null {
+  const b = INDIAN_PETROL_BUNK;
+  const cosY = Math.cos(b.facingYaw);
+  const sinY = Math.sin(b.facingYaw);
+  const dx = x - b.centerX;
+  const dz = z - b.centerZ;
+  const lx = dx * cosY - dz * sinY;
+  const lz = dx * sinY + dz * cosY;
+  return sampleGlbBuildingElevation(
+    BUILDING_GLB_SPECS.indianoil_pump,
+    lx,
+    lz,
+    currentGroundY,
+    1,
+    1,
+  );
+}
 
 export interface AtmKioskSpec {
   id: string;
@@ -396,11 +418,14 @@ export const ATM_KIOSKS: readonly AtmKioskSpec[] = [
 
 export function getPetrolBunkColliders(): AabbCollider[] {
   const b = INDIAN_PETROL_BUNK;
-  return [
-    localToWorldBox(b.centerX, b.centerZ, b.facingYaw, -2.5, -1.7, -0.55, 0.55),
-    localToWorldBox(b.centerX, b.centerZ, b.facingYaw, 1.7, 2.5, -0.55, 0.55),
-    localToWorldBox(b.centerX, b.centerZ, b.facingYaw, -1.5, 1.5, -b.depth * 0.5 + 0.1, -b.depth * 0.5 + 1.4),
-  ];
+  return buildGlbBuildingColliders(
+    BUILDING_GLB_SPECS.indianoil_pump,
+    b.centerX,
+    b.centerZ,
+    b.facingYaw,
+    1,
+    1,
+  );
 }
 
 export function getAtmBoothColliders(): AabbCollider[] {

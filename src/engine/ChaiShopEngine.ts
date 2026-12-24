@@ -88,6 +88,12 @@ import { KaveriTheatreVisuals } from './theatreBuilder';
 import type { BannerSummary } from './theatreBannerRenderer';
 import { RtoLicensingSystem, type RtoSnapshot } from '../core/rtoLicensing';
 import {
+  getEligibleTradeInVehicles,
+  purchaseShowroomCar,
+  type ShowroomCarKind,
+} from '../core/showroomSystem';
+import type { DrivableVehicleState } from '../core/vehicles';
+import {
   getSeatWatchView,
   TheatreBookingSystem,
   type CinemaLightZones,
@@ -113,6 +119,13 @@ import {
   INDIAN_POLICE_STATION,
   POLICE_STATION_FLOOR_Y,
 } from '../core/civicFacilities';
+
+export interface Win10PcLaunchInfo {
+  pcId: string;
+  buildingName: string;
+  labTitle: string;
+  kind: 'college' | 'it_office' | 'bank' | 'showroom' | 'police' | 'theatre' | 'rto';
+}
 
 export interface DrivingHudState {
   active: boolean;
@@ -170,6 +183,8 @@ export interface EngineCallbacks {
   onOpenTheatreModal?: (snap: TheatreSnapshot) => void;
   onTheatreStateChange?: (snap: TheatreSnapshot) => void;
   onTheatreSeatedChange?: (seatedTier: SeatTierId | null) => void;
+  onOpenShowroomModal?: () => void;
+  onOpenWin10PcModal?: (pc: Win10PcLaunchInfo) => void;
   onInteractStation: (stationId: StationId) => void;
   onTogglePause: () => void;
   onToggleRecipeBook: () => void;
@@ -286,6 +301,13 @@ export class ChaiShopEngine {
   private readonly trafficObstacleScratch: TrafficVehicleObstacle[] = [];
   private readonly pedObstacleScratch: { id?: string; x: number; z: number }[] = [];
   private readonly separationBodiesScratch: SeparableNpcBody[] = [];
+  private readonly nearestLampIndicesScratch: number[] = [];
+  private readonly nearestLampDistScratch: number[] = [];
+  private lastLampSortX = Number.NaN;
+  private lastLampSortZ = Number.NaN;
+  private lastLampSortBudget = -1;
+  private lastShadowPlayerX = Number.NaN;
+  private lastShadowPlayerZ = Number.NaN;
   private readonly customerVisuals: CustomerVisualPool;
   private readonly employeeVisuals: EmployeeVisualPool;
   private readonly expansionVisuals: WorldExpansionVisuals;
@@ -329,6 +351,8 @@ export class ChaiShopEngine {
   private focusedTheatreDoor = false;
   private focusedTheatreTicket = false;
   private focusedTheatreSeatTier: SeatTierId | null = null;
+  private focusedShowroomCounter = false;
+  private focusedWin10Pc: Win10PcLaunchInfo | null = null;
   private seatedInTheatreTier: SeatTierId | null = null;
   private focusedFightTarget: {
     id: string;
@@ -482,7 +506,7 @@ export class ChaiShopEngine {
       Math.min(window.devicePixelRatio || 1, this.qualityProfile.maxPixelRatio),
     );
     this.renderer.shadowMap.enabled = this.qualityProfile.shadowsEnabled;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.domElement.style.display = 'block';
@@ -532,8 +556,8 @@ export class ChaiShopEngine {
     this.camera = new THREE.PerspectiveCamera(
       62,
       width / height,
-      0.08,
-      Math.max(1200, this.qualityProfile.viewDistance + 850),
+      0.18,
+      Math.min(1200, Math.max(950, this.qualityProfile.viewDistance + 650)),
     );
     this.camera.rotation.order = 'YXZ';
     this.renderer.setSize(width, height, false);
@@ -1895,6 +1919,33 @@ export class ChaiShopEngine {
     return this.theatreVisuals.resetBanner(bannerId);
   }
 
+  public getEligibleShowroomTradeIns(): DrivableVehicleState[] {
+    return getEligibleTradeInVehicles(this.vehicleSystem);
+  }
+
+  public buyOrExchangeShowroomCar(
+    kind: ShowroomCarKind,
+    tradeInVehicleId: string | null,
+  ): { ok: boolean; message: string; paidRs: number } {
+    const res = purchaseShowroomCar({
+      kind,
+      tradeInVehicleId,
+      gameManager: this.gameManager,
+      vehicleSystem: this.vehicleSystem,
+    });
+    if (res.ok) {
+      this.sound.playBrassBell();
+      this.sound.playCoinClink();
+      this.gameManager.events.publish('notification', { message: res.message, tone: 'success' });
+      this.lastDrivingSig = '__force__';
+      this.lastPromptSignature = '__force_refresh__';
+    } else {
+      this.sound.playInvalidAction();
+      this.gameManager.events.publish('notification', { message: res.message, tone: 'warning' });
+    }
+    return res;
+  }
+
   public triggerFocusedAction(action: InteractionActionType): void {
     if (this.gameManager.getState() !== 'Playing' || this.modalBlocking) return;
 
@@ -2090,7 +2141,7 @@ export class ChaiShopEngine {
       const serv = this.vehicleSystem.refuelAndRepairNearest(
         INDIAN_PETROL_BUNK.centerX,
         INDIAN_PETROL_BUNK.centerZ,
-        16,
+        22,
       );
       if (!serv.ok) {
         this.sound.playInvalidAction();
@@ -2163,6 +2214,22 @@ export class ChaiShopEngine {
       this.sound.playBrassBell();
       this.setModalBlocking(true);
       this.callbacks.onOpenLiftModal?.(this.focusedLiftInfo);
+      return;
+    }
+
+    // Interact with Maruti Suzuki Car Showroom Sales & 50% Old-Car Exchange Counter
+    if (this.focusedShowroomCounter) {
+      this.sound.playBrassBell();
+      this.setModalBlocking(true);
+      this.callbacks.onOpenShowroomModal?.();
+      return;
+    }
+
+    // Interact with Small Windows 10 OS Workstation Computer
+    if (this.focusedWin10Pc) {
+      this.sound.playWoodTap();
+      this.setModalBlocking(true);
+      this.callbacks.onOpenWin10PcModal?.(this.focusedWin10Pc);
       return;
     }
 
@@ -3441,6 +3508,7 @@ export class ChaiShopEngine {
         this.theatreSystem.getSnapshot(),
         true,
         this.sound.isMuted(),
+        this.seatedInTheatreTier !== null,
       );
       const dutyEv = this.emergencyMissions.update(
         moveDt,
@@ -3553,6 +3621,8 @@ export class ChaiShopEngine {
           radius: 0.36,
           stationary: stat,
           applyPos: (nx, nz) => {
+            ps.x = nx;
+            ps.z = nz;
             this.ambientPedestrianSystem.setAgentPosition(ps.id, nx, nz);
             if (comp) this.policeAndMedical.setCombatantPosition(ps.id, nx, nz);
           },
@@ -3633,8 +3703,8 @@ export class ChaiShopEngine {
         return false;
       };
 
-      if (this.fpsScaleLevel < 2 || this.frameCounter % 2 === 0) {
-        resolveGlobalNpcSeparation(sepBodies, isBlockedWithVehicles, 2);
+      if (this.fpsScaleLevel === 0 || this.frameCounter % 2 === 0) {
+        resolveGlobalNpcSeparation(sepBodies, isBlockedWithVehicles, 1);
       }
 
       // Ensure NO moving NPC (citizen, officer, resident, pedestrian) ever intersects a stopped or parked vehicle
@@ -3653,10 +3723,9 @@ export class ChaiShopEngine {
         }
       }
 
-      // Sync visual human pools after separation & combat updates
-      const updatedPedSnapshots = this.ambientPedestrianSystem.getSnapshots();
+      // Sync visual human pools in-place using updated pedSnapshots (zero duplicate array alloc)
       this.ambientPedestrianVisuals.sync(
-        updatedPedSnapshots,
+        pedSnapshots,
         simTimeSec,
         this.playerPos.x,
         this.playerPos.z,
@@ -3775,10 +3844,17 @@ export class ChaiShopEngine {
 
     if (this.qualityProfile.shadowsEnabled) {
       const baseStride =
-        this.qualityProfile.tier === 'potato' ? 4 : this.qualityProfile.tier === 'balanced' ? 3 : 2;
-      const stride = baseStride + this.fpsScaleLevel * 2;
-      if (this.frameCounter % stride === 0) {
+        this.qualityProfile.tier === 'potato' ? 7 : this.qualityProfile.tier === 'balanced' ? 5 : 3;
+      const stride = baseStride + this.fpsScaleLevel * 3;
+      const movedSinceShadow =
+        Number.isNaN(this.lastShadowPlayerX) ||
+        Math.abs(this.playerPos.x - this.lastShadowPlayerX) > 0.35 ||
+        Math.abs(this.playerPos.z - this.lastShadowPlayerZ) > 0.35;
+      const effectiveStride = movedSinceShadow ? stride : stride * 2;
+      if (this.frameCounter % effectiveStride === 0) {
         this.renderer.shadowMap.needsUpdate = true;
+        this.lastShadowPlayerX = this.playerPos.x;
+        this.lastShadowPlayerZ = this.playerPos.z;
       }
     }
 
@@ -4408,6 +4484,8 @@ export class ChaiShopEngine {
     let hitTheatreDoor = false;
     let hitTheatreTicket = false;
     let hitTheatreSeatTier: SeatTierId | null = null;
+    let hitShowroomCounter = false;
+    let hitWin10Pc: Win10PcLaunchInfo | null = null;
     let hitFightTarget: ChaiShopEngine['focusedFightTarget'] = null;
     for (const hit of hits) {
       const key = hit.object.userData.interactKey as string | undefined;
@@ -4442,6 +4520,8 @@ export class ChaiShopEngine {
         key.startsWith('lift:') ||
         key.startsWith('hospital_reception:') ||
         key.startsWith('hospital_bed:') ||
+        key.startsWith('showroom_counter:') ||
+        key.startsWith('win10pc:') ||
         key === 'police_desk';
       if (isArchitecturalOrKiosk) {
         if (hit.distance > 4.5) continue;
@@ -4577,6 +4657,22 @@ export class ChaiShopEngine {
 
       if (key.startsWith('theatresit:')) {
         hitTheatreSeatTier = key.slice('theatresit:'.length) as SeatTierId;
+        break;
+      }
+
+      if (key.startsWith('showroom_counter:')) {
+        hitShowroomCounter = true;
+        break;
+      }
+
+      if (key.startsWith('win10pc:')) {
+        const parts = key.split(':');
+        hitWin10Pc = {
+          pcId: parts[1] ?? 'pc',
+          buildingName: parts[2] ?? 'Kovai Building',
+          labTitle: parts[3] ?? 'Windows 10 PC',
+          kind: (parts[4] as Win10PcLaunchInfo['kind']) ?? 'college',
+        };
         break;
       }
 
@@ -4773,7 +4869,14 @@ export class ChaiShopEngine {
         unavailableReason: null,
       };
     } else if (hitAtmId) {
-      const atm = ATM_KIOSKS.find((a) => a.id === hitAtmId) ?? ATM_KIOSKS[0];
+      const atm =
+        hitAtmId === 'atm_kvb_main'
+          ? {
+              id: 'atm_kvb_main',
+              bankName: 'Karur Vysya Bank (KVB)',
+              label: 'Main Branch ATM & Teller Counter',
+            }
+          : ATM_KIOSKS.find((a) => a.id === hitAtmId) ?? ATM_KIOSKS[0];
       prompt = {
         targetKey: `atm_booth:${atm.id}`,
         title: atm.bankName,
@@ -4866,6 +4969,26 @@ export class ChaiShopEngine {
         primaryLabel: hasTicketHere
           ? `Sit in Seat ${ts.playerAssignedSeat!.code} [E]`
           : 'Sit & Watch Movie [E]',
+        secondaryLabel: null,
+        available: true,
+        unavailableReason: null,
+      };
+    } else if (hitShowroomCounter) {
+      prompt = {
+        targetKey: 'showroom_counter:maruti_showroom',
+        title: 'Maruti Suzuki Arena · Sales & Exchange Desk',
+        subtitle: 'Buy Any New Car OR Exchange Old Car for 50% Half-Price Deal',
+        primaryLabel: 'Open Car Showroom & Exchange [E]',
+        secondaryLabel: null,
+        available: true,
+        unavailableReason: null,
+      };
+    } else if (hitWin10Pc) {
+      prompt = {
+        targetKey: `win10pc:${hitWin10Pc.pcId}`,
+        title: `Windows 10 Pro PC · ${hitWin10Pc.labTitle}`,
+        subtitle: `${hitWin10Pc.buildingName} · VS Code, Terminal, Edge, Files & Calculator`,
+        primaryLabel: 'Use Windows 10 Computer [E]',
         secondaryLabel: null,
         available: true,
         unavailableReason: null,
@@ -4986,6 +5109,8 @@ export class ChaiShopEngine {
     this.focusedTheatreDoor = hitTheatreDoor;
     this.focusedTheatreTicket = hitTheatreTicket;
     this.focusedTheatreSeatTier = hitTheatreSeatTier;
+    this.focusedShowroomCounter = hitShowroomCounter;
+    this.focusedWin10Pc = hitWin10Pc;
     this.focusedFightTarget = hitFightTarget;
     this.focusedCustomerAvailable = prompt?.available ?? true;
     this.focusedHasSecondary = Boolean(prompt?.secondaryLabel);
@@ -5021,6 +5146,8 @@ export class ChaiShopEngine {
       this.focusedTheatreDoor ||
       this.focusedTheatreTicket ||
       this.focusedTheatreSeatTier !== null ||
+      this.focusedShowroomCounter ||
+      this.focusedWin10Pc !== null ||
       this.focusedFightTarget !== null ||
       this.lastPromptSignature !== ''
     ) {
@@ -5045,6 +5172,8 @@ export class ChaiShopEngine {
       this.focusedTheatreDoor = false;
       this.focusedTheatreTicket = false;
       this.focusedTheatreSeatTier = null;
+      this.focusedShowroomCounter = false;
+      this.focusedWin10Pc = null;
       this.focusedFightTarget = null;
       this.lastPromptSignature = '';
       this.callbacks.onPromptChange(null);
@@ -5151,30 +5280,67 @@ export class ChaiShopEngine {
       iLight.intensity = indoorIntensity;
     }
 
-    // Pooled warm amber streetlamp PointLights nearest the player (0 on Potato preset)
+    // Pooled warm amber streetlamp PointLights nearest the player (zero-alloc top-K cache)
     const activeLampBudget = isNight || skyParams.sunElevationDeg < 14
       ? Math.min(this.pooledNightLights.length, this.qualityProfile.maxPointLights)
       : 0;
     const lamps = this.cityMapLayer.streetLampPositions;
     if (activeLampBudget > 0 && lamps.length > 0) {
-      const nearest = lamps
-        .map((lp, idx) => ({
-          idx,
-          x: lp.x,
-          z: lp.z,
-          dSq: (lp.x - this.playerPos.x) ** 2 + (lp.z - this.playerPos.z) ** 2,
-        }))
-        .sort((a, b) => a.dSq - b.dSq);
+      const lampShiftSq = Number.isNaN(this.lastLampSortX)
+        ? Number.POSITIVE_INFINITY
+        : (this.playerPos.x - this.lastLampSortX) ** 2 + (this.playerPos.z - this.lastLampSortZ) ** 2;
+      if (lampShiftSq > 6.25 || this.lastLampSortBudget !== activeLampBudget) {
+        this.lastLampSortX = this.playerPos.x;
+        this.lastLampSortZ = this.playerPos.z;
+        this.lastLampSortBudget = activeLampBudget;
+        const selIdx = this.nearestLampIndicesScratch;
+        const selDist = this.nearestLampDistScratch;
+        selIdx.length = 0;
+        selDist.length = 0;
+        for (let idx = 0; idx < lamps.length; idx++) {
+          const lp = lamps[idx];
+          const dSq = (lp.x - this.playerPos.x) ** 2 + (lp.z - this.playerPos.z) ** 2;
+          if (selIdx.length < activeLampBudget) {
+            let pos = selIdx.length;
+            selIdx.push(idx);
+            selDist.push(dSq);
+            while (pos > 0 && selDist[pos] < selDist[pos - 1]) {
+              const ti = selIdx[pos];
+              selIdx[pos] = selIdx[pos - 1];
+              selIdx[pos - 1] = ti;
+              const td = selDist[pos];
+              selDist[pos] = selDist[pos - 1];
+              selDist[pos - 1] = td;
+              pos--;
+            }
+          } else if (dSq < selDist[activeLampBudget - 1]) {
+            let pos = activeLampBudget - 1;
+            selIdx[pos] = idx;
+            selDist[pos] = dSq;
+            while (pos > 0 && selDist[pos] < selDist[pos - 1]) {
+              const ti = selIdx[pos];
+              selIdx[pos] = selIdx[pos - 1];
+              selIdx[pos - 1] = ti;
+              const td = selDist[pos];
+              selDist[pos] = selDist[pos - 1];
+              selDist[pos - 1] = td;
+              pos--;
+            }
+          }
+        }
+      }
       for (let i = 0; i < this.pooledNightLights.length; i++) {
         const light = this.pooledNightLights[i];
-        if (i < activeLampBudget && i < nearest.length) {
-          light.position.set(nearest[i].x, 4.9, nearest[i].z);
+        if (i < activeLampBudget && i < this.nearestLampIndicesScratch.length) {
+          const lp = lamps[this.nearestLampIndicesScratch[i]];
+          light.position.set(lp.x, 4.9, lp.z);
           light.intensity = (0.75 + lampWarmth * 0.45) * presetMult;
         } else {
           light.intensity = 0;
         }
       }
     } else {
+      this.lastLampSortBudget = 0;
       for (const light of this.pooledNightLights) {
         light.intensity = 0;
       }
@@ -5196,8 +5362,6 @@ export class ChaiShopEngine {
       } else {
         this.world.shopShutter.openProgress = Math.max(0, this.world.shopShutter.openProgress - wallDt * speed);
       }
-      this.seatedInTheatreTier = null;
-    this.callbacks.onTheatreSeatedChange?.(null);
     this.applyShutterVisualTransform();
     }
 
